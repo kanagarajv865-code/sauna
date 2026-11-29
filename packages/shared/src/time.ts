@@ -212,6 +212,65 @@ export function addMinutes(date: Date, minutes: number): Date {
 }
 
 /**
+ * Adds a signed integer number of calendar days to a YYYY-MM-DD local date,
+ * independent of DST clock shifts.
+ */
+export function addLocalDays(
+  localDate: string,
+  days: number,
+  timezone: string = EUROPE_AMSTERDAM_TZ,
+): string {
+  const match = LOCAL_DATE_REGEX.exec(localDate);
+  if (!match) {
+    throw new RangeError(`Invalid localDate format "${localDate}", expected YYYY-MM-DD`);
+  }
+  const dt = DateTime.fromObject(
+    {
+      year: Number(match[1]),
+      month: Number(match[2]),
+      day: Number(match[3]),
+      hour: 12,
+    },
+    { zone: timezone },
+  );
+  if (!dt.isValid) {
+    throw new RangeError(`Invalid calendar date "${localDate}"`);
+  }
+  const shifted = dt.plus({ days }).toISODate();
+  if (!shifted) {
+    throw new RangeError(`Unable to shift localDate "${localDate}" by ${days} days`);
+  }
+  return shifted;
+}
+
+/**
+ * Enumerates every YYYY-MM-DD local date overlapped by the half-open UTC interval
+ * [startUtc, endUtc), capped at `maxDays` to guard against multi-year external blocks.
+ */
+export function enumerateLocalDatesInUtcInterval(
+  startUtc: Date,
+  endUtc: Date,
+  timezone: string = EUROPE_AMSTERDAM_TZ,
+  maxDays = 60,
+): string[] {
+  const startLocal = utcToLocalDateString(startUtc, timezone);
+  if (endUtc.getTime() <= startUtc.getTime()) {
+    return [startLocal];
+  }
+  const inclusiveEndUtc = new Date(endUtc.getTime() - 1);
+  const endLocal = utcToLocalDateString(inclusiveEndUtc, timezone);
+  const dates: string[] = [startLocal];
+  let cursor = startLocal;
+  let count = 1;
+  while (cursor < endLocal && count < maxDays) {
+    cursor = addLocalDays(cursor, 1, timezone);
+    dates.push(cursor);
+    count += 1;
+  }
+  return dates;
+}
+
+/**
  * Computes the half-open [effectiveStartUtc, effectiveEndUtc) occupied interval
  * including prep and cleaning buffers around a guest session.
  */

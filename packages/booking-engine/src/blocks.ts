@@ -1,5 +1,5 @@
 import { prisma, type PrismaClient } from "@privesauna/db";
-import { ApiError, utcToLocalDateString } from "@privesauna/shared";
+import { ApiError, enumerateLocalDatesInUtcInterval } from "@privesauna/shared";
 import {
   acquireSuiteAdvisoryLock,
   expireStaleHoldsForSuite,
@@ -90,10 +90,7 @@ export async function createManualBlock(
     return {
       allocationId: allocation.id,
       suiteId: suite.id,
-      affectedDates: [
-        utcToLocalDateString(input.startUtc, tz),
-        utcToLocalDateString(input.endUtc, tz),
-      ],
+      affectedDates: enumerateLocalDatesInUtcInterval(input.startUtc, input.endUtc, tz),
     };
   });
 
@@ -116,6 +113,7 @@ export async function createManualBlock(
 export async function releaseManualBlock(input: {
   allocationId: string;
   partnerOrgId: string;
+  suiteId?: string;
   now?: Date;
   client?: PrismaClient;
 }): Promise<{ allocationId: string; released: boolean }> {
@@ -160,6 +158,10 @@ export async function releaseManualBlock(input: {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze blokkade.");
     }
 
+    if (input.suiteId && row.suite_id !== input.suiteId) {
+      throw new ApiError(404, "NOT_FOUND", "Handmatige blokkade niet gevonden voor deze suite.");
+    }
+
     if (row.status !== "ACTIVE") {
       return { released: false, suiteId: row.suite_id, affectedDates: [] as string[] };
     }
@@ -177,10 +179,11 @@ export async function releaseManualBlock(input: {
     return {
       released: true,
       suiteId: row.suite_id,
-      affectedDates: [
-        utcToLocalDateString(row.guest_start_utc, row.timezone),
-        utcToLocalDateString(row.guest_end_utc, row.timezone),
-      ],
+      affectedDates: enumerateLocalDatesInUtcInterval(
+        row.guest_start_utc,
+        row.guest_end_utc,
+        row.timezone,
+      ),
     };
   });
 

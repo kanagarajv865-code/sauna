@@ -16,19 +16,21 @@ import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import {
   amsterdamWallClockToUtcIso,
   extractOutboundIcalUrl,
-  formatAmsterdamShortTime,
   formatDutchDateRange,
   formatDutchDayHeader,
   getAmsterdamTodayIso,
   getBookingStatusMeta,
   getCalendarHealthMeta,
   getCalendarProviderLabel,
-  getCalendarDayRange,
   getConflictSeverityMeta,
-  getEventLocalDateAmsterdam,
   shiftIsoDate,
   toDateTimeLocalValue,
 } from "@/lib/partner-format";
+import {
+  buildCalendarDays,
+  formatCalendarEventTimeForDay,
+  getCalendarEventsForSuiteDay,
+} from "@/lib/partner-calendar-helpers";
 import {
   PartnerAccessCard,
   PartnerAlert,
@@ -147,6 +149,28 @@ export function PartnerCalendarClient() {
     void loadCalendar();
   }, [loadCalendar]);
 
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const connected = params.get("oauthConnected");
+    const oauthErr = params.get("oauthError");
+    if (!connected && !oauthErr) return;
+
+    if (connected) {
+      const label = connected === "microsoft" ? "Microsoft 365" : "Google Calendar";
+      setNotice(`${label} is succesvol gekoppeld en gesynchroniseerd.`);
+    }
+    if (oauthErr) {
+      setError(oauthErr);
+    }
+
+    params.delete("oauthConnected");
+    params.delete("oauthError");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", nextUrl);
+  }, []);
+
   function prefillManualBlock(suiteId: string, isoDate: string) {
     setBlockSuiteId(suiteId);
     setBlockStart(toDateTimeLocalValue(isoDate, "12:00"));
@@ -228,7 +252,7 @@ export function PartnerCalendarClient() {
     const providerLabel = provider === "google" ? "Google Calendar" : "Microsoft 365";
     try {
       const startRes = await fetch(
-        `/api/v1/partner/calendars/oauth/${provider}/start?suiteId=${encodeURIComponent(icalSuiteId)}`,
+        `/api/v1/partner/calendars/oauth/${provider}/start?suiteId=${encodeURIComponent(icalSuiteId)}&format=json`,
         { cache: "no-store" },
       );
       const startJson = (await startRes.json()) as {
@@ -244,6 +268,7 @@ export function PartnerCalendarClient() {
       if (startJson.mode === "stub") {
         // DEMO_MODE / stub adapter returns a local callback URL directly — complete inline without leaving the page.
         const callbackUrl = new URL(startJson.authorizationUrl, window.location.origin);
+        callbackUrl.searchParams.set("format", "json");
         const cbRes = await fetch(`${callbackUrl.pathname}${callbackUrl.search}`, {
           cache: "no-store",
         });
@@ -257,12 +282,10 @@ export function PartnerCalendarClient() {
         return;
       }
 
-      const target = new URL(startJson.authorizationUrl, window.location.origin);
-      if (target.protocol !== "https:" && target.origin !== window.location.origin) {
-        setError("Ongeldige autorisatie-URL ontvangen.");
-        return;
-      }
-      window.location.assign(target.toString());
+      const returnTo = `${window.location.pathname}${window.location.search}`;
+      window.location.assign(
+        `/api/v1/partner/calendars/oauth/${provider}/start?suiteId=${encodeURIComponent(icalSuiteId)}&redirect=1&returnTo=${encodeURIComponent(returnTo)}`,
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : `${providerLabel} koppelen mislukt.`);
     } finally {
@@ -389,7 +412,7 @@ export function PartnerCalendarClient() {
     }
   }
 
-  const days = React.useMemo(() => getCalendarDayRange(fromDate, 7), [fromDate]);
+  const days = React.useMemo(() => buildCalendarDays(fromDate, 7, todayIso), [fromDate, todayIso]);
   const dayHeaders = React.useMemo(
     () => days.map((d) => formatDutchDayHeader(d, todayIso)),
     [days, todayIso],
@@ -646,10 +669,10 @@ export function PartnerCalendarClient() {
                       </td>
 
                       {dayHeaders.map((dh) => {
-                        const dayEvents = data.events.filter(
-                          (ev) =>
-                            ev.suiteId === suite.id &&
-                            getEventLocalDateAmsterdam(ev.guestStartUtc) === dh.isoDate,
+                        const dayEvents = getCalendarEventsForSuiteDay(
+                          data.events,
+                          suite.id,
+                          dh.isoDate,
                         );
                         return (
                           <td
@@ -663,8 +686,11 @@ export function PartnerCalendarClient() {
                             }`}
                           >
                             {dayEvents.map((ev) => {
-                              const startStr = formatAmsterdamShortTime(ev.guestStartUtc);
-                              const endStr = formatAmsterdamShortTime(ev.guestEndUtc);
+                              const timeLabel = formatCalendarEventTimeForDay(
+                                ev.guestStartUtc,
+                                ev.guestEndUtc,
+                                dh.isoDate,
+                              );
                               const isBooking = ev.kind === "BOOKING";
                               const isBlock = ev.kind === "MANUAL_BLOCK";
                               const bookingMeta = isBooking
@@ -673,7 +699,7 @@ export function PartnerCalendarClient() {
 
                               return (
                                 <div
-                                  key={ev.id}
+                                  key={`${ev.id}-${dh.isoDate}`}
                                   className={`rounded-lg border p-2 text-[11px] shadow-[0_1px_2px_rgba(31,29,26,0.04)] ${
                                     isBooking
                                       ? ev.status === "PENDING_PAYMENT"
@@ -685,7 +711,7 @@ export function PartnerCalendarClient() {
                                   }`}
                                 >
                                   <p className="type-numeric font-semibold text-charcoal">
-                                    {startStr}–{endStr}
+                                    {timeLabel}
                                   </p>
                                   <p className="mt-0.5 line-clamp-2 leading-snug text-charcoal-soft">
                                     {ev.title}

@@ -2,30 +2,31 @@ import { z } from "zod";
 import { recomputeSuiteDailyAvailability } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
+  addLocalDays,
   ApiError,
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
-  isSafeMediaImageUrl,
   localDateStringToDbDate,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import {
+  assertValidAvailabilityOverride,
+  assertValidLocalDate,
+  assertValidScheduleWindow,
+  HHMM_REGEX,
+  LOCAL_DATE_REGEX,
+  resolveAndValidateSuiteInvariants,
+  safeNullableImageUrlSchema,
+} from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
-
-const HHMM = /^([01]\d|2[0-3]):[0-5]\d|24:00$/;
 
 const updateSuiteSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  coverImageUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
-    .nullable()
-    .optional(),
+  coverImageUrl: safeNullableImageUrlSchema.optional(),
   minGuests: z.number().int().min(1).max(24).optional(),
   maxGuests: z.number().int().min(1).max(24).optional(),
   includedGuests: z.number().int().min(1).max(24).optional(),
@@ -56,8 +57,8 @@ const updateSuiteSchema = z.object({
     .array(
       z.object({
         dayOfWeek: z.number().int().min(1).max(7),
-        openLocalTime: z.string().regex(HHMM),
-        closeLocalTime: z.string().regex(HHMM),
+        openLocalTime: z.string().regex(HHMM_REGEX),
+        closeLocalTime: z.string().regex(HHMM_REGEX),
         isClosed: z.boolean(),
       }),
     )
@@ -65,14 +66,14 @@ const updateSuiteSchema = z.object({
     .optional(),
   upsertOverride: z
     .object({
-      localDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      localDate: z.string().regex(LOCAL_DATE_REGEX),
       isClosed: z.boolean(),
-      openLocalTime: z.string().regex(HHMM).nullable().optional(),
-      closeLocalTime: z.string().regex(HHMM).nullable().optional(),
+      openLocalTime: z.string().regex(HHMM_REGEX).nullable().optional(),
+      closeLocalTime: z.string().regex(HHMM_REGEX).nullable().optional(),
       reason: z.string().trim().max(200).nullable().optional(),
     })
     .optional(),
-  deleteOverrideDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  deleteOverrideDate: z.string().regex(LOCAL_DATE_REGEX).optional(),
 });
 
 export async function PATCH(
@@ -102,6 +103,37 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    const { resolvedIncludedGuests } = resolveAndValidateSuiteInvariants(existing, {
+      minGuests: d.minGuests,
+      maxGuests: d.maxGuests,
+      includedGuests: d.includedGuests,
+      minDurationMins: d.minDurationMins,
+      maxDurationMins: d.maxDurationMins,
+      durationOptions: d.durationOptions,
+    });
+
+    if (d.weeklySchedules !== undefined) {
+      for (const sched of d.weeklySchedules) {
+        assertValidScheduleWindow({
+          openLocalTime: sched.openLocalTime,
+          closeLocalTime: sched.closeLocalTime,
+          isClosed: sched.isClosed,
+          label: `Dag ${sched.dayOfWeek}`,
+        });
+      }
+    }
+
+    const upsertOverrideDbDate = d.upsertOverride
+      ? assertValidAvailabilityOverride(d.upsertOverride)
+      : null;
+
+    const deleteOverrideDbDate = d.deleteOverrideDate
+      ? assertValidLocalDate(d.deleteOverrideDate)
+      : null;
+
+    const todayLocal = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
+    const todayDbDate = localDateStringToDbDate(todayLocal);
+
     const updated = await prisma.$transaction(async (tx) => {
       await tx.suite.update({
         where: { id: existing.id },
@@ -112,7 +144,9 @@ export async function PATCH(
           ...(d.coverImageUrl !== undefined ? { coverImageUrl: d.coverImageUrl } : {}),
           ...(d.minGuests !== undefined ? { minGuests: d.minGuests } : {}),
           ...(d.maxGuests !== undefined ? { maxGuests: d.maxGuests } : {}),
-          ...(d.includedGuests !== undefined ? { includedGuests: d.includedGuests } : {}),
+          ...(resolvedIncludedGuests !== undefined
+            ? { includedGuests: resolvedIncludedGuests }
+            : {}),
           ...(d.basePriceCents !== undefined ? { basePriceCents: d.basePriceCents } : {}),
           ...(d.extraGuestPriceCents !== undefined
             ? { extraGuestPriceCents: d.extraGuestPriceCents }
@@ -181,10 +215,9 @@ export async function PATCH(
         }
       }
 
-      if (d.upsertOverride) {
-        const dbDate = localDateStringToDbDate(d.upsertOverride.localDate);
+      if (d.upsertOverride && upsertOverrideDbDate) {
         await tx.suiteAvailabilityOverride.upsert({
-          where: { suiteId_localDate: { suiteId: existing.id, localDate: dbDate } },
+          where: { suiteId_localDate: { suiteId: existing.id, localDate: upsertOverrideDbDate } },
           update: {
             isClosed: d.upsertOverride.isClosed,
             openLocalTime: d.upsertOverride.isClosed ? null : (d.upsertOverride.openLocalTime ?? null),
@@ -193,7 +226,7 @@ export async function PATCH(
           },
           create: {
             suiteId: existing.id,
-            localDate: dbDate,
+            localDate: upsertOverrideDbDate,
             isClosed: d.upsertOverride.isClosed,
             openLocalTime: d.upsertOverride.isClosed ? null : (d.upsertOverride.openLocalTime ?? null),
             closeLocalTime: d.upsertOverride.isClosed ? null : (d.upsertOverride.closeLocalTime ?? null),
@@ -202,11 +235,11 @@ export async function PATCH(
         });
       }
 
-      if (d.deleteOverrideDate) {
+      if (deleteOverrideDbDate) {
         await tx.suiteAvailabilityOverride.deleteMany({
           where: {
             suiteId: existing.id,
-            localDate: localDateStringToDbDate(d.deleteOverrideDate),
+            localDate: deleteOverrideDbDate,
           },
         });
       }
@@ -229,27 +262,34 @@ export async function PATCH(
           durationOptions: { orderBy: { durationMins: "asc" } },
           weeklySchedules: { orderBy: { dayOfWeek: "asc" } },
           availabilityOverrides: {
-            where: { localDate: { gte: new Date(Date.now() - 86_400_000) } },
+            where: { localDate: { gte: todayDbDate } },
             orderBy: { localDate: "asc" },
           },
         },
       });
     });
 
-    // Recompute near-term daily availability cache when schedule/buffers/override changed
+    // Recompute near-term daily availability cache whenever any availability/pricing setting changes
     const datesToRecompute = new Set<string>();
     if (d.upsertOverride) datesToRecompute.add(d.upsertOverride.localDate);
     if (d.deleteOverrideDate) datesToRecompute.add(d.deleteOverrideDate);
-    if (
+    const affectsGeneralAvailability =
       d.weeklySchedules !== undefined ||
       d.cleaningBufferMins !== undefined ||
       d.prepBufferMins !== undefined ||
-      d.status !== undefined
-    ) {
-      for (let i = 0; i < 7; i++) {
-        datesToRecompute.add(
-          utcToLocalDateString(new Date(Date.now() + i * 86_400_000), EUROPE_AMSTERDAM_TZ),
-        );
+      d.allowCleaningAfterClose !== undefined ||
+      d.slotGranularityMins !== undefined ||
+      d.minLeadTimeMins !== undefined ||
+      d.maxAdvanceDays !== undefined ||
+      d.minDurationMins !== undefined ||
+      d.maxDurationMins !== undefined ||
+      d.basePriceCents !== undefined ||
+      d.durationOptions !== undefined ||
+      d.status !== undefined;
+
+    if (affectsGeneralAvailability) {
+      for (let i = 0; i < 14; i++) {
+        datesToRecompute.add(addLocalDays(todayLocal, i, EUROPE_AMSTERDAM_TZ));
       }
     }
     if (datesToRecompute.size > 0) {

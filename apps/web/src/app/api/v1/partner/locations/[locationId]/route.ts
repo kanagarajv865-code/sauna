@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { prisma, type Prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess, isSafeMediaImageUrl } from "@privesauna/shared";
+import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import {
+  assertValidPartnerLocationStatusTransition,
+  safeImageUrlSchema,
+  safeNullableImageUrlSchema,
+} from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -19,25 +24,9 @@ const updateLocationSchema = z.object({
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   cancellationPolicyType: z.enum(["FLEXIBLE", "MODERATE", "STRICT"]).optional(),
   depositBps: z.number().int().min(0).max(10000).optional(),
-  coverImageUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
-    .nullable()
-    .optional(),
+  coverImageUrl: safeNullableImageUrlSchema.optional(),
   gallery: z
-    .array(
-      z.object({
-        url: z
-          .string()
-          .trim()
-          .min(1)
-          .max(500)
-          .refine(isSafeMediaImageUrl, "Ongeldige of onveilige galerij-URL."),
-        alt: z.string().trim().max(200),
-      }),
-    )
+    .array(z.object({ url: safeImageUrlSchema, alt: z.string().trim().max(200) }))
     .max(20)
     .optional(),
   faqs: z
@@ -72,6 +61,10 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    if (d.status !== undefined) {
+      assertValidPartnerLocationStatusTransition(existing.status, d.status);
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       const loc = await tx.location.update({
         where: { id: existing.id },

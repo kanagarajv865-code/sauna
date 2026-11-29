@@ -1,3 +1,4 @@
+import { NextResponse } from "next/server";
 import {
   connectOAuthCalendar,
   createCalendarAdapter,
@@ -15,6 +16,10 @@ import {
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
+import {
+  buildPartnerAppRedirectUrl,
+  sanitizePartnerReturnPath,
+} from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -31,27 +36,59 @@ interface OAuthStatePayload extends Record<string, unknown> {
   suiteId: string;
   partnerOrgId: string;
   userId: string;
+  returnTo?: string;
 }
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ provider: string }> },
 ) {
-  return runApiHandler(async () => {
+  const url = new URL(request.url);
+  const env = parseEnv();
+  const formatJson = url.searchParams.get("format") === "json";
+  const acceptHtml = (request.headers.get("accept") ?? "").includes("text/html");
+  const stateRaw = url.searchParams.get("state")?.trim();
+
+  // Attempt to extract returnTo early so provider cancellations/errors redirect cleanly in browsers
+  let verifiedState: OAuthStatePayload | null = null;
+  if (stateRaw) {
+    try {
+      verifiedState = verifyOAuthState<OAuthStatePayload>(stateRaw);
+    } catch {
+      verifiedState = null;
+    }
+  }
+
+  const returnPath = sanitizePartnerReturnPath(verifiedState?.returnTo ?? null);
+  const shouldRedirect = !formatJson && (returnPath !== null || acceptHtml);
+  const fallbackReturnPath = returnPath ?? "/partner/kalender";
+
+  const executeCallback = async () => {
     const { provider: rawProvider } = await context.params;
     const provider = parseOAuthProvider(rawProvider);
     const principal = await getServerAuthPrincipal(request.headers);
 
-    const url = new URL(request.url);
+    const oauthErrorParam = url.searchParams.get("error")?.trim();
+    if (oauthErrorParam) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Agendakoppeling is geannuleerd of geweigerd bij de externe provider.",
+      );
+    }
+
     const code = url.searchParams.get("code")?.trim();
-    const stateRaw = url.searchParams.get("state")?.trim();
     const selectedCalendarId = url.searchParams.get("calendarId")?.trim();
 
     if (!code || !stateRaw) {
-      throw new ApiError(400, "VALIDATION_ERROR", "OAuth parameters 'code' en 'state' zijn verplicht.");
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "OAuth parameters 'code' en 'state' zijn verplicht.",
+      );
     }
 
-    const state = verifyOAuthState<OAuthStatePayload>(stateRaw);
+    const state = verifiedState ?? verifyOAuthState<OAuthStatePayload>(stateRaw);
     if (state.provider !== provider) {
       throw new ApiError(400, "INVALID_OAUTH_STATE", "OAuth-provider komt niet overeen met state.");
     }
@@ -85,18 +122,23 @@ export async function GET(
       where: { id: state.suiteId },
       include: { location: true },
     });
-    if (!suite || suite.location.partnerOrgId !== state.partnerOrgId) {
+    if (!suite) {
+      throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden.");
+    }
+    if (suite.location.partnerOrgId !== state.partnerOrgId) {
       throw new ApiError(
-        404,
-        "NOT_FOUND",
-        "Suite niet gevonden voor deze partnerorganisatie.",
+        403,
+        "TENANT_ISOLATION_VIOLATION",
+        "Suite behoort niet tot deze partnerorganisatie.",
       );
     }
-
-    const env = parseEnv();
     const adapter = createCalendarAdapter(provider, env);
     if (!adapter.exchangeCode || !adapter.listCalendars) {
-      throw new ApiError(500, "PROVIDER_CONFIG_ERROR", "OAuth code-uitwisseling wordt niet ondersteund.");
+      throw new ApiError(
+        500,
+        "PROVIDER_CONFIG_ERROR",
+        "OAuth code-uitwisseling wordt niet ondersteund.",
+      );
     }
 
     const baseUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
@@ -112,12 +154,16 @@ export async function GET(
       calendars[0];
 
     if (!chosen) {
-      throw new ApiError(404, "CALENDAR_NOT_FOUND", "Geen geschikte agenda gevonden op dit account.");
+      throw new ApiError(
+        404,
+        "CALENDAR_NOT_FOUND",
+        "Geen geschikte agenda gevonden op dit account.",
+      );
     }
 
     const connection = await connectOAuthCalendar({
       partnerOrgId: state.partnerOrgId,
-      suiteId: state.suiteId,
+      suiteId: suite.id,
       provider,
       externalCalendarId: chosen.externalCalendarId,
       externalCalendarName: chosen.name,
@@ -165,5 +211,31 @@ export async function GET(
       availableCalendars: calendars,
       initialSync,
     };
-  });
+  };
+
+  if (!shouldRedirect) {
+    return runApiHandler(executeCallback);
+  }
+
+  try {
+    const result = await executeCallback();
+    const dest = buildPartnerAppRedirectUrl(fallbackReturnPath, env.NEXT_PUBLIC_APP_URL);
+    dest.searchParams.set("oauthConnected", result.connection.provider.toLowerCase());
+    if (result.initialSync.status === "FAILED") {
+      dest.searchParams.set(
+        "oauthError",
+        result.initialSync.errorMessage ??
+          "Agenda gekoppeld, maar de eerste synchronisatie is mislukt.",
+      );
+    }
+    return NextResponse.redirect(dest, 302);
+  } catch (err) {
+    const message =
+      err instanceof ApiError
+        ? err.message
+        : "Agendakoppeling afronden mislukt. Probeer het opnieuw.";
+    const dest = buildPartnerAppRedirectUrl(fallbackReturnPath, env.NEXT_PUBLIC_APP_URL);
+    dest.searchParams.set("oauthError", message);
+    return NextResponse.redirect(dest, 302);
+  }
 }

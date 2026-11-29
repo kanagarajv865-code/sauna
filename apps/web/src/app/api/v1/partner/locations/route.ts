@@ -1,10 +1,16 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma, type Prisma } from "@privesauna/db";
-import { ApiError, isSafeMediaImageUrl } from "@privesauna/shared";
+import {
+  ApiError,
+  EUROPE_AMSTERDAM_TZ,
+  localDateStringToDbDate,
+  utcToLocalDateString,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess, slugifyDutch } from "@/lib/partner-context";
 import { enforceRateLimits } from "@/lib/rate-limit";
+import { safeNullableImageUrlSchema } from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -23,12 +29,7 @@ const createLocationSchema = z.object({
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   cancellationPolicyType: z.enum(["FLEXIBLE", "MODERATE", "STRICT"]).default("MODERATE"),
   depositBps: z.number().int().min(0).max(10000).default(0),
-  coverImageUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
-    .optional(),
+  coverImageUrl: safeNullableImageUrlSchema.optional(),
 });
 
 export async function GET(request: Request) {
@@ -36,6 +37,9 @@ export async function GET(request: Request) {
     const principal = await getServerAuthPrincipal(request.headers);
     const url = new URL(request.url);
     const membership = resolvePartnerOrgAccess(principal, url.searchParams.get("orgId"));
+    const todayDbDate = localDateStringToDbDate(
+      utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ),
+    );
 
     const locations = await prisma.location.findMany({
       where: { partnerOrgId: membership.partnerOrgId },
@@ -45,7 +49,7 @@ export async function GET(request: Request) {
             durationOptions: { orderBy: { durationMins: "asc" } },
             weeklySchedules: { orderBy: { dayOfWeek: "asc" } },
             availabilityOverrides: {
-              where: { localDate: { gte: new Date(Date.now() - 86_400_000) } },
+              where: { localDate: { gte: todayDbDate } },
               orderBy: { localDate: "asc" },
               take: 30,
             },

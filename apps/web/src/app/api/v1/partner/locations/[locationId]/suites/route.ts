@@ -1,9 +1,17 @@
 import crypto from "node:crypto";
 import { z } from "zod";
+import { recomputeSuiteDailyAvailability } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess, isSafeMediaImageUrl } from "@privesauna/shared";
+import {
+  addLocalDays,
+  ApiError,
+  assertPartnerOrgAccess,
+  EUROPE_AMSTERDAM_TZ,
+  utcToLocalDateString,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { slugifyDutch } from "@/lib/partner-context";
+import { safeNullableImageUrlSchema } from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
 
@@ -11,12 +19,7 @@ const createSuiteSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).optional(),
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  coverImageUrl: z
-    .string()
-    .trim()
-    .max(500)
-    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
-    .optional(),
+  coverImageUrl: safeNullableImageUrlSchema.optional(),
   minGuests: z.number().int().min(1).max(24).default(1),
   maxGuests: z.number().int().min(1).max(24).default(4),
   includedGuests: z.number().int().min(1).max(24).default(2),
@@ -78,7 +81,7 @@ export async function POST(
           coverImageUrl: d.coverImageUrl ?? null,
           minGuests: d.minGuests,
           maxGuests: d.maxGuests,
-          includedGuests: Math.min(d.includedGuests, d.maxGuests),
+          includedGuests: Math.max(d.minGuests, Math.min(d.includedGuests, d.maxGuests)),
           basePriceCents: d.basePriceCents,
           extraGuestPriceCents: d.extraGuestPriceCents,
           minDurationMins: d.minDurationMins,
@@ -149,6 +152,17 @@ export async function POST(
         },
       });
     });
+
+    if (suite.status === "ACTIVE") {
+      const todayLocal = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
+      const localDates = Array.from({ length: 7 }, (_, i) =>
+        addLocalDays(todayLocal, i, EUROPE_AMSTERDAM_TZ),
+      );
+      await recomputeSuiteDailyAvailability({
+        suiteId: suite.id,
+        localDates,
+      }).catch(() => null);
+    }
 
     return { suite };
   }, 201);

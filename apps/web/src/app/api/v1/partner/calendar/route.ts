@@ -1,5 +1,10 @@
 import { prisma } from "@privesauna/db";
-import { EUROPE_AMSTERDAM_TZ, localDateTimeToUtc, utcToLocalDateString } from "@privesauna/shared";
+import {
+  addLocalDays,
+  EUROPE_AMSTERDAM_TZ,
+  localDateTimeToUtc,
+  utcToLocalDateString,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
 
@@ -12,14 +17,25 @@ export async function GET(request: Request) {
     const membership = resolvePartnerOrgAccess(principal, url.searchParams.get("orgId"));
     const orgId = membership.partnerOrgId;
 
-    const today = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
+    const now = new Date();
+    const today = utcToLocalDateString(now, EUROPE_AMSTERDAM_TZ);
     const fromParam = url.searchParams.get("from");
     const daysParam = Number(url.searchParams.get("days") ?? "7");
-    const fromDate = fromParam && /^\d{4}-\d{2}-\d{2}$/.test(fromParam) ? fromParam : today;
+
+    let fromDate = today;
+    if (fromParam && /^\d{4}-\d{2}-\d{2}$/.test(fromParam)) {
+      try {
+        localDateTimeToUtc(fromParam, "00:00", EUROPE_AMSTERDAM_TZ);
+        fromDate = fromParam;
+      } catch {
+        fromDate = today;
+      }
+    }
     const numDays = Number.isFinite(daysParam) ? Math.min(Math.max(Math.round(daysParam), 1), 14) : 7;
 
     const startUtc = localDateTimeToUtc(fromDate, "00:00", EUROPE_AMSTERDAM_TZ);
-    const endUtc = new Date(startUtc.getTime() + numDays * 86_400_000);
+    const endDate = addLocalDays(fromDate, numDays, EUROPE_AMSTERDAM_TZ);
+    const endUtc = localDateTimeToUtc(endDate, "00:00", EUROPE_AMSTERDAM_TZ);
 
     const suites = await prisma.suite.findMany({
       where: { location: { partnerOrgId: orgId } },
@@ -46,7 +62,6 @@ export async function GET(request: Request) {
 
     const suiteIds = suites.map((s) => s.id);
 
-    const now = new Date();
     const [bookings, allocations, conflicts] = await Promise.all([
       prisma.booking.findMany({
         where: {
@@ -62,9 +77,16 @@ export async function GET(request: Request) {
           suiteId: { in: suiteIds },
           status: "ACTIVE",
           kind: { in: ["MANUAL_BLOCK", "EXTERNAL_BUSY", "HOLD"] },
-          OR: [{ kind: { not: "HOLD" } }, { expiresAtUtc: { gt: now } }],
           guestStartUtc: { lt: endUtc },
           guestEndUtc: { gt: startUtc },
+          OR: [
+            { kind: { not: "HOLD" } },
+            { expiresAtUtc: { gt: now } },
+            { expiresAtUtc: null },
+          ],
+        },
+        include: {
+          externalEvent: { select: { title: true } },
         },
         orderBy: { guestStartUtc: "asc" },
       }),
@@ -82,7 +104,7 @@ export async function GET(request: Request) {
       }),
     ]);
 
-    const nowMs = Date.now();
+    const nowMs = now.getTime();
     return {
       partnerOrgId: orgId,
       fromDate,
@@ -132,7 +154,9 @@ export async function GET(request: Request) {
             a.kind === "MANUAL_BLOCK"
               ? `Handmatige blokkade${a.manualBlockReason ? `: ${a.manualBlockReason}` : ""}`
               : a.kind === "EXTERNAL_BUSY"
-                ? "Externe agenda (bezet)"
+                ? a.externalEvent?.title
+                  ? `Externe agenda: ${a.externalEvent.title}`
+                  : "Externe agenda (bezet)"
                 : "Tijdelijk vastgehouden (checkout)",
           status: a.status,
           guestStartUtc: a.guestStartUtc.toISOString(),

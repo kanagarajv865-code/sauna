@@ -41,6 +41,8 @@ const DAY_LABELS: Record<number, { short: string; full: string }> = {
   7: { short: "Zo", full: "Zondag" },
 };
 
+const BUFFER_PRESETS = [0, 15, 30, 45, 60];
+
 interface SuiteDurationOption {
   durationMins: number;
   priceCents: number;
@@ -60,6 +62,7 @@ interface SuiteItem {
   id: string;
   name: string;
   description: string | null;
+  coverImageUrl?: string | null;
   status: "DRAFT" | "ACTIVE" | "MAINTENANCE" | "ARCHIVED";
   minGuests: number;
   maxGuests: number;
@@ -173,9 +176,17 @@ export function PartnerLocationsClient() {
   const [loading, setLoading] = React.useState(true);
   const [accessDenied, setAccessDenied] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
-  const [uploadingPhoto, setUploadingPhoto] = React.useState(false);
+  const [uploadingTarget, setUploadingTarget] = React.useState<string | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const isMountedRef = React.useRef(true);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   // Location editorial profile editor
   const [editingProfile, setEditingProfile] = React.useState(false);
@@ -218,6 +229,7 @@ export function PartnerLocationsClient() {
         locations?: LocationItem[];
         error?: { message?: string };
       };
+      if (!isMountedRef.current) return;
       if (res.status === 401 || res.status === 403) {
         setAccessDenied(json.error?.message ?? "Log in met een partneraccount om je locaties te beheren.");
         return;
@@ -230,9 +242,12 @@ export function PartnerLocationsClient() {
         prev && list.some((l) => l.id === prev) ? prev : (list[0]?.id ?? ""),
       );
     } catch (err) {
+      if (!isMountedRef.current) return;
       setError(err instanceof Error ? err.message : "Fout bij laden.");
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   }, []);
 
@@ -241,6 +256,10 @@ export function PartnerLocationsClient() {
   }, [loadLocations]);
 
   const activeLocation = locations.find((l) => l.id === selectedLocId) ?? locations[0] ?? null;
+  const effectiveOverrideSuiteId =
+    activeLocation && activeLocation.suites.some((s) => s.id === overrideSuiteId)
+      ? overrideSuiteId
+      : (activeLocation?.suites[0]?.id ?? "");
 
   React.useEffect(() => {
     if (!activeLocation) return;
@@ -300,30 +319,62 @@ export function PartnerLocationsClient() {
     if (ok) setEditingProfile(false);
   }
 
+  async function uploadPartnerPhoto(file: File): Promise<string | null> {
+    const fd = new FormData();
+    if (partnerOrgId) {
+      fd.append("orgId", partnerOrgId);
+    }
+    fd.append("file", file);
+    const res = await fetch("/api/v1/partner/uploads", { method: "POST", body: fd });
+    const json = (await res.json()) as { url?: string; error?: { message?: string } };
+    if (!res.ok || !json.url) {
+      setError(json.error?.message ?? "Foto uploaden mislukt.");
+      return null;
+    }
+    return json.url;
+  }
+
   async function handlePhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     if (!activeLocation || !e.target.files?.[0]) return;
     setError(null);
     setMessage(null);
-    setUploadingPhoto(true);
+    setUploadingTarget(`location:${activeLocation.id}`);
     try {
-      const fd = new FormData();
-      fd.append("orgId", partnerOrgId);
-      fd.append("file", e.target.files[0]);
-      const res = await fetch("/api/v1/partner/uploads", { method: "POST", body: fd });
-      const json = (await res.json()) as { url?: string; error?: { message?: string } };
-      if (!res.ok || !json.url) {
-        setError(json.error?.message ?? "Foto uploaden mislukt.");
-        return;
-      }
+      const uploadedUrl = await uploadPartnerPhoto(e.target.files[0]);
+      if (!uploadedUrl) return;
       await patchLocation(
         activeLocation.id,
-        { coverImageUrl: json.url },
+        { coverImageUrl: uploadedUrl },
         "Omslagfoto geüpload en direct bijgewerkt op je locatiepagina.",
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Foto uploaden mislukt.");
     } finally {
-      setUploadingPhoto(false);
+      setUploadingTarget(null);
+      e.target.value = "";
+    }
+  }
+
+  async function handleSuitePhotoUpload(
+    suiteId: string,
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) {
+    if (!e.target.files?.[0]) return;
+    setError(null);
+    setMessage(null);
+    setUploadingTarget(`suite:${suiteId}`);
+    try {
+      const uploadedUrl = await uploadPartnerPhoto(e.target.files[0]);
+      if (!uploadedUrl) return;
+      await handleUpdateSuite(
+        suiteId,
+        { coverImageUrl: uploadedUrl },
+        "Suitefoto geüpload en opgeslagen.",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Suitefoto uploaden mislukt.");
+    } finally {
+      setUploadingTarget(null);
       e.target.value = "";
     }
   }
@@ -710,16 +761,43 @@ export function PartnerLocationsClient() {
                   imageUrl={activeLocation.coverImageUrl}
                   className="h-52 w-full md:h-full md:min-h-[240px]"
                 />
-                <label className="absolute bottom-3 left-3 right-3 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-canvas/30 bg-charcoal/80 px-3 py-2 text-xs font-medium text-canvas backdrop-blur-sm transition-colors hover:bg-charcoal">
-                  <span>{uploadingPhoto ? "Foto uploaden..." : "Omslagfoto wijzigen"}</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={uploadingPhoto}
-                    onChange={handlePhotoUpload}
-                    className="sr-only"
-                  />
-                </label>
+                <div className="absolute bottom-3 left-3 right-3 flex items-center gap-2">
+                  <label
+                    htmlFor="location-cover-photo"
+                    className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg border border-canvas/30 bg-charcoal/80 px-3 py-2 text-xs font-medium text-canvas backdrop-blur-sm transition-colors hover:bg-charcoal"
+                  >
+                    <span>
+                      {uploadingTarget === `location:${activeLocation.id}`
+                        ? "Foto uploaden..."
+                        : "Omslagfoto wijzigen"}
+                    </span>
+                    <input
+                      id="location-cover-photo"
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      disabled={uploadingTarget !== null}
+                      onChange={handlePhotoUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                  {activeLocation.coverImageUrl ? (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() =>
+                        void patchLocation(
+                          activeLocation.id,
+                          { coverImageUrl: null },
+                          "Omslagfoto verwijderd.",
+                        )
+                      }
+                      aria-label={`Omslagfoto van ${activeLocation.name} verwijderen`}
+                      className="rounded-lg border border-canvas/30 bg-charcoal/80 px-2.5 py-2 text-xs font-medium text-canvas backdrop-blur-sm transition-colors hover:bg-terracotta disabled:opacity-50"
+                    >
+                      Verwijder
+                    </button>
+                  ) : null}
+                </div>
               </div>
 
               <div>
@@ -743,7 +821,9 @@ export function PartnerLocationsClient() {
                         <Link href={`/sauna/${activeLocation.slug}`}>Publieke pagina →</Link>
                       </Button>
                     ) : null}
-                    {activeLocation.status === "DRAFT" ? (
+                    {activeLocation.status === "DRAFT" ||
+                    activeLocation.status === "PAUSED" ||
+                    activeLocation.status === "REJECTED" ? (
                       <Button
                         size="sm"
                         disabled={saving}
@@ -755,7 +835,9 @@ export function PartnerLocationsClient() {
                           )
                         }
                       >
-                        Indienen voor goedkeuring
+                        {activeLocation.status === "DRAFT"
+                          ? "Indienen voor goedkeuring"
+                          : "Opnieuw indienen voor goedkeuring"}
                       </Button>
                     ) : null}
                     {activeLocation.status === "ACTIVE" ? (
@@ -836,7 +918,9 @@ export function PartnerLocationsClient() {
                   </div>
 
                   <div className="space-y-2">
-                    <Label>Faciliteiten (zichtbaar in zoekfilters)</Label>
+                    <p className="text-sm font-medium text-charcoal">
+                      Faciliteiten (zichtbaar in zoekfilters)
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       {FACILITY_OPTIONS.map((fac) => {
                         const active = activeLocation.facilities.includes(fac.slug);
@@ -989,7 +1073,7 @@ export function PartnerLocationsClient() {
                       id="ns-price"
                       type="number"
                       min={10}
-                      step="1"
+                      step="0.01"
                       value={newSuitePriceEur}
                       onChange={(e) => setNewSuitePriceEur(e.target.value)}
                     />
@@ -1037,6 +1121,9 @@ export function PartnerLocationsClient() {
                 activeLocation.suites.map((suite) => {
                   const statusMeta = getSuiteStatusMeta(suite.status);
                   const isEditing = editingSuiteId === suite.id && suiteDraft !== null;
+                  const bufferOptions = Array.from(
+                    new Set([...BUFFER_PRESETS, suite.cleaningBufferMins]),
+                  ).sort((a, b) => a - b);
 
                   return (
                     <div
@@ -1044,23 +1131,34 @@ export function PartnerLocationsClient() {
                       className="space-y-4 rounded-2xl border border-border bg-surface/40 p-5"
                     >
                       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-serif text-xl font-medium text-charcoal">
-                              {suite.name}
-                            </h3>
-                            <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                        <div className="flex items-start gap-3">
+                          {suite.coverImageUrl ? (
+                            <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-border bg-surface">
+                              <img
+                                src={suite.coverImageUrl}
+                                alt={`Foto ${suite.name}`}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          ) : null}
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h3 className="font-serif text-xl font-medium text-charcoal">
+                                {suite.name}
+                              </h3>
+                              <Badge tone={statusMeta.tone}>{statusMeta.label}</Badge>
+                            </div>
+                            <p className="type-numeric text-xs text-ink-muted">
+                              Vanaf{" "}
+                              <span className="font-semibold text-charcoal">
+                                {formatEuroCents(suite.basePriceCents)}
+                              </span>{" "}
+                              · {suite.minGuests}–{suite.maxGuests} gasten (incl.{" "}
+                              {suite.includedGuests}, extra{" "}
+                              {formatEuroCents(suite.extraGuestPriceCents)}) ·{" "}
+                              {suite.cleaningBufferMins} min schoonmaakbuffer
+                            </p>
                           </div>
-                          <p className="type-numeric text-xs text-ink-muted">
-                            Vanaf{" "}
-                            <span className="font-semibold text-charcoal">
-                              {formatEuroCents(suite.basePriceCents)}
-                            </span>{" "}
-                            · {suite.minGuests}–{suite.maxGuests} gasten (incl.{" "}
-                            {suite.includedGuests}, extra{" "}
-                            {formatEuroCents(suite.extraGuestPriceCents)}) ·{" "}
-                            {suite.cleaningBufferMins} min schoonmaakbuffer
-                          </p>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
@@ -1094,10 +1192,11 @@ export function PartnerLocationsClient() {
                             }
                             className="h-9 rounded-lg border border-border-strong bg-surface-elevated px-2.5 text-xs font-medium text-charcoal"
                           >
-                            <option value="15">Buffer: 15 min</option>
-                            <option value="30">Buffer: 30 min</option>
-                            <option value="45">Buffer: 45 min</option>
-                            <option value="60">Buffer: 60 min</option>
+                            {bufferOptions.map((mins) => (
+                              <option key={mins} value={String(mins)}>
+                                Buffer: {mins} min
+                              </option>
+                            ))}
                           </select>
 
                           <Button
@@ -1168,8 +1267,9 @@ export function PartnerLocationsClient() {
                         >
                           <div className="grid gap-3 sm:grid-cols-3">
                             <div className="space-y-1 sm:col-span-2">
-                              <Label>Suitenaam</Label>
+                              <Label htmlFor={`suite-${suite.id}-name`}>Suitenaam</Label>
                               <Input
+                                id={`suite-${suite.id}-name`}
                                 required
                                 value={suiteDraft.name}
                                 onChange={(e) =>
@@ -1178,11 +1278,12 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label>Basisprijs (€)</Label>
+                              <Label htmlFor={`suite-${suite.id}-base-price`}>Basisprijs (€)</Label>
                               <Input
+                                id={`suite-${suite.id}-base-price`}
                                 type="number"
                                 min={10}
-                                step="0.5"
+                                step="0.01"
                                 value={suiteDraft.basePriceEur}
                                 onChange={(e) =>
                                   setSuiteDraft({ ...suiteDraft, basePriceEur: e.target.value })
@@ -1190,8 +1291,11 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1 sm:col-span-3">
-                              <Label>Suite-omschrijving</Label>
+                              <Label htmlFor={`suite-${suite.id}-description`}>
+                                Suite-omschrijving
+                              </Label>
                               <Input
+                                id={`suite-${suite.id}-description`}
                                 value={suiteDraft.description}
                                 onChange={(e) =>
                                   setSuiteDraft({ ...suiteDraft, description: e.target.value })
@@ -1203,11 +1307,14 @@ export function PartnerLocationsClient() {
 
                           <div className="grid gap-3 sm:grid-cols-5">
                             <div className="space-y-1">
-                              <Label>Extra gast (€)</Label>
+                              <Label htmlFor={`suite-${suite.id}-extra-guest-price`}>
+                                Extra gast (€)
+                              </Label>
                               <Input
+                                id={`suite-${suite.id}-extra-guest-price`}
                                 type="number"
                                 min={0}
-                                step="0.5"
+                                step="0.01"
                                 value={suiteDraft.extraGuestPriceEur}
                                 onChange={(e) =>
                                   setSuiteDraft({
@@ -1218,8 +1325,11 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label>Inbegrepen gasten</Label>
+                              <Label htmlFor={`suite-${suite.id}-included-guests`}>
+                                Inbegrepen gasten
+                              </Label>
                               <Input
+                                id={`suite-${suite.id}-included-guests`}
                                 type="number"
                                 min={1}
                                 max={24}
@@ -1230,8 +1340,9 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label>Max gasten</Label>
+                              <Label htmlFor={`suite-${suite.id}-max-guests`}>Max gasten</Label>
                               <Input
+                                id={`suite-${suite.id}-max-guests`}
                                 type="number"
                                 min={1}
                                 max={24}
@@ -1242,8 +1353,11 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label>Voorbereiding (min)</Label>
+                              <Label htmlFor={`suite-${suite.id}-prep-buffer`}>
+                                Voorbereiding (min)
+                              </Label>
                               <Input
+                                id={`suite-${suite.id}-prep-buffer`}
                                 type="number"
                                 min={0}
                                 max={120}
@@ -1254,8 +1368,11 @@ export function PartnerLocationsClient() {
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label>Min. aanlooptijd (min)</Label>
+                              <Label htmlFor={`suite-${suite.id}-min-lead-time`}>
+                                Min. aanlooptijd (min)
+                              </Label>
                               <Input
+                                id={`suite-${suite.id}-min-lead-time`}
                                 type="number"
                                 min={0}
                                 max={10080}
@@ -1267,9 +1384,47 @@ export function PartnerLocationsClient() {
                             </div>
                           </div>
 
+                          <div className="space-y-2 border-t border-border/70 pt-4">
+                            <Label htmlFor={`suite-${suite.id}-photo`}>
+                              Suitefoto (JPG/PNG/WebP max 5 MB)
+                            </Label>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <input
+                                id={`suite-${suite.id}-photo`}
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={uploadingTarget !== null}
+                                onChange={(e) => void handleSuitePhotoUpload(suite.id, e)}
+                                className="text-xs text-charcoal-soft"
+                              />
+                              {uploadingTarget === `suite:${suite.id}` ? (
+                                <span className="text-xs text-ink-muted">Uploaden...</span>
+                              ) : null}
+                              {suite.coverImageUrl ? (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={saving}
+                                  onClick={() =>
+                                    void handleUpdateSuite(
+                                      suite.id,
+                                      { coverImageUrl: null },
+                                      "Suitefoto verwijderd.",
+                                    )
+                                  }
+                                >
+                                  Foto verwijderen
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
+
                           {suiteDraft.durationOptions.length > 0 ? (
                             <div className="space-y-2 border-t border-border/70 pt-4">
-                              <Label>Duurprijzen (incl. BTW)</Label>
+                              <p className="text-sm font-medium text-charcoal">
+                                Duurprijzen (incl. BTW)
+                              </p>
                               <div className="grid gap-2.5 sm:grid-cols-3">
                                 {suiteDraft.durationOptions.map((opt, idx) => (
                                   <div
@@ -1291,9 +1446,10 @@ export function PartnerLocationsClient() {
                                     <div className="flex items-center gap-1">
                                       <span className="text-xs text-ink-muted">€</span>
                                       <Input
+                                        aria-label={`Prijs voor ${formatDutchDuration(opt.durationMins)} in euro`}
                                         type="number"
                                         min={10}
-                                        step="0.5"
+                                        step="0.01"
                                         value={opt.priceEur}
                                         onChange={(e) => {
                                           const next = [...suiteDraft.durationOptions];
@@ -1311,7 +1467,9 @@ export function PartnerLocationsClient() {
 
                           <div className="space-y-2 border-t border-border/70 pt-4">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <Label>Wekelijkse openingstijden</Label>
+                              <p className="text-sm font-medium text-charcoal">
+                                Wekelijkse openingstijden
+                              </p>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1345,6 +1503,7 @@ export function PartnerLocationsClient() {
                                     <label className="flex items-center gap-1 text-[11px] text-ink-muted">
                                       <input
                                         type="checkbox"
+                                        aria-label={`${DAY_LABELS[row.dayOfWeek]?.full} gesloten`}
                                         checked={row.isClosed}
                                         onChange={(e) => {
                                           const next = [...suiteDraft.weeklySchedules];
@@ -1359,6 +1518,7 @@ export function PartnerLocationsClient() {
                                     <div className="flex items-center gap-1.5">
                                       <input
                                         type="time"
+                                        aria-label={`Openingstijd ${DAY_LABELS[row.dayOfWeek]?.full}`}
                                         value={row.openLocalTime}
                                         onChange={(e) => {
                                           const next = [...suiteDraft.weeklySchedules];
@@ -1370,7 +1530,12 @@ export function PartnerLocationsClient() {
                                       <span className="text-ink-muted">–</span>
                                       <input
                                         type="time"
-                                        value={row.closeLocalTime}
+                                        aria-label={`Sluitingstijd ${DAY_LABELS[row.dayOfWeek]?.full}`}
+                                        value={
+                                          row.closeLocalTime === "24:00"
+                                            ? "23:59"
+                                            : row.closeLocalTime
+                                        }
                                         onChange={(e) => {
                                           const next = [...suiteDraft.weeklySchedules];
                                           next[idx] = { ...row, closeLocalTime: e.target.value };
@@ -1433,7 +1598,7 @@ export function PartnerLocationsClient() {
                                   ) : null}
                                   <button
                                     type="button"
-                                    aria-label={`Verwijder afwijkende dag ${dStr}`}
+                                    aria-label={`Verwijder afwijkende dag ${dStr} voor ${suite.name}`}
                                     className="ml-1 font-semibold text-terracotta hover:underline"
                                     onClick={() =>
                                       void handleUpdateSuite(
@@ -1443,7 +1608,7 @@ export function PartnerLocationsClient() {
                                       )
                                     }
                                   >
-                                    ×
+                                    <span aria-hidden="true">×</span>
                                   </button>
                                 </span>
                               );
@@ -1458,12 +1623,11 @@ export function PartnerLocationsClient() {
 
               {activeLocation.suites.length > 0 ? (
                 <form
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
-                    const sid = overrideSuiteId || activeLocation.suites[0]!.id;
-                    if (!overrideDate) return;
-                    void handleUpdateSuite(
-                      sid,
+                    if (!effectiveOverrideSuiteId || !overrideDate) return;
+                    const ok = await handleUpdateSuite(
+                      effectiveOverrideSuiteId,
                       {
                         upsertOverride: {
                           localDate: overrideDate,
@@ -1474,13 +1638,17 @@ export function PartnerLocationsClient() {
                                 openLocalTime: overrideOpenTime,
                                 closeLocalTime: overrideCloseTime,
                               }),
-                          reason: overrideReason || (overrideClosed ? "Sluitingsdag" : "Aangepaste openingstijden"),
+                          reason:
+                            overrideReason ||
+                            (overrideClosed ? "Sluitingsdag" : "Aangepaste openingstijden"),
                         },
                       },
                       "Afwijkende datum opgeslagen.",
                     );
-                    setOverrideDate("");
-                    setOverrideReason("");
+                    if (ok) {
+                      setOverrideDate("");
+                      setOverrideReason("");
+                    }
                   }}
                   className="space-y-3 rounded-xl border border-border bg-surface/40 p-4"
                 >
@@ -1489,9 +1657,10 @@ export function PartnerLocationsClient() {
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 sm:items-end">
                     <div className="space-y-1">
-                      <Label>Suite</Label>
+                      <Label htmlFor="override-suite">Suite</Label>
                       <select
-                        value={overrideSuiteId || activeLocation.suites[0]!.id}
+                        id="override-suite"
+                        value={effectiveOverrideSuiteId}
                         onChange={(e) => setOverrideSuiteId(e.target.value)}
                         className="h-10 w-full rounded-lg border border-border-strong bg-surface-elevated px-2.5 text-sm"
                       >
@@ -1503,8 +1672,9 @@ export function PartnerLocationsClient() {
                       </select>
                     </div>
                     <div className="space-y-1">
-                      <Label>Datum</Label>
+                      <Label htmlFor="override-date">Datum</Label>
                       <Input
+                        id="override-date"
                         type="date"
                         required
                         value={overrideDate}
@@ -1512,8 +1682,9 @@ export function PartnerLocationsClient() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>Reden / label</Label>
+                      <Label htmlFor="override-reason">Reden / label</Label>
                       <Input
+                        id="override-reason"
                         value={overrideReason}
                         onChange={(e) => setOverrideReason(e.target.value)}
                         placeholder="Bijv. Eerste Kerstdag"
@@ -1536,8 +1707,9 @@ export function PartnerLocationsClient() {
                   {!overrideClosed ? (
                     <div className="grid max-w-md gap-3 pt-1 sm:grid-cols-2">
                       <div className="space-y-1">
-                        <Label>Open vanaf</Label>
+                        <Label htmlFor="override-open-time">Open vanaf</Label>
                         <Input
+                          id="override-open-time"
                           type="time"
                           required
                           value={overrideOpenTime}
@@ -1545,8 +1717,9 @@ export function PartnerLocationsClient() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label>Sluit om</Label>
+                        <Label htmlFor="override-close-time">Sluit om</Label>
                         <Input
+                          id="override-close-time"
                           type="time"
                           required
                           value={overrideCloseTime}

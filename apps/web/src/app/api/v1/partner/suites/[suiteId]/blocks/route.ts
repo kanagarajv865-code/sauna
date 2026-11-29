@@ -88,6 +88,7 @@ export async function DELETE(
     return releaseManualBlock({
       allocationId,
       partnerOrgId: membership.partnerOrgId,
+      suiteId: suite.id,
     });
   });
 }

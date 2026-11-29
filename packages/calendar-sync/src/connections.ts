@@ -308,7 +308,6 @@ export async function disconnectCalendarConnection(input: {
         now,
       );
     }
-
     const extIds = extEvents.map((e) => e.id);
     if (extIds.length > 0) {
       await tx.$executeRaw`
