@@ -3,7 +3,7 @@ import { getSwitchoverStatus, parseEnv } from "@privesauna/shared";
 import { resolveBookingPolicy } from "@privesauna/booking-engine";
 import { createCalendarAdapter } from "@privesauna/calendar-sync";
 import { createEmailAdapter } from "@privesauna/notifications";
-import { createPaymentAdapter, createStorageAdapter } from "@privesauna/payments";
+import { createPaymentProvider, createStorageAdapter } from "@privesauna/payments";
 import { parseRedisConnectionOptions } from "../../apps/worker/src/queues";
 
 describe("Env-driven switchover adapters", () => {
@@ -55,15 +55,17 @@ describe("Env-driven switchover adapters", () => {
   it("uses non-destructive stub adapters locally for payments, email, and calendars", async () => {
     const env = parseEnv({});
 
-    const payments = createPaymentAdapter(env);
-    const checkout = await payments.createCheckout({
-      bookingId: "bk_test",
+    const payments = createPaymentProvider(env);
+    const checkout = await payments.createPayment({
       amountCents: 14900,
       description: "Test reservering",
       redirectUrl: "http://localhost:3000/status",
-      idempotencyKey: "idem_1",
+      webhookUrl: null,
+      idempotencyKey: "bk_test:idem_1",
+      metadata: { bookingId: "bk_test" },
     });
-    expect(checkout.provider).toBe("stub");
+    expect(payments.provider).toBe("stub");
+    expect(checkout.status).toBe("open");
 
     const email = createEmailAdapter(env);
     const sent = await email.send({

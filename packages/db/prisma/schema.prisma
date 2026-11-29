@@ -292,6 +292,10 @@ model PartnerOrganization {
   bookings            Booking[]
   calendarConnections CalendarConnection[]
   auditLogs           AuditLog[]
+  commissionRules     CommissionRule[]
+  partnerPayouts      PartnerPayout[]
+  payoutLineItems     PayoutLineItem[]
+  invoices            Invoice[]
 
   @@index([status])
   @@map("partner_organizations")
@@ -335,6 +339,7 @@ model Location {
   timezone               String                                 @default("Europe/Amsterdam")
   cancellationPolicyType CancellationPolicyType                 @default(MODERATE) @map("cancellation_policy_type")
   cancellationPolicyJson Json?                                  @map("cancellation_policy_json")
+  depositBps             Int                                    @default(0) @map("deposit_bps")
   createdAt              DateTime                               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -498,21 +503,21 @@ model CalendarConnection {
 }
 
 model ExternalCalendarEvent {
-  id              String    @id @default(cuid())
-  connectionId    String    @map("connection_id")
-  suiteId         String    @map("suite_id")
-  externalEventId String    @map("external_event_id")
+  id              String   @id @default(cuid())
+  connectionId    String   @map("connection_id")
+  suiteId         String   @map("suite_id")
+  externalEventId String   @map("external_event_id")
   etag            String?
   title           String?
-  startUtc        DateTime  @map("start_utc") @db.Timestamptz(6)
-  endUtc          DateTime  @map("end_utc") @db.Timestamptz(6)
-  isBusy          Boolean   @default(true) @map("is_busy")
-  isDeleted       Boolean   @default(false) @map("is_deleted")
-  hasConflict     Boolean   @default(false) @map("has_conflict")
-  linkedBookingId String?   @map("linked_booking_id")
-  rawPayloadJson  Json?     @map("raw_payload_json")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  startUtc        DateTime @map("start_utc") @db.Timestamptz(6)
+  endUtc          DateTime @map("end_utc") @db.Timestamptz(6)
+  isBusy          Boolean  @default(true) @map("is_busy")
+  isDeleted       Boolean  @default(false) @map("is_deleted")
+  hasConflict     Boolean  @default(false) @map("has_conflict")
+  linkedBookingId String?  @map("linked_booking_id")
+  rawPayloadJson  Json?    @map("raw_payload_json")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   connection CalendarConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
   suite      Suite               @relation(fields: [suiteId], references: [id], onDelete: Cascade)
@@ -674,6 +679,11 @@ model Booking {
   cancellationPolicySnapshotJson Json          @map("cancellation_policy_snapshot_json")
   idempotencyKey                 String        @unique @map("idempotency_key")
   holdId                         String?       @unique @map("hold_id")
+  depositDueCents                Int           @default(0) @map("deposit_due_cents")
+  amountPaidCents                Int           @default(0) @map("amount_paid_cents")
+  commissionRateBps              Int           @default(0) @map("commission_rate_bps")
+  commissionCents                Int           @default(0) @map("commission_cents")
+  partnerNetCents                Int           @default(0) @map("partner_net_cents")
   createdAt                      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -687,6 +697,9 @@ model Booking {
   outboundCalendarEvents OutboundCalendarEvent[]
   bookingConflicts       BookingConflict[]
   calendarOutboxJobs     CalendarOutboxJob[]
+  payments               Payment[]
+  refunds                Refund[]
+  invoices               Invoice[]
 
   @@index([suiteId, guestStartUtc])
   @@index([partnerOrgId, status])
@@ -736,6 +749,55 @@ model ResourceAllocation {
 }
 
 // =============================================================================
+// Payments, Refunds, Commissions, Payouts & Invoices (Phase 5)
+// =============================================================================
+
+enum PaymentType {
+  FULL
+  DEPOSIT
+  BALANCE
+}
+
+enum PaymentStatus {
+  OPEN
+  PENDING
+  PAID
+  FAILED
+  CANCELED
+  EXPIRED
+}
+
+enum RefundStatus {
+  PENDING
+  REFUNDED
+  FAILED
+}
+
+enum CommissionScope {
+  GLOBAL
+  PARTNER
+  LOCATION
+}
+
+enum PayoutStatus {
+  DRAFT
+  APPROVED
+  PAID
+}
+
+enum PayoutLineType {
+  BOOKING_NET
+  REFUND_ADJUSTMENT
+}
+
+enum InvoiceType {
+  CUSTOMER_BOOKING
+  PARTNER_COMMISSION
+  PARTNER_SUBSCRIPTION
+  CREDIT_NOTE
+}
+
+// =============================================================================
 // Append-Only Compliance & Admin Audit Log
 // =============================================================================
 
@@ -758,4 +820,155 @@ model AuditLog {
   @@index([partnerOrgId, createdAt])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  bookingId         String        @map("booking_id")
+  provider          String        @default("mollie")
+  externalPaymentId String        @unique @map("external_payment_id")
+  paymentType       PaymentType   @map("payment_type")
+  status            PaymentStatus @default(OPEN)
+  amountCents       Int           @map("amount_cents")
+  currency          String        @default("EUR")
+  method            String?
+  idempotencyKey    String        @unique @map("idempotency_key")
+  checkoutUrl       String?       @map("checkout_url")
+  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(6)
+  expiresAt         DateTime?     @map("expires_at") @db.Timestamptz(6)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refunds Refund[]
+
+  @@index([bookingId, status])
+  @@map("payments")
+}
+
+model PaymentWebhookEvent {
+  id             String    @id @default(cuid())
+  provider       String
+  externalId     String    @map("external_id")
+  observedStatus String?   @map("observed_status")
+  outcome        String?
+  receivedAt     DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+
+  @@index([provider, externalId])
+  @@map("payment_webhook_events")
+}
+
+model Refund {
+  id                String       @id @default(cuid())
+  paymentId         String       @map("payment_id")
+  bookingId         String       @map("booking_id")
+  externalRefundId  String?      @unique @map("external_refund_id")
+  amountCents       Int          @map("amount_cents")
+  reason            String
+  status            RefundStatus @default(PENDING)
+  initiatedByUserId String?      @map("initiated_by_user_id")
+  idempotencyKey    String       @unique @map("idempotency_key")
+  processedAt       DateTime?    @map("processed_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  payment Payment  @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  booking Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  invoice Invoice?
+
+  @@index([bookingId])
+  @@map("refunds")
+}
+
+model CommissionRule {
+  id               String          @id @default(cuid())
+  scope            CommissionScope
+  partnerOrgId     String?         @map("partner_org_id")
+  locationId       String?         @map("location_id")
+  commissionBps    Int             @map("commission_bps")
+  effectiveFrom    DateTime        @map("effective_from") @db.Timestamptz(6)
+  effectiveTo      DateTime?       @map("effective_to") @db.Timestamptz(6)
+  createdByAdminId String?         @map("created_by_admin_id")
+  createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  partnerOrg PartnerOrganization? @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+
+  @@index([scope, partnerOrgId, locationId])
+  @@map("commission_rules")
+}
+
+model PartnerPayout {
+  id              String       @id @default(cuid())
+  partnerOrgId    String       @map("partner_org_id")
+  periodStart     DateTime     @map("period_start") @db.Timestamptz(6)
+  periodEnd       DateTime     @map("period_end") @db.Timestamptz(6)
+  status          PayoutStatus @default(DRAFT)
+  grossCents      Int          @map("gross_cents")
+  commissionCents Int          @map("commission_cents")
+  refundCents     Int          @map("refund_cents")
+  netCents        Int          @map("net_cents")
+  sepaReference   String?      @map("sepa_reference")
+  paidAt          DateTime?    @map("paid_at") @db.Timestamptz(6)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
+  lineItems  PayoutLineItem[]
+
+  @@unique([partnerOrgId, periodStart, periodEnd])
+  @@map("partner_payouts")
+}
+
+model PayoutLineItem {
+  id              String         @id @default(cuid())
+  payoutId        String?        @map("payout_id")
+  partnerOrgId    String         @map("partner_org_id")
+  bookingId       String         @map("booking_id")
+  refundId        String?        @unique @map("refund_id")
+  lineType        PayoutLineType @map("line_type")
+  grossCents      Int            @map("gross_cents")
+  commissionCents Int            @map("commission_cents")
+  refundCents     Int            @map("refund_cents")
+  netCents        Int            @map("net_cents")
+  eligibleAt      DateTime       @map("eligible_at") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  payout     PartnerPayout?      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
+
+  @@index([partnerOrgId, payoutId])
+  @@index([bookingId])
+  @@map("payout_line_items")
+}
+
+model InvoiceSequence {
+  year       Int @id
+  lastNumber Int @map("last_number")
+
+  @@map("invoice_sequences")
+}
+
+model Invoice {
+  id               String      @id @default(cuid())
+  invoiceNumber    String      @unique @map("invoice_number")
+  invoiceType      InvoiceType @map("invoice_type")
+  bookingId        String?     @map("booking_id")
+  refundId         String?     @unique @map("refund_id")
+  partnerOrgId     String?     @map("partner_org_id")
+  subtotalCents    Int         @map("subtotal_cents")
+  vatCents         Int         @map("vat_cents")
+  totalCents       Int         @map("total_cents")
+  vatBreakdownJson Json        @map("vat_breakdown_json")
+  pdfStorageKey    String?     @map("pdf_storage_key")
+  issuedAt         DateTime    @map("issued_at") @db.Timestamptz(6)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking    Booking?             @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  refund     Refund?              @relation(fields: [refundId], references: [id], onDelete: Restrict)
+  partnerOrg PartnerOrganization? @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId, invoiceType])
+  @@index([partnerOrgId, invoiceType])
+  @@map("invoices")
 }
