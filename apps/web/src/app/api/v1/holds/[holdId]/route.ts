@@ -12,6 +12,8 @@ import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
+const HOLD_NOT_FOUND_MESSAGE = "Tijdslot-reservering niet gevonden.";
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ holdId: string }> },
@@ -38,18 +40,19 @@ export async function GET(
     });
 
     if (!hold) {
-      throw new ApiError(404, "NOT_FOUND", "Tijdslot-reservering niet gevonden.");
+      throw new ApiError(404, "NOT_FOUND", HOLD_NOT_FOUND_MESSAGE);
     }
 
     assertHoldRouteAccess(principal, hold, sessionToken);
 
     const now = new Date();
     const isExpired = hold.status === "ACTIVE" && hold.expiresAtUtc.getTime() <= now.getTime();
+    const effectiveStatus = isExpired ? "EXPIRED" : hold.status;
 
     return {
       hold: {
         id: hold.id,
-        status: isExpired ? "EXPIRED" : hold.status,
+        status: effectiveStatus,
         suiteId: hold.suiteId,
         suiteName: hold.suite.name,
         locationId: hold.suite.locationId,
@@ -65,10 +68,10 @@ export async function GET(
         totalCents: hold.totalCents,
         pricing: hold.pricingSnapshotJson,
         expiresAtUtc: hold.expiresAtUtc.toISOString(),
-        remainingSeconds: Math.max(
-          0,
-          Math.floor((hold.expiresAtUtc.getTime() - now.getTime()) / 1000),
-        ),
+        remainingSeconds:
+          effectiveStatus === "ACTIVE"
+            ? Math.max(0, Math.floor((hold.expiresAtUtc.getTime() - now.getTime()) / 1000))
+            : 0,
         booking: hold.booking,
       },
     };

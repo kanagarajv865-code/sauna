@@ -66,6 +66,21 @@ import {
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
+function generateClientId(): string {
+  if (typeof window !== "undefined" && typeof window.crypto?.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof window !== "undefined" && window.crypto?.getRandomValues) {
+    window.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 interface BookingDetailPayload {
   paymentsProvider: string;
   booking: {
@@ -83,6 +98,8 @@ interface BookingDetailPayload {
     durationMins: number;
     guestCount: number;
     status: string;
+    holdExpired?: boolean;
+    holdExpiresAtUtc?: string | null;
     subtotalCents: number;
     extrasCents: number;
     discountCents?: number;
@@ -187,8 +204,10 @@ export function BookingStatusView({
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [simMethod, setSimMethod] = React.useState<"ideal" | "bancontact" | "creditcard">("ideal");
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
-  const [actionMessage, setActionMessage] = React.useState<string | null>(null);
-  const [actionTone, setActionTone] = React.useState<"sage" | "terracotta">("sage");
+  const [actionMessage, setActionMessage] = React.useState<{
+    tone: "success" | "warning" | "error";
+    text: string;
+  } | null>(null);
   const [actionErrorKind, setActionErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [failedAction, setFailedAction] = React.useState<BookingFailedAction | null>(null);
   const [copiedNumber, setCopiedNumber] = React.useState(false);
@@ -306,27 +325,38 @@ export function BookingStatusView({
         } else {
           setActionErrorKind(null);
         }
-        setActionTone("terracotta");
-        setActionMessage(json.error?.message ?? "Sandbox-simulatie mislukt.");
+        setActionMessage({
+          tone: "error",
+          text: json.error?.message ?? "Sandbox-simulatie mislukt.",
+        });
         return;
       }
       const reconciledOutcome = json.reconciled?.outcome;
       if (reconciledOutcome === "AUTO_REFUNDED") {
-        setActionTone("terracotta");
-        setActionMessage(
-          "Het tijdslot was niet meer beschikbaar; de sandbox-betaling is automatisch terugbetaald.",
-        );
-      } else if (
-        reconciledOutcome === "BOOKING_CONFIRMED" ||
-        reconciledOutcome === "LATE_PAYMENT_REACQUIRED"
-      ) {
-        setActionTone("sage");
-        setActionMessage("Betaling geslaagd! Je privé sauna is direct bevestigd.");
-      } else if (outcome === "paid") {
-        setActionTone("sage");
-        setActionMessage("Betaling verwerkt.");
+        setActionMessage({
+          tone: "warning",
+          text: "Je betaling kwam binnen nadat het tijdslot was vergeven en is automatisch terugbetaald.",
+        });
+      } else if (reconciledOutcome === "LATE_PAYMENT_REACQUIRED") {
+        setActionMessage({
+          tone: "success",
+          text: "Sandbox-betaling geslaagd. Het tijdslot was nog vrij en je boeking is alsnog bevestigd.",
+        });
+      } else if (reconciledOutcome === "BOOKING_CONFIRMED" || outcome === "paid") {
+        setActionMessage({
+          tone: "success",
+          text: "Sandbox-betaling geslaagd. Je boeking is direct bevestigd.",
+        });
+      } else if (outcome === "canceled") {
+        setActionMessage({
+          tone: "warning",
+          text: "Betaling geannuleerd. Je kunt opnieuw betalen zolang je tijdelijke reservering nog actief is.",
+        });
       } else {
-        setActionMessage(null);
+        setActionMessage({
+          tone: "error",
+          text: "Betaling mislukt. Probeer het opnieuw zolang je tijdelijke reservering nog actief is.",
+        });
       }
       await loadBooking();
     } catch (err) {
@@ -337,8 +367,10 @@ export function BookingStatusView({
         }),
       );
       setFailedAction({ type: "stub_simulate", externalPaymentId, outcome });
-      setActionTone("terracotta");
-      setActionMessage(err instanceof Error ? err.message : "Simulatie mislukt.");
+      setActionMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Simulatie mislukt.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -364,18 +396,21 @@ export function BookingStatusView({
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "idempotency-key": `pay-${data.booking.id}-${crypto.randomUUID()}`,
+          "idempotency-key": `pay-${data.booking.id}-${generateClientId()}`,
         },
         body: JSON.stringify({
-          locale,
           ...(token ? { sessionToken: token } : {}),
+          ...(locale === "nl" || locale === "en" || locale === "de" ? { locale } : {}),
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         payment?: { checkoutUrl: string | null };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.payment) {
+        if (res.status === 410 || json.error?.code === "HOLD_EXPIRED") {
+          await loadBooking();
+        }
         const kind = classifyApiError({
           status: res.status,
           isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -386,8 +421,10 @@ export function BookingStatusView({
         } else {
           setActionErrorKind(null);
         }
-        setActionTone("terracotta");
-        setActionMessage(json.error?.message ?? "Nieuwe betaling starten mislukt.");
+        setActionMessage({
+          tone: "error",
+          text: json.error?.message ?? "Nieuwe betaling starten mislukt.",
+        });
         return;
       }
       if (json.payment.checkoutUrl) {
@@ -403,8 +440,10 @@ export function BookingStatusView({
         }),
       );
       setFailedAction({ type: "start_payment" });
-      setActionTone("terracotta");
-      setActionMessage(err instanceof Error ? err.message : "Betaling starten mislukt.");
+      setActionMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Betaling starten mislukt.",
+      });
     } finally {
       setBusyAction(null);
     }
@@ -480,8 +519,17 @@ export function BookingStatusView({
     .reduce((sum, p) => sum + p.amountCents, 0);
   const effectivePaidCents = Math.max(booking.amountPaidCents, grossPaidCents);
   const remainingCents = Math.max(0, booking.totalCents - effectivePaidCents);
+  const isInitialDepositCharge =
+    booking.status === "PENDING_PAYMENT" &&
+    effectivePaidCents === 0 &&
+    booking.depositDueCents > 0 &&
+    booking.depositDueCents < booking.totalCents;
+  const nextChargeCents = isInitialDepositCharge ? booking.depositDueCents : remainingCents;
+  const isPendingWithExpiredHold =
+    booking.status === "PENDING_PAYMENT" && Boolean(booking.holdExpired);
   const canStartNewPayment =
     !hasOpenPayment &&
+    !isPendingWithExpiredHold &&
     remainingCents > 0 &&
     (booking.status === "PENDING_PAYMENT" || booking.status === "CONFIRMED");
   const paymentFailure = openStubPayment ? null : detectPaymentFailure(booking);
@@ -623,9 +671,13 @@ export function BookingStatusView({
           failure={paymentFailure}
           bookingNumber={booking.bookingNumber}
           locationSlug={booking.locationSlug}
-          remainingCents={remainingCents}
+          remainingCents={nextChargeCents}
           retrying={busyAction === "retry"}
-          onRetryPayment={paymentFailure.canRetry ? handleStartRemainingPayment : undefined}
+          onRetryPayment={
+            paymentFailure.canRetry && !isPendingWithExpiredHold
+              ? handleStartRemainingPayment
+              : undefined
+          }
         />
       ) : null}
 
@@ -759,17 +811,23 @@ export function BookingStatusView({
         <div
           role="status"
           className={`flex items-start gap-2.5 rounded-xl border px-4 py-3.5 text-sm ${
-            actionTone === "sage"
-              ? "border-sage/40 bg-sage-soft text-charcoal"
-              : "border-terracotta-border bg-terracotta-soft text-terracotta"
+            actionMessage.tone === "error"
+              ? "border-terracotta-border bg-terracotta-soft text-terracotta"
+              : actionMessage.tone === "warning"
+                ? "border-ochre/50 bg-ochre-soft text-charcoal"
+                : "border-sage/40 bg-sage-soft text-charcoal"
           }`}
         >
-          {actionTone === "sage" ? (
+          {actionMessage.tone === "success" ? (
             <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
           ) : (
-            <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-terracotta" />
+            <AlertCircleIcon
+              className={`mt-0.5 h-4 w-4 shrink-0 ${
+                actionMessage.tone === "warning" ? "text-ochre" : "text-terracotta"
+              }`}
+            />
           )}
-          <span>{actionMessage}</span>
+          <span>{actionMessage.text}</span>
         </div>
       ) : null}
 
@@ -922,21 +980,39 @@ export function BookingStatusView({
               ) : null}
             </dl>
 
-            {canStartNewPayment ? (
-              <Button
-                type="button"
-                size="md"
-                className="w-full"
-                disabled={busyAction !== null}
-                onClick={handleStartRemainingPayment}
-              >
-                <LockIcon className="h-4 w-4" />
-                <span>
-                  {busyAction === "retry"
-                    ? "Betaling starten..."
-                    : `Betaal openstaand bedrag (${formatEuroCents(remainingCents)})`}
-                </span>
-              </Button>
+            {!openStubPayment &&
+            remainingCents > 0 &&
+            (booking.status === "PENDING_PAYMENT" || booking.status === "CONFIRMED") ? (
+              isPendingWithExpiredHold ? (
+                <div className="space-y-2 rounded-xl border border-terracotta/40 bg-terracotta-soft p-3.5 text-xs text-terracotta">
+                  <p>
+                    Je tijdelijke reservering is verlopen. Kies opnieuw een beschikbaar tijdslot om
+                    te boeken.
+                  </p>
+                  <Button asChild size="sm" variant="outline" className="w-full">
+                    <Link href={`/sauna/${booking.locationSlug}`}>Kies een nieuw tijdslot</Link>
+                  </Button>
+                </div>
+              ) : canStartNewPayment ? (
+                <Button
+                  type="button"
+                  size="md"
+                  className="w-full"
+                  disabled={busyAction !== null}
+                  onClick={handleStartRemainingPayment}
+                >
+                  <LockIcon className="h-4 w-4" />
+                  <span>
+                    {busyAction === "retry"
+                      ? "Betaling starten..."
+                      : isInitialDepositCharge
+                        ? `Betaal aanbetaling (${formatEuroCents(nextChargeCents)})`
+                        : booking.status === "CONFIRMED"
+                          ? `Betaal restbedrag (${formatEuroCents(nextChargeCents)})`
+                          : `Betaal openstaand bedrag (${formatEuroCents(nextChargeCents)})`}
+                  </span>
+                </Button>
+              ) : null
             ) : null}
 
             {booking.payments.length > 0 ? (

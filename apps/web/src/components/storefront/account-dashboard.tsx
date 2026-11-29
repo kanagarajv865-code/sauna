@@ -21,6 +21,7 @@ import {
   isOfflineOrServerError,
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
+import { formatDurationNl } from "@/lib/storefront-shared";
 import {
   AccountBookingsSkeleton,
   ApiErrorState,
@@ -312,8 +313,9 @@ export function AccountDashboard({
                       </h2>
                       <p className="text-xs text-ink-muted">
                         {b.suiteName} · {b.locationCity} ·{" "}
-                        {formatAmsterdamDateTime(new Date(b.guestStartUtc))} · {b.durationMins / 60}{" "}
-                        uur · {b.guestCount} gasten
+                        {formatAmsterdamDateTime(new Date(b.guestStartUtc))} ·{" "}
+                        {formatDurationNl(b.durationMins)} · {b.guestCount}{" "}
+                        {b.guestCount === 1 ? "persoon" : "personen"}
                       </p>
                     </div>
 

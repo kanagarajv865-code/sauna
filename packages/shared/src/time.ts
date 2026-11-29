@@ -243,6 +243,8 @@ export function addLocalDays(
   return shifted;
 }
 
+export const addDaysToLocalDate = addLocalDays;
+
 /**
  * Enumerates every YYYY-MM-DD local date overlapped by the half-open UTC interval
  * [startUtc, endUtc), capped at `maxDays` to guard against multi-year external blocks.

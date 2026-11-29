@@ -164,6 +164,36 @@ export type SearchViewMode = "list" | "map";
 
 export const DEFAULT_GEO_RADIUS_KM = 35;
 
+export function formatDurationNl(durationMins: number): string {
+  const hours = Math.floor(durationMins / 60);
+  const mins = durationMins % 60;
+  if (hours === 0) {
+    return `${mins} min`;
+  }
+  if (mins === 0) {
+    return `${hours} uur`;
+  }
+  if (mins === 30) {
+    return `${hours},5 uur`;
+  }
+  return `${hours} uur ${mins} min`;
+}
+
+export function formatUnavailableReasonNl(reason: string): string {
+  switch (reason) {
+    case "CLOSED_ON_DATE":
+      return "Deze suite is op deze datum gesloten. Kies een andere datum of suite.";
+    case "CALENDAR_SYNC_UNHEALTHY":
+      return "De live agenda van deze suite wordt momenteel bijgewerkt. Kies een andere suite of probeer het later opnieuw.";
+    case "SUITE_INACTIVE":
+      return "Deze suite is momenteel niet boekbaar. Kies een andere suite.";
+    case "LOCATION_INACTIVE":
+      return "Deze locatie is momenteel niet boekbaar.";
+    default:
+      return reason;
+  }
+}
+
 export interface LocationSearchFilters {
   q?: string;
   city?: string;
@@ -247,6 +277,7 @@ export interface PublicLocationDetail extends PublicLocationCard {
     extraGuestPriceCents: number;
     minDurationMins: number;
     maxDurationMins: number;
+    maxAdvanceDays: number;
     cleaningBufferMins: number;
     durationOptions: Array<{
       durationMins: number;

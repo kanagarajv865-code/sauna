@@ -12,7 +12,7 @@ import {
   Input,
   Label,
 } from "@privesauna/ui";
-import { formatEuroCents } from "@privesauna/shared";
+import { addDaysToLocalDate, formatEuroCents } from "@privesauna/shared";
 import { useRouter } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import { resolveInitialSuiteSelection } from "@/lib/suite-detail-helpers";
@@ -225,6 +225,14 @@ export function SuiteBookingWidget({
     [selectedAddonIds, suiteAddons],
   );
 
+  const maxDate = React.useMemo(() => {
+    if (!selectedSuite) return undefined;
+    try {
+      return addDaysToLocalDate(minDate, selectedSuite.maxAdvanceDays, location.timezone);
+    } catch {
+      return undefined;
+    }
+  }, [minDate, selectedSuite, location.timezone]);
   const selectedExtrasCents = React.useMemo(() => {
     return suiteAddons
       .filter((a) => effectiveSelectedAddonIds.includes(a.id))
@@ -307,6 +315,7 @@ export function SuiteBookingWidget({
     const controller = new AbortController();
     let active = true;
     setLoadingSlots(true);
+    setSlots([]);
     setSelectedSlotStart(null);
     setError(null);
     setErrorKind(null);
@@ -384,9 +393,12 @@ export function SuiteBookingWidget({
         extrasCents: selectedExtrasCents,
       }),
     })
-      .then((res) => res.json() as Promise<QuoteResponse>)
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as QuoteResponse;
+      })
       .then((json) => {
-        if (!active || !json.quote) return;
+        if (!active || !json?.quote) return;
         const q = json.quote;
         setServerQuoteState({
           key: quoteKey,
@@ -459,9 +471,13 @@ export function SuiteBookingWidget({
       });
       const json = (await res.json().catch(() => ({}))) as {
         hold?: { holdId: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.hold) {
+        if (res.status === 409 || res.status === 503) {
+          setSelectedSlotStart(null);
+          setSlotsReloadTick((tick) => tick + 1);
+        }
         setErrorKind(
           classifyApiError({
             status: res.status,
@@ -736,6 +752,7 @@ export function SuiteBookingWidget({
             id="booking-date"
             type="date"
             min={minDate}
+            max={maxDate}
             value={date}
             onChange={(e) => setDate(e.target.value)}
             aria-label="Kies een andere datum"

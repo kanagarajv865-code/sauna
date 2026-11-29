@@ -182,7 +182,19 @@ export function evaluateCancellationRefund(input: {
     };
   }
 
-  if (hoursBeforeStart >= input.policy.freeCancelHoursBefore) {
+  // Fall back to canonical policy thresholds if a stored snapshot lacks numeric fields.
+  const hasThresholds =
+    typeof input.policy.freeCancelHoursBefore === "number" &&
+    Number.isFinite(input.policy.freeCancelHoursBefore) &&
+    typeof input.policy.partialCancelHoursBefore === "number" &&
+    Number.isFinite(input.policy.partialCancelHoursBefore) &&
+    typeof input.policy.partialRefundPercent === "number" &&
+    Number.isFinite(input.policy.partialRefundPercent);
+  const policy = hasThresholds
+    ? input.policy
+    : buildCancellationPolicySnapshot(input.policy.type ?? "MODERATE");
+
+  if (hoursBeforeStart >= policy.freeCancelHoursBefore) {
     return {
       tier: "FULL",
       refundPercent: 100,
@@ -191,13 +203,13 @@ export function evaluateCancellationRefund(input: {
     };
   }
 
-  if (hoursBeforeStart >= input.policy.partialCancelHoursBefore) {
+  if (hoursBeforeStart >= policy.partialCancelHoursBefore) {
     const refundableCents = roundHalfUp(
-      (input.totalCents * input.policy.partialRefundPercent) / 100,
+      (input.totalCents * policy.partialRefundPercent) / 100,
     );
     return {
       tier: "PARTIAL",
-      refundPercent: input.policy.partialRefundPercent,
+      refundPercent: policy.partialRefundPercent,
       refundableCents,
       hoursBeforeStart,
     };

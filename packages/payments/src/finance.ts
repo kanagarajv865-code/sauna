@@ -153,7 +153,7 @@ export async function createBookingCheckout(input: CreateBookingCheckoutInput): 
 
   const booking = await client.booking.findUnique({
     where: { id: input.bookingId },
-    include: { suite: { include: { location: true } }, payments: true },
+    include: { suite: { include: { location: true } }, hold: true, payments: true },
   });
   if (!booking) {
     throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
@@ -162,6 +162,17 @@ export async function createBookingCheckout(input: CreateBookingCheckoutInput): 
     throw new ApiError(409, "CONFLICT", "Deze boeking kan nu niet worden betaald.", {
       status: booking.status,
     });
+  }
+  if (
+    booking.status === "PENDING_PAYMENT" &&
+    booking.hold &&
+    (booking.hold.status !== "ACTIVE" || booking.hold.expiresAtUtc.getTime() <= now.getTime())
+  ) {
+    throw new ApiError(
+      410,
+      "HOLD_EXPIRED",
+      "Je tijdelijke reservering is verlopen. Kies opnieuw een tijdslot.",
+    );
   }
 
   const scopedKey = `${booking.id}:${input.idempotencyKey}`;

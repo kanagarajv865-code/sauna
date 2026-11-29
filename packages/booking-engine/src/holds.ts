@@ -20,7 +20,7 @@ import { calculateSuiteQuote } from "./pricing";
 import { tryAcquireOptionalSlotMutex } from "./redis-lock";
 import type { BookingPolicyConfig, PricingSnapshot } from "./types";
 
-function hashSessionToken(token: string | null | undefined): string | null {
+export function hashSessionToken(token: string | null | undefined): string | null {
   if (!token) return null;
   const trimmed = token.trim();
   if (!trimmed) return null;
@@ -49,6 +49,59 @@ export interface HoldOwnershipCheckInput {
 }
 
 /**
+ * Enforces strict hold ownership using constant-time session token comparison.
+ * When `holdUserId` is set, guest `sessionToken` NEVER bypasses user ownership.
+ * Rejects unowned holds (`holdUserId === null && holdSessionTokenHash === null`)
+ * for non-admin callers unless `allowUnowned: true` is explicitly passed by an
+ * internal fixture/programmatic caller.
+ */
+export function assertHoldAccess(input: {
+  holdUserId: string | null;
+  holdSessionTokenHash: string | null;
+  actorUserId?: string | null;
+  sessionToken?: string | null;
+  isAdmin?: boolean;
+  allowUnowned?: boolean;
+  forbiddenMessage?: string;
+}): void {
+  if (input.isAdmin) {
+    return;
+  }
+
+  const actorUserId = input.actorUserId ?? null;
+
+  if (input.holdUserId !== null) {
+    if (actorUserId !== input.holdUserId) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        input.forbiddenMessage ?? "Deze reserveringshold behoort tot een andere gebruiker.",
+      );
+    }
+    return;
+  }
+
+  if (input.holdSessionTokenHash !== null) {
+    if (!verifySessionTokenHash(input.sessionToken, input.holdSessionTokenHash)) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        input.forbiddenMessage ?? "Ongeldige sessie voor deze reserveringshold.",
+      );
+    }
+    return;
+  }
+
+  if (!input.allowUnowned) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      input.forbiddenMessage ?? "Je hebt geen toegang tot deze reserveringshold.",
+    );
+  }
+}
+
+/**
  * Enforces strict hold ownership so neither unauthenticated callers nor
  * mismatched users can hijack or release another actor's active hold.
  * When `hold.userId` is set, guest `sessionToken` NEVER bypasses user ownership.
@@ -63,23 +116,31 @@ export function assertHoldOwnership(input: HoldOwnershipCheckInput): void {
       ? "Je mag deze reserveringshold niet vrijgeven."
       : "Deze reserveringshold behoort tot een andere gebruiker.";
 
-  if (input.hold.userId !== null) {
-    if (!input.actorUserId || input.actorUserId !== input.hold.userId) {
-      throw new ApiError(403, "FORBIDDEN", forbiddenMessage);
-    }
-    return;
-  }
+  assertHoldAccess({
+    holdUserId: input.hold.userId,
+    holdSessionTokenHash: input.hold.sessionTokenHash,
+    actorUserId: input.actorUserId ?? null,
+    sessionToken: input.sessionToken ?? null,
+    isAdmin: Boolean(input.allowAdminOverride),
+    allowUnowned: !input.requireOwnershipProof,
+    ...(input.hold.userId !== null
+      ? { forbiddenMessage }
+      : input.hold.sessionTokenHash === null && input.requireOwnershipProof
+        ? { forbiddenMessage: "Geen geldige eigendomstoken voor deze reserveringshold." }
+        : {}),
+  });
+}
 
-  if (input.hold.sessionTokenHash !== null) {
-    if (!verifySessionTokenHash(input.sessionToken, input.hold.sessionTokenHash)) {
-      throw new ApiError(403, "FORBIDDEN", "Ongeldige sessie voor deze reserveringshold.");
-    }
-    return;
-  }
-
-  if (input.requireOwnershipProof) {
-    throw new ApiError(403, "FORBIDDEN", "Geen geldige eigendomstoken voor deze reserveringshold.");
-  }
+function collectLocalDatesForInterval(
+  startUtc: Date,
+  endUtc: Date,
+  timezone: string,
+): string[] {
+  const startDate = utcToLocalDateString(startUtc, timezone);
+  // Subtract 1ms from the exclusive upper bound so an interval ending at 00:00 doesn't needlessly include the next day.
+  const inclusiveEnd = new Date(Math.max(startUtc.getTime(), endUtc.getTime() - 1));
+  const endDate = utcToLocalDateString(inclusiveEnd, timezone);
+  return startDate === endDate ? [startDate] : [startDate, endDate];
 }
 /**
  * Enforces hold ownership for user-owned and guest-session-owned holds:
@@ -167,26 +228,18 @@ export async function createBookingHold(
   // Fast idempotency replay check before acquiring locks.
   const existing = await client.bookingHold.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    include: { suite: true },
+    include: { suite: { include: { location: true } } },
   });
 
   if (existing) {
-    assertHoldCallerAuthorized(
-      existing,
-      { userId: input.userId, sessionToken: input.sessionToken },
-      "Deze Idempotency-Key behoort tot een andere reservering.",
-    );
-    if (
-      existing.userId === null &&
-      existing.sessionTokenHash === null &&
-      (input.userId || input.sessionToken)
-    ) {
-      throw new ApiError(
-        403,
-        "FORBIDDEN",
-        "Deze Idempotency-Key behoort tot een andere reservering.",
-      );
-    }
+    assertHoldAccess({
+      holdUserId: existing.userId,
+      holdSessionTokenHash: existing.sessionTokenHash,
+      actorUserId: input.userId ?? null,
+      sessionToken: input.sessionToken ?? null,
+      allowUnowned: input.userId == null && !input.sessionToken,
+      forbiddenMessage: "Deze Idempotency-Key behoort tot een andere reservering.",
+    });
     if (existing.status !== "ACTIVE" || existing.expiresAtUtc <= now) {
       throw new ApiError(410, "HOLD_EXPIRED", "Deze reserveringshold is verlopen.");
     }
@@ -242,25 +295,17 @@ export async function createBookingHold(
       // Re-check idempotency inside transaction to prevent duplicate race on same key.
       const replay = await tx.bookingHold.findUnique({
         where: { idempotencyKey: input.idempotencyKey },
-        include: { suite: true },
+        include: { suite: { include: { location: true } } },
       });
       if (replay) {
-        assertHoldCallerAuthorized(
-          replay,
-          { userId: input.userId, sessionToken: input.sessionToken },
-          "Deze Idempotency-Key behoort tot een andere reservering.",
-        );
-        if (
-          replay.userId === null &&
-          replay.sessionTokenHash === null &&
-          (input.userId || input.sessionToken)
-        ) {
-          throw new ApiError(
-            403,
-            "FORBIDDEN",
-            "Deze Idempotency-Key behoort tot een andere reservering.",
-          );
-        }
+        assertHoldAccess({
+          holdUserId: replay.userId,
+          holdSessionTokenHash: replay.sessionTokenHash,
+          actorUserId: input.userId ?? null,
+          sessionToken: input.sessionToken ?? null,
+          allowUnowned: input.userId == null && !input.sessionToken,
+          forbiddenMessage: "Deze Idempotency-Key behoort tot een andere reservering.",
+        });
         const allocRows = await tx.$queryRaw<
           Array<{
             id: string;
@@ -291,7 +336,11 @@ export async function createBookingHold(
           maxExpiresAtUtc: replay.maxExpiresAtUtc.toISOString(),
           pricing: replay.pricingSnapshotJson as unknown as PricingSnapshot,
           idempotentReplay: true,
-          localDate: utcToLocalDateString(replay.guestStartUtc, replay.suite.locationId ? "Europe/Amsterdam" : "Europe/Amsterdam"),
+          localDates: collectLocalDatesForInterval(
+            alloc.effective_start_utc,
+            alloc.effective_end_utc,
+            replay.suite.location.timezone,
+          ),
         };
       }
 
@@ -362,20 +411,24 @@ export async function createBookingHold(
         maxExpiresAtUtc: hold.maxExpiresAtUtc.toISOString(),
         pricing,
         idempotentReplay: false,
-        localDate: validated.localDate,
+        localDates: collectLocalDatesForInterval(
+          validated.effectiveStartUtc,
+          validated.effectiveEndUtc,
+          validated.timezone,
+        ),
       };
     });
 
     if (!result.idempotentReplay) {
       await recomputeSuiteDailyAvailability({
         suiteId: result.suiteId,
-        localDates: [result.localDate],
+        localDates: result.localDates,
         now,
         client,
       });
     }
 
-    const { localDate: _ignored, ...publicResult } = result;
+    const { localDates: _ignored, ...publicResult } = result;
     return publicResult;
   } finally {
     await mutex.release();
@@ -402,9 +455,23 @@ export async function releaseBookingHold(
   const isAdminOverride = Boolean(input.allowAdminOverride || input.isAdmin);
 
   const txResult = await client.$transaction(async (tx) => {
+    const initialHold = await tx.bookingHold.findUnique({
+      where: { id: input.holdId },
+      select: { id: true, suiteId: true },
+    });
+
+    if (!initialHold) {
+      throw new ApiError(404, "NOT_FOUND", "Reserveringshold niet gevonden.");
+    }
+
+    await acquireSuiteAdvisoryLock(tx, initialHold.suiteId);
+
     const hold = await tx.bookingHold.findUnique({
       where: { id: input.holdId },
-      include: { suite: { include: { location: true } } },
+      include: {
+        suite: { include: { location: true } },
+        booking: { select: { id: true, status: true } },
+      },
     });
 
     if (!hold) {
@@ -420,15 +487,32 @@ export async function releaseBookingHold(
       requireOwnershipProof: input.requireOwnershipProof,
     });
 
+    const localDates = collectLocalDatesForInterval(
+      hold.effectiveStartUtc ?? hold.guestStartUtc,
+      hold.effectiveEndUtc ?? hold.guestEndUtc ?? hold.guestStartUtc,
+      hold.suite.location.timezone,
+    );
+
+    if (
+      hold.booking &&
+      (hold.booking.status === "PENDING_PAYMENT" ||
+        hold.booking.status === "CONFIRMED" ||
+        hold.booking.status === "COMPLETED")
+    ) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Deze reserveringshold is al gekoppeld aan een actieve boeking.",
+      );
+    }
+
     if (hold.status !== "ACTIVE") {
       return {
         released: false,
         suiteId: hold.suiteId,
-        localDate: utcToLocalDateString(hold.guestStartUtc, hold.suite.location.timezone),
+        localDates,
       };
     }
-
-    await acquireSuiteAdvisoryLock(tx, hold.suiteId);
 
     await tx.bookingHold.update({
       where: { id: hold.id },
@@ -444,20 +528,21 @@ export async function releaseBookingHold(
       SET "status" = 'RELEASED'::"AllocationStatus",
           "updated_at" = ${now}
       WHERE "hold_id" = ${hold.id}
+        AND "kind" = 'HOLD'::"AllocationKind"
         AND "status" = 'ACTIVE'::"AllocationStatus"
     `;
 
     return {
       released: true,
       suiteId: hold.suiteId,
-      localDate: utcToLocalDateString(hold.guestStartUtc, hold.suite.location.timezone),
+      localDates,
     };
   });
 
   if (txResult.released) {
     await recomputeSuiteDailyAvailability({
       suiteId: txResult.suiteId,
-      localDates: [txResult.localDate],
+      localDates: txResult.localDates,
       now,
       client,
     });

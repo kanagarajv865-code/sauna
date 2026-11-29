@@ -820,4 +820,93 @@ describe("Booking Engine — PostgreSQL GiST Concurrency, Buffers, Holds, Lifecy
     });
     expect(fallNext.holdId).toBeTruthy();
   });
+
+  it("blocks unauthorized hold release/conversion, protects pending bookings from hold release, and rejects out-of-range availability durations", async () => {
+    const now = new Date("2027-01-10T09:00:00Z");
+    const guestToken = `guest_tok_${runId}_secret`;
+    const hold = await createBookingHold({
+      suiteId: ids.suiteA,
+      guestStartUtc: new Date("2027-01-29T10:00:00Z"),
+      guestEndUtc: new Date("2027-01-29T12:00:00Z"),
+      guestCount: 2,
+      idempotencyKey: `sec-guest-hold-${runId}`,
+      sessionToken: guestToken,
+      now,
+      client: prisma,
+    });
+
+    // Anonymous caller without sessionToken cannot release or hijack guest hold
+    await expect(
+      releaseBookingHold({
+        holdId: hold.holdId,
+        actorUserId: null,
+        sessionToken: null,
+        now,
+        client: prisma,
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+
+    await expect(
+      createBookingFromHold({
+        holdId: hold.holdId,
+        idempotencyKey: `sec-hijack-${runId}`,
+        customerUserId: null,
+        sessionToken: null,
+        customerName: "Aanvaller",
+        customerEmail: "attacker@example.test",
+        now,
+        client: prisma,
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+
+    // Legitimate guest converts hold into PENDING_PAYMENT booking
+    const bookingKey = `book-${hold.holdId}`;
+    const created = await createBookingFromHold({
+      holdId: hold.holdId,
+      idempotencyKey: bookingKey,
+      customerUserId: null,
+      sessionToken: guestToken,
+      customerName: "Echte Gast",
+      customerEmail: "gast@example.test",
+      now,
+      client: prisma,
+    });
+    expect(created.booking.status).toBe("PENDING_PAYMENT");
+
+    // Replaying the predictable idempotencyKey without the sessionToken must still be 403
+    await expect(
+      createBookingFromHold({
+        holdId: hold.holdId,
+        idempotencyKey: bookingKey,
+        customerUserId: null,
+        sessionToken: null,
+        customerName: "Aanvaller",
+        customerEmail: "attacker@example.test",
+        now,
+        client: prisma,
+      }),
+    ).rejects.toMatchObject({ statusCode: 403, code: "FORBIDDEN" });
+
+    // Releasing a hold already linked to a PENDING_PAYMENT booking must fail with 409
+    await expect(
+      releaseBookingHold({
+        holdId: hold.holdId,
+        actorUserId: null,
+        sessionToken: guestToken,
+        now,
+        client: prisma,
+      }),
+    ).rejects.toMatchObject({ statusCode: 409, code: "CONFLICT" });
+
+    // Out-of-range duration on getSuiteAvailability must fail with 400 VALIDATION_ERROR
+    await expect(
+      getSuiteAvailability({
+        suiteId: ids.suiteA,
+        localDate: "2027-01-29",
+        durationMins: 30,
+        now,
+        client: prisma,
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, code: "VALIDATION_ERROR" });
+  });
 });
