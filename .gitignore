@@ -21,6 +21,7 @@ build/
 
 # Local storage & test artifacts
 .local-storage/
+apps/web/public/uploads/
 coverage/
 playwright-report/
 test-results/
