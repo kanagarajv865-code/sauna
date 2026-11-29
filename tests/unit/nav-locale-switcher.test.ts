@@ -4,6 +4,7 @@ import {
   FOOTER_REGIONS,
   isNavItemActive,
   LOCALE_OPTIONS,
+  sanitizeNextPath,
 } from "../../apps/web/src/lib/nav-utils";
 import { DUTCH_SEO_REGIONS } from "../../apps/web/src/lib/seo";
 import { routing } from "../../apps/web/src/i18n/routing";
@@ -56,5 +57,27 @@ describe("Navigation & Locale Switcher utilities", () => {
     for (const region of FOOTER_REGIONS) {
       expect(validSlugs.has(region.slug), `Footer region ${region.slug} must exist in DUTCH_SEO_REGIONS`).toBe(true);
     }
+  });
+
+  it("sanitizes ?next= redirect targets and strips leading locale prefixes to prevent double-locale redirects", () => {
+    expect(sanitizeNextPath(null)).toBeNull();
+    expect(sanitizeNextPath(undefined)).toBeNull();
+    expect(sanitizeNextPath("")).toBeNull();
+    expect(sanitizeNextPath("https://evil.example/account")).toBeNull();
+    expect(sanitizeNextPath("//evil.example/account")).toBeNull();
+    expect(sanitizeNextPath("/\\evil.example/account")).toBeNull();
+    expect(sanitizeNextPath("/en//evil.example")).toBeNull();
+    expect(sanitizeNextPath("/en/\\evil.example")).toBeNull();
+
+    expect(sanitizeNextPath("/account")).toBe("/account");
+    expect(sanitizeNextPath("/en/account")).toBe("/account");
+    expect(sanitizeNextPath("/nl/partner/boekingen?tab=upcoming")).toBe("/partner/boekingen?tab=upcoming");
+    expect(sanitizeNextPath("/de/zoeken#map")).toBe("/zoeken#map");
+    expect(sanitizeNextPath("/en")).toBe("/");
+    expect(sanitizeNextPath("/en/")).toBe("/");
+    expect(sanitizeNextPath("/en?foo=bar")).toBe("/?foo=bar");
+    expect(sanitizeNextPath("/de#top")).toBe("/#top");
+    expect(sanitizeNextPath("/nl/en/account")).toBe("/account");
+    expect(sanitizeNextPath("/english-sauna")).toBe("/english-sauna");
   });
 });

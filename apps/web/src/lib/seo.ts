@@ -1277,6 +1277,9 @@ export const DUTCH_SEO_REGIONS: readonly RegionLandingSpec[] = [
   },
 ];
 
+export const SEO_LOCALES = ["nl", "en", "de"] as const;
+export const DEFAULT_SEO_LOCALE = "nl";
+
 export function findSeoRegion(slug: string): RegionLandingSpec | null {
   const normalized = slug.trim().toLowerCase();
   return DUTCH_SEO_REGIONS.find((r) => r.slug === normalized) ?? null;
@@ -1307,13 +1310,31 @@ export function getRelatedSeoRegions(
 }
 
 export function buildOrganizationJsonLd(baseUrl: string) {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: "EigenSauna",
-    url: baseUrl,
+    url: cleanBase,
     description:
       "De beste privé sauna voor de beste prijs, eenvoudig online geboekt in Nederland.",
+  };
+}
+
+export function buildWebSiteJsonLd(baseUrl: string, locale: string = DEFAULT_SEO_LOCALE) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    name: "EigenSauna",
+    url: buildLocalizedUrl(baseUrl, locale),
+    potentialAction: {
+      "@type": "SearchAction",
+      target: {
+        "@type": "EntryPoint",
+        urlTemplate: `${buildLocalizedUrl(baseUrl, locale, "/zoeken")}?q={search_term_string}`,
+      },
+      "query-input": "required name=search_term_string",
+    },
   };
 }
 
@@ -1331,6 +1352,7 @@ export function buildLocalBusinessJsonLd(input: {
   ratingAvg: number | null;
   reviewCount: number;
   minPriceCents: number | null;
+  imageUrl?: string | null;
 }) {
   return {
     "@context": "https://schema.org",
@@ -1338,6 +1360,7 @@ export function buildLocalBusinessJsonLd(input: {
     name: input.name,
     url: buildLocalizedUrl(input.baseUrl, input.locale, `/sauna/${input.slug}`),
     description: input.description,
+    ...(input.imageUrl ? { image: input.imageUrl } : {}),
     priceRange:
       input.minPriceCents !== null && input.minPriceCents > 0
         ? `€${Math.round(input.minPriceCents / 100)}+`

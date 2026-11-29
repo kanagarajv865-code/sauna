@@ -121,6 +121,7 @@
     "citiesHeading": "Ontdek per regio",
     "citiesSubheading": "Zoek dicht bij huis of kies bewust voor rust buiten de stad.",
     "citiesBrowseRegion": "Bekijk regio",
+    "moreRegionsLabel": "Meer regio's",
     "cities": {
       "amsterdam": {
         "province": "Noord-Holland",
@@ -660,6 +661,9 @@
     "title": "Deze pagina bestaat niet (meer)",
     "body": "Controleer het adres of ga terug naar het overzicht om direct beschikbare privé sauna suites te bekijken.",
     "backHome": "Terug naar home",
-    "browseLocations": "Alle locaties bekijken"
+    "browseLocations": "Alle locaties bekijken",
+    "ctaSearch": "Zoek een privé sauna",
+    "ctaHome": "Naar startpagina",
+    "ctaGift": "Cadeaubon"
   }
 }

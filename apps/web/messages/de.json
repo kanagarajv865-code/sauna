@@ -121,6 +121,7 @@
     "citiesHeading": "Nach Region entdecken",
     "citiesSubheading": "Finde Ruhe ganz in der Nähe oder bewusst abseits der Stadt.",
     "citiesBrowseRegion": "Region ansehen",
+    "moreRegionsLabel": "Weitere Regionen",
     "cities": {
       "amsterdam": {
         "province": "Noord-Holland",
@@ -660,6 +661,9 @@
     "title": "Diese Seite wurde nicht gefunden",
     "body": "Prüfe die Adresse oder kehre zurück, um private Sauna-Suiten mit Live-Verfügbarkeit zu entdecken.",
     "backHome": "Zurück zur Startseite",
-    "browseLocations": "Alle Standorte ansehen"
+    "browseLocations": "Alle Standorte ansehen",
+    "ctaSearch": "Privatsauna suchen",
+    "ctaHome": "Zur Startseite",
+    "ctaGift": "Geschenkgutschein"
   }
 }

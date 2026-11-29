@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import {
@@ -12,10 +13,13 @@ import {
 import {
   EUROPE_AMSTERDAM_TZ,
   formatEuroCents,
+  parseEnv,
+  serializeJsonLd,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import {
   AtmosphereArtwork,
   type AtmosphereSlug,
@@ -33,6 +37,11 @@ import {
   searchPublicLocations,
   type PublicLocationCard,
 } from "@/lib/storefront";
+import {
+  buildOrganizationJsonLd,
+  buildWebSiteJsonLd,
+  DUTCH_SEO_REGIONS,
+} from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +62,40 @@ const FEATURED_REGIONS = [
   { slug: "zuid-holland", name: "Zuid-Holland" },
 ] as const;
 
+const FEATURED_REGION_SLUGS = new Set<string>(FEATURED_REGIONS.map((r) => r.slug));
+const OTHER_REGIONS = DUTCH_SEO_REGIONS.filter((r) => !FEATURED_REGION_SLUGS.has(r.slug));
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
+  const [brand, home] = await Promise.all([
+    getTranslations({ locale: activeLocale, namespace: "brand" }),
+    getTranslations({ locale: activeLocale, namespace: "home" }),
+  ]);
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const canonical = buildLocalizedUrl(baseUrl, activeLocale, "/");
+
+  return {
+    title: `${brand("name")} — ${brand("tagline")}`,
+    description: home("heroSubtitle"),
+    alternates: {
+      canonical,
+      languages: buildLocaleAlternates(baseUrl, "/"),
+    },
+    openGraph: {
+      title: `${brand("name")} — ${brand("tagline")}`,
+      description: home("heroSubtitle"),
+      url: canonical,
+      siteName: brand("name"),
+      type: "website",
+    },
+  };
+}
+
 export default async function StorefrontHomePage({
   params,
 }: {
@@ -62,12 +105,15 @@ export default async function StorefrontHomePage({
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);
   }
-
   const [brand, home, searchResult] = await Promise.all([
     getTranslations("brand"),
     getTranslations("home"),
     searchPublicLocations({ sort: "recommended" }),
   ]);
+
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL;
+  const orgJsonLd = buildOrganizationJsonLd(baseUrl);
+  const webSiteJsonLd = buildWebSiteJsonLd(baseUrl, locale);
 
   const todayAmsterdam = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const featured = searchResult.locations.slice(0, 6);
@@ -137,6 +183,15 @@ export default async function StorefrontHomePage({
 
   return (
     <div>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(orgJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(webSiteJsonLd) }}
+      />
+
       {/* =====================================================================
        * FIRST VIEWPORT: Full-bleed architectural EigenSauna sanctuary hero
        * One cohesive visual composition, zero card spam, brand-first Dutch CTA
@@ -600,6 +655,23 @@ export default async function StorefrontHomePage({
             </Reveal>
           ))}
         </div>
+
+        {OTHER_REGIONS.length > 0 ? (
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-ink-muted">
+              {home("moreRegionsLabel")}:
+            </span>
+            {OTHER_REGIONS.map((region) => (
+              <Link
+                key={region.slug}
+                href={`/regio/${region.slug}`}
+                className="rounded-full border border-border bg-surface-elevated px-3.5 py-1 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50"
+              >
+                {region.name}
+              </Link>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       {/* =====================================================================

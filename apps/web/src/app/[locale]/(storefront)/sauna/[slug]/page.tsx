@@ -24,6 +24,7 @@ import {
   buildBreadcrumbJsonLd,
   buildFaqJsonLd,
   buildLocalBusinessJsonLd,
+  findSeoRegion,
 } from "@/lib/seo";
 import { buildGallerySlides } from "@/lib/suite-detail-helpers";
 import {
@@ -57,9 +58,13 @@ export async function generateMetadata({
   const location = await getPublicLocationBySlug(slug);
   if (!location) {
     const tNotFound = await getTranslations({ locale: activeLocale, namespace: "notFound" });
-    return { title: `${tNotFound("title")} — EigenSauna` };
+    return {
+      title: `${tNotFound("title")} — EigenSauna`,
+      robots: { index: false, follow: false },
+    };
   }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const canonical = buildLocalizedUrl(baseUrl, activeLocale, `/sauna/${location.slug}`);
   const desc =
     location.description?.slice(0, 155) ??
     `Boek ${location.name} in ${location.city} met live beschikbaarheid en transparante all-in prijzen op EigenSauna.`;
@@ -67,8 +72,18 @@ export async function generateMetadata({
     title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
     description: desc,
     alternates: {
-      canonical: buildLocalizedUrl(baseUrl, activeLocale, `/sauna/${location.slug}`),
+      canonical,
       languages: buildLocaleAlternates(baseUrl, `/sauna/${location.slug}`),
+    },
+    openGraph: {
+      title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
+      description: desc,
+      url: canonical,
+      siteName: "EigenSauna",
+      type: "website",
+      ...(location.coverImageUrl
+        ? { images: [{ url: location.coverImageUrl, alt: location.name }] }
+        : {}),
     },
   };
 }
@@ -88,13 +103,14 @@ export default async function LocationDetailPage({
     notFound();
   }
 
-  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL;
   const minPriceSummary = getLocationMinPriceSummary(location);
   const depositPercentLabel = formatDepositPercentage(location.depositBps);
   const hasAmenities = collectLocationAmenities(location).length > 0;
   const policy =
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
+
   const localBusinessJsonLd = buildLocalBusinessJsonLd({
     baseUrl,
     locale: activeLocale,
@@ -109,14 +125,23 @@ export default async function LocationDetailPage({
     ratingAvg: location.ratingAvg,
     reviewCount: location.reviewCount,
     minPriceCents: minPriceSummary?.priceCents ?? null,
+    imageUrl: location.coverImageUrl,
   });
+
+  const matchedRegion = findSeoRegion(location.city);
+  const cityBreadcrumbHref = matchedRegion
+    ? `/regio/${matchedRegion.slug}`
+    : `/zoeken?city=${encodeURIComponent(location.city)}`;
+  const cityBreadcrumbUrl = matchedRegion
+    ? buildLocalizedUrl(baseUrl, activeLocale, `/regio/${matchedRegion.slug}`)
+    : `${buildLocalizedUrl(baseUrl, activeLocale, "/zoeken")}?city=${encodeURIComponent(location.city)}`;
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
     { name: "Zoeken", url: buildLocalizedUrl(baseUrl, activeLocale, "/zoeken") },
     {
       name: location.city,
-      url: `${buildLocalizedUrl(baseUrl, activeLocale, "/zoeken")}?city=${encodeURIComponent(location.city)}`,
+      url: cityBreadcrumbUrl,
     },
     {
       name: location.name,
@@ -202,7 +227,7 @@ export default async function LocationDetailPage({
           </Link>
           <span aria-hidden="true">/</span>
           <Link
-            href={`/zoeken?city=${encodeURIComponent(location.city)}`}
+            href={cityBreadcrumbHref}
             className="transition-colors hover:text-charcoal"
           >
             {location.city}

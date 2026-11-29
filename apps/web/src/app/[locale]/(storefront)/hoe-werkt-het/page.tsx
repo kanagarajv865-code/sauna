@@ -16,13 +16,22 @@ export async function generateMetadata({
   const { locale } = await params;
   const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const canonical = buildLocalizedUrl(baseUrl, activeLocale, "/hoe-werkt-het");
   return {
     title: "Hoe werkt EigenSauna? — Privé sauna boeken met live beschikbaarheid",
     description:
       "In 3 stappen een volledig besloten privé sauna in Nederland boeken. Gegarandeerde 30-minuten schoonmaakbuffer, transparante all-in prijzen en directe bevestiging.",
     alternates: {
-      canonical: buildLocalizedUrl(baseUrl, activeLocale, "/hoe-werkt-het"),
+      canonical,
       languages: buildLocaleAlternates(baseUrl, "/hoe-werkt-het"),
+    },
+    openGraph: {
+      title: "Hoe werkt EigenSauna? — Privé sauna boeken met live beschikbaarheid",
+      description:
+        "In 3 stappen een volledig besloten privé sauna in Nederland boeken. Gegarandeerde 30-minuten schoonmaakbuffer, transparante all-in prijzen en directe bevestiging.",
+      url: canonical,
+      siteName: "EigenSauna",
+      type: "website",
     },
   };
 }
@@ -74,14 +83,15 @@ export default async function HowItWorksPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);
   }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, locale, "/") },
-    { name: "Hoe werkt het", url: buildLocalizedUrl(baseUrl, locale, "/hoe-werkt-het") },
+    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
+    { name: "Hoe werkt het", url: buildLocalizedUrl(baseUrl, activeLocale, "/hoe-werkt-het") },
   ]);
   const faqJsonLd = buildFaqJsonLd(FAQS);
 
@@ -95,6 +105,14 @@ export default async function HowItWorksPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
+
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+        <Link href="/" className="hover:text-charcoal">
+          EigenSauna
+        </Link>
+        <span>/</span>
+        <span className="text-charcoal">Hoe werkt het</span>
+      </nav>
 
       <section className="ps-reveal max-w-3xl space-y-4">
         <Badge tone="bronze" className="type-kicker">Hoe werkt EigenSauna</Badge>
@@ -142,6 +160,27 @@ export default async function HowItWorksPage({
               </CardHeader>
             </Card>
           ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border bg-surface/60 p-6 sm:p-8">
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-serif text-2xl text-charcoal">
+              Klaar om een privé sauna te boeken?
+            </h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Vergelijk direct beschikbare tijdslots en transparante all-in tarieven bij jou in de buurt.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2.5">
+            <Button asChild variant="charcoal">
+              <Link href="/zoeken">Vind jouw perfecte privé sauna</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/partner-worden">Partner worden</Link>
+            </Button>
+          </div>
         </div>
       </section>
     </div>

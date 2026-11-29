@@ -47,7 +47,10 @@ export async function generateMetadata({
   const region = findSeoRegion(slug);
 
   if (!region) {
-    return { title: t("notFoundTitle") };
+    return {
+      title: t("notFoundTitle"),
+      robots: { index: false, follow: false },
+    };
   }
 
   const copy = getLocalizedRegionContent(region, safeLocale);
@@ -110,7 +113,7 @@ export default async function RegionLandingPage({
     return min === null || loc.minPriceCents < min ? loc.minPriceCents : min;
   }, null);
 
-  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL;
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: t("breadcrumbHome"), url: buildLocalizedUrl(baseUrl, safeLocale, "/") },
     { name: t("breadcrumbSearch"), url: buildLocalizedUrl(baseUrl, safeLocale, "/zoeken") },

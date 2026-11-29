@@ -4,6 +4,7 @@ import {
   buildFaqJsonLd,
   buildLocalBusinessJsonLd,
   buildRegionCollectionJsonLd,
+  buildWebSiteJsonLd,
   computePromoDiscountCents,
   DUTCH_SEO_REGIONS,
   findSeoRegion,
@@ -12,7 +13,12 @@ import {
   getLocalizedRegionContent,
   getRelatedSeoRegions,
 } from "../../apps/web/src/lib/seo";
+import {
+  buildLocaleAlternates,
+  buildLocalizedUrl,
+} from "../../apps/web/src/i18n/urls";
 import { FACILITY_OPTIONS } from "../../apps/web/src/lib/storefront-shared";
+import robots from "../../apps/web/src/app/robots";
 import {
   buildConsentStateFromPreferences,
   buildGtagConsentPayload,
@@ -72,7 +78,26 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
     }
   });
 
-  it("builds valid LocalBusiness, Breadcrumb, CollectionPage/ItemList, and FAQPage JSON-LD", () => {
+  it("builds canonical as-needed localized URLs and hreflang alternates without /nl redirects", () => {
+    expect(buildLocalizedUrl("https://eigensauna.nl/", "nl", "/")).toBe("https://eigensauna.nl/");
+    expect(buildLocalizedUrl("https://eigensauna.nl/", "nl", "/hoe-werkt-het")).toBe(
+      "https://eigensauna.nl/hoe-werkt-het",
+    );
+    expect(buildLocalizedUrl("https://eigensauna.nl/", "en", "/")).toBe("https://eigensauna.nl/en");
+    expect(buildLocalizedUrl("https://eigensauna.nl/", "de", "/regio/veluwe")).toBe(
+      "https://eigensauna.nl/de/regio/veluwe",
+    );
+
+    const alts = buildLocaleAlternates("https://eigensauna.nl", "/cadeaubon");
+    expect(alts).toEqual({
+      nl: "https://eigensauna.nl/cadeaubon",
+      en: "https://eigensauna.nl/en/cadeaubon",
+      de: "https://eigensauna.nl/de/cadeaubon",
+      "x-default": "https://eigensauna.nl/cadeaubon",
+    });
+  });
+
+  it("builds valid LocalBusiness, WebSite, Breadcrumb, CollectionPage/ItemList, and FAQPage JSON-LD", () => {
     const lb = buildLocalBusinessJsonLd({
       baseUrl: "https://eigensauna.nl",
       locale: "nl",
@@ -87,9 +112,11 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
       ratingAvg: 4.85,
       reviewCount: 14,
       minPriceCents: 12900,
+      imageUrl: "https://cdn.eigensauna.nl/veluwe.jpg",
     });
     expect(lb["@type"]).toBe("HealthAndBeautyBusiness");
     expect(lb.url).toBe("https://eigensauna.nl/sauna/veluwe-wellness");
+    expect(lb.image).toBe("https://cdn.eigensauna.nl/veluwe.jpg");
     expect(lb.aggregateRating?.ratingValue).toBe(4.9);
 
     const lbEn = buildLocalBusinessJsonLd({
@@ -126,11 +153,19 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
     });
     expect(lbDe.url).toBe("https://eigensauna.nl/de/sauna/veluwe-wellness");
 
+    const webSite = buildWebSiteJsonLd("https://eigensauna.nl", "nl");
+    expect(webSite["@type"]).toBe("WebSite");
+    expect(webSite.url).toBe("https://eigensauna.nl/");
+    expect(webSite.potentialAction.target.urlTemplate).toBe(
+      "https://eigensauna.nl/zoeken?q={search_term_string}",
+    );
+
     const crumbs = buildBreadcrumbJsonLd([
-      { name: "EigenSauna", url: "https://eigensauna.nl/" },
-      { name: "Veluwe", url: "https://eigensauna.nl/regio/veluwe" },
+      { name: "EigenSauna", url: buildLocalizedUrl("https://eigensauna.nl", "nl", "/") },
+      { name: "Veluwe", url: buildLocalizedUrl("https://eigensauna.nl", "nl", "/regio/veluwe") },
     ]);
     expect(crumbs.itemListElement).toHaveLength(2);
+    expect(crumbs.itemListElement[0]?.item).toBe("https://eigensauna.nl/");
 
     const collection = buildRegionCollectionJsonLd({
       baseUrl: "https://eigensauna.nl",
@@ -170,6 +205,34 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
     const faq = buildFaqJsonLd([{ question: "Is handdoek inbegrepen?", answer: "Ja." }]);
     expect(faq["@type"]).toBe("FAQPage");
     expect(faq.mainEntity).toHaveLength(1);
+  });
+
+  it("robots rules block private routes while explicitly allowing /partner-worden across locales", () => {
+    const config = robots();
+    const rule = Array.isArray(config.rules) ? config.rules[0] : config.rules;
+    const allow = Array.isArray(rule?.allow) ? rule.allow : [];
+    const disallow = Array.isArray(rule?.disallow) ? rule.disallow : [];
+
+    // Private routes (default unprefixed and localized) must be disallowed
+    expect(disallow).toContain("/api/");
+    expect(disallow).toContain("/admin");
+    expect(disallow).toContain("/*/admin");
+    expect(disallow).toContain("/partner");
+    expect(disallow).toContain("/*/partner");
+    expect(disallow).toContain("/account");
+    expect(disallow).toContain("/*/account");
+    expect(disallow).toContain("/boeken/");
+    expect(disallow).toContain("/*/boeken/");
+    expect(disallow).toContain("/boekingen/");
+    expect(disallow).toContain("/*/boekingen/");
+    expect(disallow).toContain("/inloggen");
+    expect(disallow).toContain("/*/inloggen");
+
+    // Public partner recruitment and search pages must remain explicitly allowed (longest-match wins)
+    expect(allow).toContain("/zoeken");
+    expect(allow).toContain("/partner-worden");
+    expect(allow).toContain("/en/partner-worden");
+    expect(allow).toContain("/de/partner-worden");
   });
 
   it("calculates percentage and fixed promo discounts safely with minimum spend & capping", () => {

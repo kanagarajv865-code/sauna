@@ -19,7 +19,7 @@ export default async function PartnerOnboardingPage() {
         </CardHeader>
         <CardContent>
           <Button asChild>
-            <Link href="/inloggen">Inloggen of account aanmaken</Link>
+            <Link href="/inloggen?next=/partner/onboarding">Inloggen of account aanmaken</Link>
           </Button>
         </CardContent>
       </Card>

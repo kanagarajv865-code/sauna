@@ -43,7 +43,7 @@ export default async function PartnerDashboardPage() {
             </Button>
           ) : (
             <Button asChild>
-              <Link href="/inloggen">{nav("signIn")}</Link>
+              <Link href="/inloggen?next=/partner">{nav("signIn")}</Link>
             </Button>
           )}
         </CardContent>
