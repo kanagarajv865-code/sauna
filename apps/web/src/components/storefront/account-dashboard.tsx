@@ -15,6 +15,7 @@ import {
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import { authClient } from "@/lib/auth-client";
+import { getNextRovingIndex } from "@/lib/a11y";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
   classifyApiError,
@@ -56,6 +57,7 @@ export function AccountDashboard({
   const router = useRouter();
   const tLoading = useTranslations("states.loading");
   const [tab, setTab] = React.useState<"bookings" | "privacy">("bookings");
+  const tabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const [bookings, setBookings] = React.useState<CustomerBookingItem[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [loadErrorKind, setLoadErrorKind] = React.useState<StorefrontErrorKind | null>(null);
@@ -238,23 +240,44 @@ export function AccountDashboard({
           </h1>
           <p className="break-all text-sm text-ink-muted">{user.email}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={tab === "bookings" ? "charcoal" : "outline"}
-            onClick={() => setTab("bookings")}
-          >
-            Mijn boekingen ({bookings.length})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={tab === "privacy" ? "charcoal" : "outline"}
-            onClick={() => setTab("privacy")}
-          >
-            Privacy &amp; GDPR
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="tablist" aria-label="Accountonderdelen" className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "bookings", label: `Mijn boekingen (${bookings.length})` },
+                { id: "privacy", label: "Privacy & GDPR" },
+              ] as const
+            ).map((item, index) => {
+              const selected = tab === item.id;
+              return (
+                <Button
+                  key={item.id}
+                  ref={(el) => {
+                    tabRefs.current[index] = el;
+                  }}
+                  id={`account-tab-${item.id}`}
+                  role="tab"
+                  aria-selected={selected}
+                  aria-controls={`account-panel-${item.id}`}
+                  tabIndex={selected ? 0 : -1}
+                  type="button"
+                  size="sm"
+                  variant={selected ? "charcoal" : "outline"}
+                  onClick={() => setTab(item.id)}
+                  onKeyDown={(e) => {
+                    const nextIdx = getNextRovingIndex(e.key, index, 2, "horizontal");
+                    if (nextIdx === null) return;
+                    e.preventDefault();
+                    const nextTab = nextIdx === 0 ? "bookings" : "privacy";
+                    setTab(nextTab);
+                    tabRefs.current[nextIdx]?.focus();
+                  }}
+                >
+                  {item.label}
+                </Button>
+              );
+            })}
+          </div>
           <Button
             type="button"
             size="sm"
@@ -268,18 +291,30 @@ export function AccountDashboard({
       </div>
 
       {feedback ? (
-        <div className="rounded-lg border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-charcoal">
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-lg border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-charcoal"
+        >
           {feedback}
         </div>
       ) : null}
       {error ? (
-        <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta">
+        <div
+          role="alert"
+          className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta"
+        >
           {error}
         </div>
       ) : null}
 
       {tab === "bookings" ? (
-        loading ? (
+        <div
+          id="account-panel-bookings"
+          role="tabpanel"
+          aria-labelledby="account-tab-bookings"
+        >
+        {loading ? (
           <AccountBookingsSkeleton label={tLoading("account")} />
         ) : loadErrorKind && isOfflineOrServerError(loadErrorKind) ? (
           <ApiErrorState
@@ -371,28 +406,34 @@ export function AccountDashboard({
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                         {(
                           [
-                            ["Algemeen", ratingOverall, setRatingOverall],
-                            ["Hygiëne", ratingCleanliness, setRatingCleanliness],
-                            ["Privacy", ratingPrivacy, setRatingPrivacy],
-                            ["Faciliteiten", ratingFacilities, setRatingFacilities],
-                            ["Prijs-kwaliteit", ratingValue, setRatingValue],
+                            ["overall", "Algemeen", ratingOverall, setRatingOverall],
+                            ["cleanliness", "Hygiëne", ratingCleanliness, setRatingCleanliness],
+                            ["privacy", "Privacy", ratingPrivacy, setRatingPrivacy],
+                            ["facilities", "Faciliteiten", ratingFacilities, setRatingFacilities],
+                            ["value", "Prijs-kwaliteit", ratingValue, setRatingValue],
                           ] as const
-                        ).map(([label, val, setter]) => (
-                          <div key={label} className="min-w-0 space-y-1">
-                            <Label className="text-xs">{label}</Label>
-                            <select
-                              value={val}
-                              onChange={(e) => setter(Number(e.target.value))}
-                              className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-2 text-xs"
-                            >
-                              {[5, 4, 3, 2, 1].map((n) => (
-                                <option key={n} value={n}>
-                                  {n} / 5
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
+                        ).map(([key, label, val, setter]) => {
+                          const selectId = `review-${key}-${b.id}`;
+                          return (
+                            <div key={key} className="min-w-0 space-y-1">
+                              <Label htmlFor={selectId} className="text-xs">
+                                {label}
+                              </Label>
+                              <select
+                                id={selectId}
+                                value={val}
+                                onChange={(e) => setter(Number(e.target.value))}
+                                className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-2 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                              >
+                                {[5, 4, 3, 2, 1].map((n) => (
+                                  <option key={n} value={n}>
+                                    {n} / 5
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
                       </div>
                       <div className="space-y-1">
                         <Label htmlFor={`review-comment-${b.id}`}>Toelichting *</Label>
@@ -404,7 +445,7 @@ export function AccountDashboard({
                           value={reviewComment}
                           onChange={(e) => setReviewComment(e.target.value)}
                           placeholder="Hoe was de sfeer, hygiëne en privacy tijdens je bezoek?"
-                          className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal"
+                          className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                         />
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -426,9 +467,15 @@ export function AccountDashboard({
               </Card>
             ))}
           </div>
-        )
+        )}
+        </div>
       ) : (
-        <div className="grid gap-6 md:grid-cols-2">
+        <div
+          id="account-panel-privacy"
+          role="tabpanel"
+          aria-labelledby="account-tab-privacy"
+          className="grid gap-6 md:grid-cols-2"
+        >
           <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Gegevens exporteren (AVG / GDPR)</CardTitle>

@@ -6,10 +6,10 @@ import type { VenueVisualVariant } from "@/lib/suite-detail-helpers";
 import { sanitizeImageUrl } from "@/lib/suite-detail";
 
 const PALETTES = [
-  { bg: "#ede4d6", stone: "#ded1be", wood: "#c4a784", accent: "#9a7448", water: "#5c7567", shadow: "#2d2924" },
-  { bg: "#e9e3d9", stone: "#d8cec0", wood: "#b59d82", accent: "#826444", water: "#4a6b57", shadow: "#25221e" },
-  { bg: "#efe8dc", stone: "#e1d5c4", wood: "#ccb293", accent: "#8e6b43", water: "#62786d", shadow: "#312d28" },
-  { bg: "#e7e1d6", stone: "#d6ccbe", wood: "#b89f83", accent: "#4a6b57", water: "#557161", shadow: "#272522" },
+  { bg: "#ede4d6", stone: "#ded1be", wood: "#c4a784", accent: "#7c5b34", water: "#5c7567", shadow: "#2d2924" },
+  { bg: "#e9e3d9", stone: "#d8cec0", wood: "#b59d82", accent: "#7c5b34", water: "#4a6b57", shadow: "#25221e" },
+  { bg: "#efe8dc", stone: "#e1d5c4", wood: "#ccb293", accent: "#7c5b34", water: "#62786d", shadow: "#312d28" },
+  { bg: "#e7e1d6", stone: "#d6ccbe", wood: "#b89f83", accent: "#446652", water: "#557161", shadow: "#272522" },
 ] as const;
 
 const DEFAULT_VARIANTS: readonly VenueVisualVariant[] = [

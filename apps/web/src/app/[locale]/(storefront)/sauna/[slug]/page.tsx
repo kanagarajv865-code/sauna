@@ -219,23 +219,39 @@ export default async function LocationDetailPage({
 
       {/* Editorial Breadcrumb & Title Header */}
       <header className="space-y-4">
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-          <Link href="/" className="transition-colors hover:text-charcoal">
-            EigenSauna
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link href="/zoeken" className="transition-colors hover:text-charcoal">
-            Zoeken
-          </Link>
-          <span aria-hidden="true">/</span>
-          <Link
-            href={cityBreadcrumbHref}
-            className="transition-colors hover:text-charcoal"
-          >
-            {location.city}
-          </Link>
-          <span aria-hidden="true">/</span>
-          <span className="font-medium text-charcoal">{location.name}</span>
+        <nav aria-label="Kruimelpad" className="text-xs text-ink-muted">
+          <ol className="flex flex-wrap items-center gap-2">
+            <li>
+              <Link
+                href="/"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              >
+                EigenSauna
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link
+                href="/zoeken"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              >
+                Zoeken
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li>
+              <Link
+                href={cityBreadcrumbHref}
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              >
+                {location.city}
+              </Link>
+            </li>
+            <li aria-hidden="true">/</li>
+            <li aria-current="page" className="font-medium text-charcoal">
+              {location.name}
+            </li>
+          </ol>
         </nav>
 
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -243,8 +259,12 @@ export default async function LocationDetailPage({
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="bronze">{location.city}</Badge>
               {location.reviewCount > 0 ? (
-                <Badge tone="sage" className="gap-1">
-                  <StarFilledIcon className="h-3 w-3" />
+                <Badge
+                  tone="sage"
+                  className="gap-1"
+                  aria-label={`Beoordeling ${location.ratingAvg.toFixed(1)} van 5 uit ${location.reviewCount} geverifieerde ${location.reviewCount === 1 ? "review" : "reviews"}`}
+                >
+                  <StarFilledIcon className="h-3 w-3" aria-hidden="true" />
                   {location.ratingAvg.toFixed(1)} · {location.reviewCount}{" "}
                   {location.reviewCount === 1 ? "geverifieerde review" : "geverifieerde reviews"}
                 </Badge>
@@ -261,7 +281,7 @@ export default async function LocationDetailPage({
 
             <p className="type-numeric flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
               <span className="inline-flex items-center gap-1.5">
-                <MapPinIcon className="h-4 w-4 text-bronze" />
+                <MapPinIcon className="h-4 w-4 text-bronze" aria-hidden="true" />
                 {location.addressLine1}, {location.postcode} {location.city}
                 {location.province ? ` (${location.province})` : ""}
               </span>
@@ -286,27 +306,27 @@ export default async function LocationDetailPage({
           >
             <a
               href="#suites"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
               Suites ({location.suites.length})
             </a>
             {hasAmenities ? (
               <a
                 href="#faciliteiten"
-                className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+                className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
               >
                 Faciliteiten
               </a>
             ) : null}
             <a
               href="#voorwaarden"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
               Voorwaarden
             </a>
             <a
               href="#beoordelingen"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
               Reviews ({location.reviewCount})
             </a>

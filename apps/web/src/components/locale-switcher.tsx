@@ -1,11 +1,12 @@
 "use client";
 
-import { Suspense, useTransition } from "react";
+import { Suspense, useRef, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { type AppLocale } from "@/i18n/routing";
 import { buildLocaleSwitchHref } from "@/i18n/urls";
+import { getNextRovingIndex } from "@/lib/a11y";
 import { LOCALE_OPTIONS } from "@/lib/nav-utils";
 
 export interface LocaleSwitcherProps {
@@ -43,6 +44,7 @@ function LocaleSwitcherInner({
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
   const groupAriaLabel = ariaLabel ?? t("label");
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function handleSelect(nextLocale: AppLocale) {
     if (nextLocale === currentLocale || isPending) {
@@ -59,6 +61,13 @@ function LocaleSwitcherInner({
     });
   }
 
+  function handleKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const nextIdx = getNextRovingIndex(event.key, index, LOCALE_OPTIONS.length, "horizontal");
+    if (nextIdx === null) return;
+    event.preventDefault();
+    buttonRefs.current[nextIdx]?.focus();
+  }
+
   if (variant === "expanded") {
     return (
       <div
@@ -67,23 +76,27 @@ function LocaleSwitcherInner({
         aria-label={groupAriaLabel}
         aria-busy={isPending}
       >
-        {LOCALE_OPTIONS.map((option) => {
+        {LOCALE_OPTIONS.map((option, index) => {
           const active = option.code === currentLocale;
           return (
             <button
               key={option.code}
+              ref={(el) => {
+                buttonRefs.current[index] = el;
+              }}
               type="button"
               lang={option.code}
               disabled={isPending}
               aria-pressed={active}
               onClick={() => handleSelect(option.code)}
+              onKeyDown={(e) => handleKeyDown(e, index)}
               className={
                 active
-                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-charcoal px-3 py-2 text-xs font-medium text-canvas shadow-sm transition-all"
-                  : "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-charcoal-soft transition-all hover:bg-surface-elevated hover:text-charcoal"
+                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-charcoal px-3 py-2 text-xs font-medium text-canvas shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+                  : "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-charcoal-soft transition-all hover:bg-surface-elevated hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
               }
             >
-              <span className="text-[10px] font-semibold tracking-wider opacity-75">
+              <span className="text-[10px] font-semibold tracking-wider opacity-80">
                 {option.shortLabel}
               </span>
               <span>{option.nativeName}</span>
@@ -106,11 +119,14 @@ function LocaleSwitcherInner({
       <span className="pl-2 pr-1 text-ink-muted" aria-hidden="true">
         <GlobeIcon className="h-3.5 w-3.5" />
       </span>
-      {LOCALE_OPTIONS.map((option) => {
+      {LOCALE_OPTIONS.map((option, index) => {
         const active = option.code === currentLocale;
         return (
           <button
             key={option.code}
+            ref={(el) => {
+              buttonRefs.current[index] = el;
+            }}
             type="button"
             lang={option.code}
             title={option.nativeName}
@@ -118,10 +134,11 @@ function LocaleSwitcherInner({
             aria-label={option.nativeName}
             aria-pressed={active}
             onClick={() => handleSelect(option.code)}
+            onKeyDown={(e) => handleKeyDown(e, index)}
             className={
               active
-                ? "rounded-full bg-charcoal px-2.5 py-1 font-medium tracking-wide text-canvas shadow-sm transition-all"
-                : "rounded-full px-2.5 py-1 font-medium tracking-wide text-ink-muted transition-all hover:bg-surface-elevated/80 hover:text-charcoal"
+                ? "rounded-full bg-charcoal px-2.5 py-1 font-medium tracking-wide text-canvas shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+                : "rounded-full px-2.5 py-1 font-medium tracking-wide text-ink-muted transition-all hover:bg-surface-elevated/80 hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
             }
           >
             {option.shortLabel}

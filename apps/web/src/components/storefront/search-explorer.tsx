@@ -4,6 +4,7 @@ import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Button, Input, Label } from "@privesauna/ui";
 import { useRouter } from "@/i18n/navigation";
+import { getNextRovingIndex, useFocusTrap } from "@/lib/a11y";
 import { LocationEditorialRow } from "./location-editorial-row";
 import { NetherlandsMapPanel } from "./netherlands-map-panel";
 import {
@@ -96,6 +97,9 @@ export function SearchExplorer({
   const [error, setError] = React.useState<string | null>(null);
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const drawerRef = React.useRef<HTMLDivElement | null>(null);
+  const closeDrawerButtonRef = React.useRef<HTMLButtonElement | null>(null);
+  const viewModeButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   const abortRef = React.useRef<AbortController | null>(null);
   const requestIdRef = React.useRef(0);
@@ -139,14 +143,16 @@ export function SearchExplorer({
     };
   }, []);
 
-  React.useEffect(() => {
-    if (!drawerOpen) return;
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") setDrawerOpen(false);
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [drawerOpen]);
+  const closeDrawer = React.useCallback(() => {
+    setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"));
+  }, []);
+
+  useFocusTrap({
+    active: drawerOpen,
+    containerRef: drawerRef,
+    initialFocusRef: closeDrawerButtonRef,
+    onEscape: closeDrawer,
+  });
 
   const initialKey = React.useMemo(
     () => JSON.stringify({ initialFilters, initialEffectiveDate }),
@@ -418,24 +424,32 @@ export function SearchExplorer({
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-ink-muted" aria-live="polite">
-              <span className="font-medium text-charcoal">
-                {loading
-                  ? "Beschikbaarheid bijwerken..."
-                  : `${locations.length} ${locations.length === 1 ? "locatie" : "locaties"}`}
-              </span>
-              {effectiveDate && !loading ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-sage">
-                    Vrije tijden op {formatShortDutchDate(effectiveDate)}
-                  </span>
-                </>
-              ) : null}
+            <div className="flex items-center gap-3 text-xs text-ink-muted">
+              <div
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
+                className="flex items-center gap-3"
+              >
+                <span className="font-medium text-charcoal">
+                  {loading
+                    ? "Beschikbaarheid bijwerken..."
+                    : `${locations.length} ${locations.length === 1 ? "locatie" : "locaties"}`}
+                </span>
+                {effectiveDate && !loading ? (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-sage">
+                      Vrije tijden op {formatShortDutchDate(effectiveDate)}
+                    </span>
+                  </>
+                ) : null}
+              </div>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                aria-haspopup="dialog"
                 className="lg:hidden"
                 {...mobileFilterToggleAria}
                 onClick={() =>
@@ -453,6 +467,8 @@ export function SearchExplorer({
 
           {/* Unified concierge search strip — clean single bar, no card soup */}
           <form
+            role="search"
+            aria-label="Zoek een privé sauna"
             onSubmit={(e) => {
               e.preventDefault();
               void runSearch(filters);
@@ -461,7 +477,7 @@ export function SearchExplorer({
           >
             <div className="grid gap-2 md:grid-cols-[1.5fr_1.15fr_0.75fr_0.75fr_0.85fr_auto] md:items-center md:gap-0 md:divide-x md:divide-border">
               {/* Place / postcode */}
-              <div className="px-3 py-1.5">
+              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze">
                 <label
                   htmlFor="search-place"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -474,12 +490,12 @@ export function SearchExplorer({
                   value={filters.q || filters.city}
                   onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
                   placeholder="Stad, regio of postcode"
-                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal placeholder:text-ink-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 />
               </div>
 
               {/* Date + Vandaag quick toggle */}
-              <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+              <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
                 <div className="min-w-0 flex-1">
                   <label
                     htmlFor="search-date"
@@ -521,7 +537,7 @@ export function SearchExplorer({
               </div>
 
               {/* Guests */}
-              <div className="px-3 py-1.5">
+              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
                 <label
                   htmlFor="search-guests"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -545,7 +561,7 @@ export function SearchExplorer({
               </div>
 
               {/* Duration */}
-              <div className="px-3 py-1.5">
+              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
                 <label
                   htmlFor="search-duration"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -572,7 +588,7 @@ export function SearchExplorer({
               </div>
 
               {/* Budget */}
-              <div className="px-3 py-1.5">
+              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
                 <label
                   htmlFor="search-budget"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -648,10 +664,11 @@ export function SearchExplorer({
             <button
               type="button"
               {...mobileFilterToggleAria}
+              aria-haspopup="dialog"
               onClick={() =>
                 setDrawerOpen((open) => nextMobileFiltersOpenState(open, "toggle"))
               }
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal"
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1"
             >
               <span>{filterLabels.filters}</span>
               {activeFilterCount > 0 ? (
@@ -685,30 +702,40 @@ export function SearchExplorer({
               role="group"
               aria-label={filterLabels.viewModeAria}
             >
-              <button
-                type="button"
-                aria-pressed={viewMode === "list"}
-                onClick={() => handleViewModeChange("list")}
-                className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
-                  viewMode === "list"
-                    ? "bg-charcoal text-surface-elevated"
-                    : "text-charcoal-soft hover:text-charcoal"
-                }`}
-              >
-                Lijst
-              </button>
-              <button
-                type="button"
-                aria-pressed={viewMode === "map"}
-                onClick={() => handleViewModeChange("map")}
-                className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
-                  viewMode === "map"
-                    ? "bg-charcoal text-surface-elevated"
-                    : "text-charcoal-soft hover:text-charcoal"
-                }`}
-              >
-                Kaart
-              </button>
+              {(
+                [
+                  { id: "list", label: "Lijst" },
+                  { id: "map", label: "Kaart" },
+                ] as const
+              ).map((mode, index) => {
+                const active = viewMode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    ref={(el) => {
+                      viewModeButtonRefs.current[index] = el;
+                    }}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleViewModeChange(mode.id)}
+                    onKeyDown={(e) => {
+                      const nextIdx = getNextRovingIndex(e.key, index, 2, "horizontal");
+                      if (nextIdx === null) return;
+                      e.preventDefault();
+                      const nextMode = nextIdx === 0 ? "list" : "map";
+                      handleViewModeChange(nextMode);
+                      viewModeButtonRefs.current[nextIdx]?.focus();
+                    }}
+                    className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
+                      active
+                        ? "bg-charcoal text-surface-elevated"
+                        : "text-charcoal-soft hover:text-charcoal"
+                    }`}
+                  >
+                    {mode.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -828,14 +855,14 @@ export function SearchExplorer({
       {drawerOpen ? (
         <div
           id={SEARCH_FILTERS_PANEL_ID}
-          className="fixed inset-0 z-50 flex justify-end bg-charcoal/40 backdrop-blur-[2px]"
+          ref={drawerRef}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex justify-end bg-charcoal/40 backdrop-blur-[2px] focus:outline-none"
           role="dialog"
           aria-modal="true"
           aria-label={filterLabels.filtersPanelAria}
           onClick={(e) => {
-            if (e.target === e.currentTarget) {
-              setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"));
-            }
+            if (e.target === e.currentTarget) closeDrawer();
           }}
         >
           <div className="flex h-full w-full max-w-md flex-col bg-canvas shadow-2xl">
@@ -849,12 +876,11 @@ export function SearchExplorer({
                 </p>
               </div>
               <button
+                ref={closeDrawerButtonRef}
                 type="button"
-                onClick={() =>
-                  setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"))
-                }
+                onClick={closeDrawer}
                 aria-label={filterLabels.closeFilters}
-                className="rounded-full border border-border px-3 py-1 text-xs font-medium text-charcoal hover:border-charcoal"
+                className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-charcoal hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1"
               >
                 {filterLabels.closeFilters}
               </button>
@@ -898,8 +924,12 @@ export function SearchExplorer({
                     })
                   }
                 />
-                <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-sm text-charcoal">
+                <label
+                  htmlFor="drawer-available-today"
+                  className="flex cursor-pointer items-center gap-2.5 rounded-md pt-1 text-sm text-charcoal focus-within:ring-2 focus-within:ring-bronze"
+                >
                   <input
+                    id="drawer-available-today"
                     type="checkbox"
                     checked={filters.availableToday}
                     onChange={(e) =>
@@ -913,7 +943,7 @@ export function SearchExplorer({
                             : filters.date,
                       })
                     }
-                    className="h-4 w-4 accent-[var(--ps-bronze)]"
+                    className="h-4 w-4 accent-[var(--ps-bronze)] focus-visible:outline-none"
                   />
                   <span>Alleen vandaag beschikbare suites tonen</span>
                 </label>
@@ -987,11 +1017,15 @@ export function SearchExplorer({
                 </div>
               </div>
 
-              <div className="space-y-3 border-t border-border pt-5">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
+              <fieldset className="space-y-3 border-t border-border pt-5">
+                <legend className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
                   Faciliteiten
-                </p>
-                <div className="flex flex-wrap gap-2">
+                </legend>
+                <div
+                  role="group"
+                  aria-label={filterLabels.facilitiesFilterAria}
+                  className="flex flex-wrap gap-2"
+                >
                   {FACILITY_OPTIONS.map((fac) => {
                     const active = filters.facilities.includes(fac.slug);
                     return (
@@ -1018,7 +1052,7 @@ export function SearchExplorer({
                     );
                   })}
                 </div>
-              </div>
+              </fieldset>
             </div>
 
             <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/50 px-6 py-4">

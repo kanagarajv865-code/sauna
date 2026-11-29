@@ -227,6 +227,8 @@ export function HoldCountdownBanner({
         </div>
 
         <div
+          role="timer"
+          aria-label={t("label")}
           className={`type-numeric inline-flex shrink-0 items-center gap-2 self-start rounded-xl border px-3.5 py-2 font-mono text-xl font-semibold tracking-tight sm:self-center ${timerPillStyle}`}
         >
           <span

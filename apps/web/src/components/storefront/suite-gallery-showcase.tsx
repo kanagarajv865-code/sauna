@@ -3,6 +3,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { VenueVisual } from "@/components/storefront/venue-visual";
+import { useFocusTrap } from "@/lib/a11y";
 import {
   resolveGalleryLightboxKey,
   type GallerySlide,
@@ -24,9 +25,8 @@ export function SuiteGalleryShowcase({
   const t = useTranslations("gallery");
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const [activeMobileIndex, setActiveMobileIndex] = React.useState<number>(0);
-
-  const dialogRef = React.useRef<HTMLDivElement>(null);
-  const closeButtonRef = React.useRef<HTMLButtonElement>(null);
+  const dialogRef = React.useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const openerRef = React.useRef<HTMLElement | null>(null);
 
   const visibleGrid = slides.slice(0, DESKTOP_MOSAIC_TILES);
@@ -52,37 +52,25 @@ export function SuiteGalleryShowcase({
 
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeButtonRef.current?.focus();
 
     return () => {
       document.body.style.overflow = previousOverflow;
-      openerRef.current?.focus?.();
     };
   }, [isLightboxOpen]);
+
+  // Tab/Shift+Tab focus trap, Escape dismissal, and opener focus restoration
+  useFocusTrap({
+    active: isLightboxOpen,
+    containerRef: dialogRef,
+    initialFocusRef: closeButtonRef,
+    restoreFocusRef: openerRef,
+    onEscape: closeLightbox,
+  });
 
   React.useEffect(() => {
     if (lightboxIndex === null) return;
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Tab" && dialogRef.current) {
-        const focusable = Array.from(
-          dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled])"),
-        );
-        const first = focusable[0];
-        const last = focusable[focusable.length - 1];
-        const current = document.activeElement as HTMLElement | null;
-        if (!first || !last) return;
-        const insideDialog = current !== null && dialogRef.current.contains(current);
-        if (event.shiftKey && (!insideDialog || current === first)) {
-          event.preventDefault();
-          last.focus();
-        } else if (!event.shiftKey && (!insideDialog || current === last)) {
-          event.preventDefault();
-          first.focus();
-        }
-        return;
-      }
-
       const action = resolveGalleryLightboxKey(event.key, lightboxIndex, slides.length);
       if (action.type === "close") {
         event.preventDefault();
@@ -283,7 +271,8 @@ export function SuiteGalleryShowcase({
           role="dialog"
           aria-modal="true"
           aria-label={t("dialogAria", { location: locationName })}
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-charcoal-deep/95 p-4 text-canvas backdrop-blur-md sm:p-8"
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex flex-col justify-between bg-charcoal-deep/95 p-4 text-canvas backdrop-blur-md focus:outline-none sm:p-8"
           onClick={handleBackdropClick}
         >
           <div
@@ -293,7 +282,7 @@ export function SuiteGalleryShowcase({
             <div>
               <p
                 aria-live="polite"
-                className="type-numeric text-[11px] uppercase tracking-[0.18em] text-canvas/70"
+                className="type-numeric text-[11px] uppercase tracking-[0.18em] text-canvas/75"
               >
                 {activeLightboxSlide.eyebrow} ·{" "}
                 {t("counter", { index: lightboxIndex + 1, total: slides.length })}
@@ -304,7 +293,7 @@ export function SuiteGalleryShowcase({
               ref={closeButtonRef}
               type="button"
               onClick={closeLightbox}
-              className="rounded-full border border-canvas/30 bg-charcoal/50 px-4 py-1.5 text-xs font-medium text-canvas transition-colors hover:bg-canvas/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+              className="rounded-full border border-canvas/35 bg-charcoal/50 px-4 py-1.5 text-xs font-medium text-canvas transition-colors hover:bg-canvas/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-charcoal"
             >
               {t("close")} ({t("closeHint")})
             </button>

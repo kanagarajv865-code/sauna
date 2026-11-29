@@ -4,7 +4,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { AccountDashboard } from "@/components/storefront/account-dashboard";
@@ -20,7 +19,9 @@ export default async function CustomerAccountPage() {
       <div className="mx-auto max-w-xl px-4 py-16">
         <Card>
           <CardHeader>
-            <CardTitle>Log in voor Mijn account</CardTitle>
+            <h1 className="font-serif text-xl font-medium leading-snug tracking-[-0.016em] text-charcoal">
+              Log in voor Mijn account
+            </h1>
             <CardDescription>
               Bekijk je aankomende boekingen, annuleer indien nodig, plaats een geverifieerde
               beoordeling of beheer je privacy-instellingen.

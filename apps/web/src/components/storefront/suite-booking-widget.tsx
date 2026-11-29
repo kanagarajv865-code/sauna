@@ -14,6 +14,7 @@ import {
 } from "@privesauna/ui";
 import { addDaysToLocalDate, formatEuroCents } from "@privesauna/shared";
 import { useRouter } from "@/i18n/navigation";
+import { getNextRovingIndex } from "@/lib/a11y";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import { resolveInitialSuiteSelection } from "@/lib/suite-detail-helpers";
 import {
@@ -38,7 +39,6 @@ import {
   addDaysIso,
   buildWeekDateOptions,
   formatShortDutchDate,
-  getNextRadiogroupIndex,
   getUnavailableReasonMessage,
   groupSlotsByDaypart,
   type SlotItem,
@@ -182,7 +182,6 @@ export function SuiteBookingWidget({
   const [submitting, setSubmitting] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string | null>(null);
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
-
   const suiteRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const durationRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const slotRadioRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -527,7 +526,7 @@ export function SuiteBookingWidget({
       : (orderedSlots[0]?.startUtc ?? null);
 
   function handleSuiteKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    const nextIndex = getNextRadiogroupIndex(index, location.suites.length, event.key);
+    const nextIndex = getNextRovingIndex(event.key, index, location.suites.length, "both");
     if (nextIndex === null) return;
     event.preventDefault();
     const nextSuite = location.suites[nextIndex];
@@ -538,7 +537,12 @@ export function SuiteBookingWidget({
   }
 
   function handleDurationKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    const nextIndex = getNextRadiogroupIndex(index, effectiveDurationOptions.length, event.key);
+    const nextIndex = getNextRovingIndex(
+      event.key,
+      index,
+      effectiveDurationOptions.length,
+      "horizontal",
+    );
     if (nextIndex === null) return;
     event.preventDefault();
     const nextOption = effectiveDurationOptions[nextIndex];
@@ -550,7 +554,8 @@ export function SuiteBookingWidget({
 
   function handleSlotKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, slotStartUtc: string) {
     const currentIndex = orderedSlots.findIndex((s) => s.startUtc === slotStartUtc);
-    const nextIndex = getNextRadiogroupIndex(currentIndex, orderedSlots.length, event.key);
+    if (currentIndex < 0) return;
+    const nextIndex = getNextRovingIndex(event.key, currentIndex, orderedSlots.length, "both");
     if (nextIndex === null) return;
     event.preventDefault();
     const nextSlot = orderedSlots[nextIndex];
@@ -604,19 +609,20 @@ export function SuiteBookingWidget({
 
       <CardContent className="space-y-6 pt-5">
         {/* Step 1: Suite Selection */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
-              1. Kies jouw privé suite
-            </Label>
-            <span className="text-[11px] text-ink-muted">
-              {location.suites.length}{" "}
-              {location.suites.length === 1 ? "suite" : "suites"}
-            </span>
-          </div>
+        <fieldset className="space-y-2.5">
+          <legend
+            id="booking-suite-legend"
+            className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft"
+          >
+            1. Kies jouw privé suite
+          </legend>
+          <p className="text-[11px] text-ink-muted">
+            {location.suites.length}{" "}
+            {location.suites.length === 1 ? "suite beschikbaar" : "suites beschikbaar"}
+          </p>
           <div
             role="radiogroup"
-            aria-label="Kies jouw privé suite"
+            aria-labelledby="booking-suite-legend"
             className={`grid gap-2.5 ${location.suites.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}
           >
             {location.suites.map((suite, idx) => {
@@ -636,7 +642,7 @@ export function SuiteBookingWidget({
                   tabIndex={active ? 0 : -1}
                   onClick={() => handleSelectSuite(suite.id)}
                   onKeyDown={(e) => handleSuiteKeyDown(e, idx)}
-                  className={`group relative rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                  className={`group relative rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 ${
                     active
                       ? "border-bronze bg-bronze-soft/45 shadow-sm ring-1 ring-bronze/35"
                       : "border-border bg-canvas/85 hover:border-border-strong hover:bg-surface/65"
@@ -647,6 +653,7 @@ export function SuiteBookingWidget({
                       {suite.name}
                     </span>
                     <span
+                      aria-hidden="true"
                       className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
                         active
                           ? "border-bronze bg-bronze text-canvas"
@@ -704,7 +711,7 @@ export function SuiteBookingWidget({
               ) : null}
             </div>
           ) : null}
-        </div>
+        </fieldset>
 
         {/* Step 2: 7-Day Quick-Pick Strip + Full Calendar Picker */}
         <div className="space-y-2.5">
@@ -719,7 +726,11 @@ export function SuiteBookingWidget({
               {isValidLocalDateString(date) ? formatShortDutchDate(date) : "Kies een datum"}
             </span>
           </div>
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div
+            role="group"
+            aria-label="Snelkeuze datum"
+            className="flex gap-1.5 overflow-x-auto pb-1"
+          >
             {weekDates.map((opt) => {
               const active = date === opt.isoDate;
               return (
@@ -728,7 +739,7 @@ export function SuiteBookingWidget({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setDate(opt.isoDate)}
-                  className={`flex min-w-[68px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                  className={`flex min-w-[68px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
                     active
                       ? "border-charcoal bg-charcoal text-canvas shadow-sm"
                       : "border-border bg-canvas/85 text-charcoal hover:border-border-strong hover:bg-surface/70"
@@ -761,13 +772,16 @@ export function SuiteBookingWidget({
 
         {/* Step 3 & 4: Duration + Guests */}
         <div className="grid gap-4 sm:grid-cols-[1.25fr_0.95fr]">
-          <div className="space-y-2">
-            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+          <fieldset className="space-y-2">
+            <legend
+              id="booking-duration-legend"
+              className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft"
+            >
               3. Duur
-            </Label>
+            </legend>
             <div
               role="radiogroup"
-              aria-label="Kies verblijfsduur"
+              aria-labelledby="booking-duration-legend"
               className="flex flex-wrap gap-2"
             >
               {effectiveDurationOptions.map((opt, idx) => {
@@ -784,7 +798,7 @@ export function SuiteBookingWidget({
                     tabIndex={active ? 0 : -1}
                     onClick={() => setDurationMins(opt.durationMins)}
                     onKeyDown={(e) => handleDurationKeyDown(e, idx)}
-                    className={`type-numeric flex-1 min-w-[84px] rounded-xl border px-3 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                    className={`type-numeric flex-1 min-w-[84px] rounded-xl border px-3 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
                       active
                         ? "border-bronze bg-bronze-soft/55 text-charcoal shadow-sm ring-1 ring-bronze/35"
                         : "border-border bg-canvas/85 text-charcoal-soft hover:border-border-strong"
@@ -800,13 +814,20 @@ export function SuiteBookingWidget({
                 );
               })}
             </div>
-          </div>
+          </fieldset>
 
           <div className="space-y-2">
-            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+            <span
+              id="booking-guests-label"
+              className="block text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft"
+            >
               4. Gasten
-            </Label>
-            <div className="flex h-[52px] items-center justify-between rounded-xl border border-border bg-canvas/85 px-2.5">
+            </span>
+            <div
+              role="group"
+              aria-labelledby="booking-guests-label"
+              className="flex h-[54px] items-center justify-between rounded-xl border border-border-strong/80 bg-canvas px-3"
+            >
               <button
                 type="button"
                 aria-label="Minder gasten"
@@ -816,11 +837,11 @@ export function SuiteBookingWidget({
                     Math.max(selectedSuite.minGuests, clampGuestCount(c, selectedSuite) - 1),
                   )
                 }
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal disabled:cursor-not-allowed disabled:opacity-35"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-35"
               >
-                −
+                <span aria-hidden="true">−</span>
               </button>
-              <div className="text-center">
+              <div className="text-center" role="status" aria-live="polite" aria-atomic="true">
                 <div className="text-sm font-semibold text-charcoal">
                   {effectiveGuestCount} {effectiveGuestCount === 1 ? "gast" : "gasten"}
                 </div>
@@ -841,31 +862,39 @@ export function SuiteBookingWidget({
                     Math.min(selectedSuite.maxGuests, clampGuestCount(c, selectedSuite) + 1),
                   )
                 }
-                className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal disabled:cursor-not-allowed disabled:opacity-35"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-35"
               >
-                +
+                <span aria-hidden="true">+</span>
               </button>
             </div>
           </div>
         </div>
 
         {/* Step 5: Live Time Slots Grouped by Daypart */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
-              5. Live tijdslots (NL-tijd)
-            </Label>
-            {loadingSlots ? (
-              <span className="text-[11px] text-ink-muted">Agenda synchroniseren...</span>
-            ) : hasLowAvailability ? (
-              <Badge tone="ochre">
-                Nog maar {slots.length} {slots.length === 1 ? "plek" : "plekken"} vrij
-              </Badge>
-            ) : (
-              <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft">
-                {slots.length} {slots.length === 1 ? "tijd vrij" : "tijden vrij"}
-              </span>
-            )}
+        <fieldset
+          className="space-y-3 border-t border-border/70 pt-5"
+          aria-busy={loadingSlots}
+        >
+          <legend
+            id="booking-slots-legend"
+            className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft"
+          >
+            5. Live tijdslots (NL-tijd)
+          </legend>
+          <div className="flex items-center justify-end">
+            <span role="status" aria-live="polite" aria-atomic="true">
+              {loadingSlots ? (
+                <span className="text-[11px] text-ink-muted">Agenda synchroniseren...</span>
+              ) : hasLowAvailability ? (
+                <Badge tone="ochre">
+                  Nog maar {slots.length} {slots.length === 1 ? "plek" : "plekken"} vrij
+                </Badge>
+              ) : (
+                <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft">
+                  {slots.length} {slots.length === 1 ? "tijd vrij" : "tijden vrij"}
+                </span>
+              )}
+            </span>
           </div>
 
           {!isValidLocalDateString(date) ? (
@@ -882,7 +911,11 @@ export function SuiteBookingWidget({
               onRetry={() => setSlotsReloadTick((tick) => tick + 1)}
             />
           ) : !bookable || slots.length === 0 ? (
-            <div className="space-y-3 rounded-xl border border-ochre-border bg-ochre-soft/75 p-4 text-xs leading-relaxed text-charcoal-soft">
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-3 rounded-xl border border-ochre-border bg-ochre-soft/75 p-4 text-xs leading-relaxed text-charcoal-soft"
+            >
               <div className="flex items-start gap-2">
                 <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-ochre" />
                 <p>{getUnavailableReasonMessage(blockedReason)}</p>
@@ -900,7 +933,7 @@ export function SuiteBookingWidget({
           ) : (
             <div
               role="radiogroup"
-              aria-label="Kies een beschikbaar tijdslot"
+              aria-labelledby="booking-slots-legend"
               className="space-y-3.5"
             >
               {groupedSlots.map((group) => (
@@ -925,10 +958,11 @@ export function SuiteBookingWidget({
                           type="button"
                           role="radio"
                           aria-checked={active}
+                          aria-label={`Tijdslot ${slot.startLocalTime} tot ${slot.endLocalTime}`}
                           tabIndex={isTabStop ? 0 : -1}
                           onClick={() => setSelectedSlotStart(slot.startUtc)}
                           onKeyDown={(e) => handleSlotKeyDown(e, slot.startUtc)}
-                          className={`rounded-xl border px-2 py-2.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                          className={`rounded-xl border px-2 py-2.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
                             active
                               ? "border-charcoal bg-charcoal text-canvas shadow-sm"
                               : "border-border bg-canvas/85 text-charcoal hover:border-bronze hover:bg-bronze-soft/35"
@@ -952,14 +986,14 @@ export function SuiteBookingWidget({
               ))}
             </div>
           )}
-        </div>
+        </fieldset>
 
         {/* Step 6: Optional Rituals & Add-ons */}
         {suiteAddons.length > 0 ? (
-          <div className="space-y-2.5">
-            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+          <fieldset className="space-y-2.5 border-t border-border/70 pt-5">
+            <legend className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
               6. Optionele extra&apos;s &amp; arrangementen
-            </Label>
+            </legend>
             <div className="space-y-2">
               {suiteAddons.map((addon) => {
                 const checked = effectiveSelectedAddonIds.includes(addon.id);
@@ -973,10 +1007,12 @@ export function SuiteBookingWidget({
                       ? `${effectiveGuestCount} × ${formatEuroCents(addon.priceCents)} p.p.`
                       : `${formatEuroCents(addon.priceCents)} per gast`
                     : "per boeking";
+                const checkboxId = `booking-addon-${addon.id}`;
                 return (
                   <label
                     key={addon.id}
-                    className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-sm transition-colors ${
+                    htmlFor={checkboxId}
+                    className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-bronze ${
                       checked
                         ? "border-bronze bg-bronze-soft/40"
                         : "border-border bg-canvas/80 hover:border-border-strong"
@@ -984,6 +1020,7 @@ export function SuiteBookingWidget({
                   >
                     <div className="flex items-start gap-2.5">
                       <input
+                        id={checkboxId}
                         type="checkbox"
                         checked={checked}
                         onChange={(e) =>
@@ -993,7 +1030,7 @@ export function SuiteBookingWidget({
                               : prev.filter((id) => id !== addon.id),
                           )
                         }
-                        className="mt-0.5 h-4 w-4 accent-[var(--ps-bronze)]"
+                        className="mt-0.5 h-4 w-4 rounded accent-[var(--ps-bronze)] focus-visible:outline-none"
                       />
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1017,7 +1054,7 @@ export function SuiteBookingWidget({
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         ) : null}
 
         {/* Transparent Receipt Breakdown */}

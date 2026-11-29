@@ -180,17 +180,31 @@ export default async function RegionLandingPage({
         <div className="mx-auto max-w-6xl px-4 pb-10 pt-8 sm:px-6 sm:pb-12 sm:pt-10">
           <nav
             aria-label={t("breadcrumbAria")}
-            className="flex flex-wrap items-center gap-2 text-xs text-[#d6cab9]/80"
+            className="text-xs text-[#d6cab9]/80"
           >
-            <Link href="/" className="transition-colors hover:text-[#faf8f4]">
-              {t("breadcrumbHome")}
-            </Link>
-            <span aria-hidden="true">/</span>
-            <Link href="/zoeken" className="transition-colors hover:text-[#faf8f4]">
-              {t("breadcrumbSearch")}
-            </Link>
-            <span aria-hidden="true">/</span>
-            <span className="text-[#faf8f4]">{region.name}</span>
+            <ol className="flex flex-wrap items-center gap-2">
+              <li>
+                <Link
+                  href="/"
+                  className="rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                >
+                  {t("breadcrumbHome")}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li>
+                <Link
+                  href="/zoeken"
+                  className="rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                >
+                  {t("breadcrumbSearch")}
+                </Link>
+              </li>
+              <li aria-hidden="true">/</li>
+              <li aria-current="page" className="text-[#faf8f4]">
+                {region.name}
+              </li>
+            </ol>
           </nav>
 
           <header className="mt-7 max-w-3xl">
@@ -516,8 +530,8 @@ export default async function RegionLandingPage({
                     aria-current={isCurrent ? "page" : undefined}
                     className={
                       isCurrent
-                        ? "rounded-full border border-charcoal bg-charcoal px-4 py-1.5 text-xs font-medium text-[#faf8f4]"
-                        : "rounded-full border border-border bg-surface-elevated px-4 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50"
+                        ? "rounded-full border border-charcoal bg-charcoal px-4 py-1.5 text-xs font-medium text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                        : "rounded-full border border-border bg-surface-elevated px-4 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
                     }
                   >
                     {t("regionLinkPrefix")} {r.name}

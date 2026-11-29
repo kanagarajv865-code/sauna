@@ -143,6 +143,7 @@ export function CheckoutFunnel({
   const [releasing, setReleasing] = React.useState<boolean>(false);
   const [submitError, setSubmitError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [submitErrorKind, setSubmitErrorKind] = React.useState<StorefrontErrorKind | null>(null);
+  const termsCheckboxRef = React.useRef<HTMLInputElement | null>(null);
 
   const [discountInput, setDiscountInput] = React.useState<string>("");
   const [validatingDiscount, setValidatingDiscount] = React.useState<boolean>(false);
@@ -301,6 +302,9 @@ export function CheckoutFunnel({
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) {
       setValidationBanner(true);
+      if (errors.terms && !errors.name && !errors.email && !errors.phone) {
+        termsCheckboxRef.current?.focus();
+      }
       return;
     }
 
@@ -566,9 +570,9 @@ export function CheckoutFunnel({
             <Badge tone={isTerminalUnavailable ? "terracotta" : "sage"} className="w-fit">
               {isTerminalUnavailable ? bookingStatusLabel : t("form.alreadyBookedBadge")}
             </Badge>
-            <CardTitle>
+            <h1 className="font-serif text-2xl font-medium text-charcoal">
               {t("form.alreadyBookedTitle", { number: hold.booking.bookingNumber })}
-            </CardTitle>
+            </h1>
             <CardDescription>
               {t("form.alreadyBookedBody", { status: bookingStatusLabel })}
             </CardDescription>
@@ -647,7 +651,12 @@ export function CheckoutFunnel({
               <CardDescription>{t("form.subtitle")}</CardDescription>
             </CardHeader>
             <CardContent className="pt-6">
-              <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
+              <form
+                aria-label={t("form.title")}
+                onSubmit={handleCheckoutSubmit}
+                noValidate
+                className="space-y-4"
+              >
                 <div className="space-y-1.5">
                   <Label htmlFor="checkout-name">{t("form.nameLabel")}</Label>
                   <Input
@@ -815,16 +824,20 @@ export function CheckoutFunnel({
 
                 <div className="space-y-1.5">
                   <label
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors ${
+                    htmlFor="checkout-terms"
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors focus-within:ring-2 focus-within:ring-bronze ${
                       fieldErrors.terms
                         ? "border-terracotta/50 bg-terracotta-soft/70"
                         : "border-border bg-surface/50 hover:border-border-strong"
                     }`}
                   >
                     <input
+                      ref={termsCheckboxRef}
+                      id="checkout-terms"
                       type="checkbox"
                       checked={acceptedTerms}
                       aria-invalid={Boolean(fieldErrors.terms)}
+                      aria-describedby={fieldErrors.terms ? "checkout-terms-error" : undefined}
                       onChange={(e) => {
                         setAcceptedTerms(e.target.checked);
                         if (e.target.checked && fieldErrors.terms) {
@@ -832,7 +845,7 @@ export function CheckoutFunnel({
                           setValidationBanner(false);
                         }
                       }}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)]"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)] focus-visible:outline-none"
                     />
                     <span>
                       {t("form.termsPrefix")}{" "}
@@ -841,7 +854,11 @@ export function CheckoutFunnel({
                   </label>
 
                   {fieldErrors.terms ? (
-                    <p role="alert" className="text-xs font-medium text-terracotta">
+                    <p
+                      id="checkout-terms-error"
+                      role="alert"
+                      className="text-xs font-medium text-terracotta"
+                    >
                       {t("form.termsRequired")}
                     </p>
                   ) : null}

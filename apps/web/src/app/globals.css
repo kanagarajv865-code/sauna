@@ -55,6 +55,18 @@
     background-color: var(--ps-selection-bg);
     color: var(--ps-selection-ink);
   }
+
+  /* High-visibility keyboard focus indicator across links, buttons, controls, and disclosures */
+  a:focus-visible,
+  button:focus-visible,
+  summary:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible {
+    outline: 2px solid var(--ps-bronze);
+    outline-offset: 2px;
+  }
 }
 
 @layer components {

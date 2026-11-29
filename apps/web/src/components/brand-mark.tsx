@@ -8,7 +8,7 @@ export function BrandMark({
   size?: "sm" | "md";
 }) {
   const textColor = tone === "dark" ? "text-canvas" : "text-charcoal";
-  const ringStroke = tone === "dark" ? "#d9b68c" : "#9a7448";
+  const ringStroke = tone === "dark" ? "#d9b68c" : "#7c5b34";
   const steamStroke = tone === "dark" ? "#faf8f4" : "#1f1d1a";
   const iconSize = size === "sm" ? "h-7 w-7" : "h-8 w-8";
   const textSize = size === "sm" ? "text-xl" : "text-2xl";
