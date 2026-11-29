@@ -11,10 +11,10 @@
   },
   "scripts": {
     "generate": "prisma generate",
-    "migrate:dev": "sh -c 'if [ -z \"$DATABASE_URL\" ] && [ -f ../../.env ]; then set -a; . ../../.env; set +a; fi; exec prisma migrate dev'",
-    "migrate:deploy": "sh -c 'if [ -z \"$DATABASE_URL\" ] && [ -f ../../.env ]; then set -a; . ../../.env; set +a; fi; exec prisma migrate deploy'",
-    "seed": "sh -c 'if [ -z \"$DATABASE_URL\" ] && [ -f ../../.env ]; then set -a; . ../../.env; set +a; fi; exec tsx prisma/seed.ts'",
-    "studio": "sh -c 'if [ -z \"$DATABASE_URL\" ] && [ -f ../../.env ]; then set -a; . ../../.env; set +a; fi; exec prisma studio'",
+    "migrate:dev": "node ./scripts/run-with-env.mjs prisma migrate dev",
+    "migrate:deploy": "node ./scripts/run-with-env.mjs prisma migrate deploy",
+    "seed": "node ./scripts/run-with-env.mjs tsx prisma/seed.ts",
+    "studio": "node ./scripts/run-with-env.mjs prisma studio",
     "typecheck": "tsc --noEmit",
     "build": "prisma generate && tsc --noEmit"
   },

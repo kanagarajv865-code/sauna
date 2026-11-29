@@ -6,6 +6,86 @@ Multi-vendor private-sauna booking marketplace for the Netherlands (`nl` default
 
 > **Internal package scope note:** Workspace package scopes (`@privesauna/*`) and default local Docker database/user names remain unchanged in this phase to keep diffs focused and are scheduled for a dedicated internal cleanup rename. All customer-facing branding, UI copy, metadata, and domain defaults use **EigenSauna** (`eigensauna.nl`).
 
+## Review locally on Windows
+
+Run the full **EigenSauna** marketplace locally on Windows 10/11 in a single command — **no paid services, no Mollie/Google/Microsoft/Postmark/MapTiler API keys, no real payments, and no real customer emails**.
+
+### Prerequisites
+
+- **Docker Desktop for Windows** (installed and running)
+- **Node.js `>= 22`**
+- **pnpm `10.x`** (`corepack enable` or `npm install -g pnpm`)
+
+### One-Command Start
+
+From PowerShell or Command Prompt in the repository root, run **either**:
+
+```powershell
+pnpm demo
+```
+
+or the native Windows shim directly (no extra setup required):
+
+```powershell
+.\scripts\demo-up.cmd
+```
+
+*(On macOS or Linux, `pnpm demo` and `./scripts/demo-up.sh` run the same workflow.)*
+
+What this single command does automatically:
+1. Verifies Node.js 22+, pnpm, and that Docker Desktop is running.
+2. Copies `.env.demo` to `.env` if `.env` does not exist yet, and enforces `DEMO_MODE=true` so every external integration stays safely mocked.
+3. Starts PostgreSQL 16 (PostGIS + `btree_gist`) and Redis 7 via Docker Compose and waits until both are healthy.
+4. Installs workspace dependencies, generates the Prisma client, applies SQL migrations, and runs the idempotent demo seed (4 Dutch cities, 5 suites with Dutch copy, extras, and 3 sample bookings).
+5. Prints all demo URLs and login credentials, then launches the Next.js app (`:3000`) and the BullMQ worker together.
+
+### Demo URLs & Login Credentials
+
+Once started, open:
+- **Storefront (`nl` default):** `http://localhost:3000` (also `/en` and `/de`)
+- **Sign in:** `http://localhost:3000/inloggen`
+- **Partner Portal:** `http://localhost:3000/partner`
+- **Admin Console:** `http://localhost:3000/admin`
+- **Health & Mock Adapter Status:** `http://localhost:3000/api/v1/health`
+
+All seeded demo accounts use password **`LocalDevPassword123!`**:
+
+| Role | Email | Access |
+|---|---|---|
+| Customer | `klant@example.local` | Storefront, checkout, `/account` (includes upcoming & completed sample bookings) |
+| Partner Alpha (Owner) | `partner-alpha@example.local` | `/partner` (Utrecht + Amsterdam, 3 suites, sample bookings & finance ledger) |
+| Partner Beta (Owner) | `partner-beta@example.local` | `/partner` (Rotterdam + Eindhoven, 2 suites, tenant-isolated from Alpha) |
+| Platform Super Admin | `admin@example.local` | `/admin` (approvals, moderation, finance, audit logs) |
+
+### Active Local Mocks (`DEMO_MODE=true`)
+
+When `DEMO_MODE=true` is active, `@privesauna/shared` forces all external adapters to safe local mocks even if external keys exist elsewhere in your shell environment:
+
+- **Payments:** `PAYMENTS_PROVIDER="stub"` (in-process Mollie sandbox stub — zero live charges)
+- **Calendars:** `CALENDAR_PROVIDER_MODE="stub"` (Google/Microsoft/iCal stubs — zero external OAuth calls)
+- **Email / Notifications:** `EMAIL_PROVIDER="console"` (logged to stdout as JSON — zero customer emails sent)
+- **Object Storage:** `STORAGE_PROVIDER="local"` (`./.local-storage`)
+- **Maps:** `MAPS_PROVIDER="stub"` (no MapTiler API key needed)
+
+### One-Command Stop
+
+1. Press **`Ctrl+C`** in the demo terminal to stop the web app and worker.
+2. Stop the Docker containers with:
+
+```powershell
+pnpm demo:down
+# or:
+.\scripts\demo-down.cmd
+```
+
+To also wipe the local PostgreSQL and Redis volumes for a completely fresh database next time:
+
+```powershell
+.\scripts\demo-down.cmd -Volumes
+# or on macOS/Linux:
+./scripts/demo-down.sh --volumes
+```
+
 ## Repository Structure
 
 ```text

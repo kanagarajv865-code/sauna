@@ -1,5 +1,10 @@
 import { PrismaClient } from "@prisma/client";
 import { hashPassword } from "better-auth/crypto";
+import {
+  calculateBpsCents,
+  localDateTimeToUtc,
+  utcToLocalDateString,
+} from "@privesauna/shared";
 
 const prisma = new PrismaClient();
 
@@ -272,6 +277,148 @@ async function seedLocationBundle(spec: SeedLocationSpec) {
       },
     });
   }
+}
+
+interface SeedSampleBookingSpec {
+  id: string;
+  allocationId: string;
+  paymentId: string;
+  bookingNumber: string;
+  suiteId: string;
+  locationId: string;
+  partnerOrgId: string;
+  customerId: string;
+  customerName: string;
+  customerEmail: string;
+  status: "CONFIRMED" | "COMPLETED";
+  dayOffsetFromToday: number;
+  startLocalTime: string;
+  durationMins: number;
+  cleaningBufferMins: number;
+  guestCount: number;
+  subtotalCents: number;
+  extrasCents: number;
+  cancellationPolicyType: "FLEXIBLE" | "MODERATE" | "STRICT";
+}
+
+async function seedSampleBooking(spec: SeedSampleBookingSpec) {
+  const existing = await prisma.booking.findUnique({
+    where: { id: spec.id },
+    select: { id: true },
+  });
+  if (existing) {
+    return;
+  }
+
+  const targetDate = new Date(Date.now() + spec.dayOffsetFromToday * 86_400_000);
+  const localDate = utcToLocalDateString(targetDate);
+  const guestStartUtc = localDateTimeToUtc(localDate, spec.startLocalTime);
+  const guestEndUtc = new Date(guestStartUtc.getTime() + spec.durationMins * 60_000);
+  const effectiveStartUtc = guestStartUtc;
+  const effectiveEndUtc = new Date(guestEndUtc.getTime() + spec.cleaningBufferMins * 60_000);
+
+  const totalCents = spec.subtotalCents + spec.extrasCents;
+  const vatCents = Math.round(totalCents - totalCents / 1.21);
+  const commissionRateBps = 1200;
+  const commissionCents = calculateBpsCents(totalCents, commissionRateBps);
+  const partnerNetCents = totalCents - commissionCents;
+  const allocationStatus = spec.status === "CONFIRMED" ? "ACTIVE" : "RELEASED";
+
+  await prisma.$transaction(async (tx) => {
+    await tx.booking.create({
+      data: {
+        id: spec.id,
+        bookingNumber: spec.bookingNumber,
+        suiteId: spec.suiteId,
+        locationId: spec.locationId,
+        partnerOrgId: spec.partnerOrgId,
+        customerId: spec.customerId,
+        customerName: spec.customerName,
+        customerEmail: spec.customerEmail,
+        customerPhone: "+31 6 12345678",
+        source: "WEB",
+        status: spec.status,
+        guestStartUtc,
+        guestEndUtc,
+        effectiveStartUtc,
+        effectiveEndUtc,
+        durationMins: spec.durationMins,
+        guestCount: spec.guestCount,
+        subtotalCents: spec.subtotalCents,
+        extrasCents: spec.extrasCents,
+        discountCents: 0,
+        vatCents,
+        totalCents,
+        cancellationPolicySnapshotJson: {
+          type: spec.cancellationPolicyType,
+          summary:
+            spec.cancellationPolicyType === "FLEXIBLE"
+              ? "Gratis annuleren tot 48 uur voor aanvang."
+              : "Gratis annuleren tot 72 uur voor aanvang.",
+        },
+        idempotencyKey: `seed_idem_${spec.bookingNumber}`,
+        depositDueCents: 0,
+        amountPaidCents: totalCents,
+        commissionRateBps,
+        commissionCents,
+        partnerNetCents,
+      },
+    });
+
+    await tx.$executeRaw`
+      INSERT INTO "resource_allocations" (
+        "id",
+        "suite_id",
+        "kind",
+        "status",
+        "guest_start_utc",
+        "guest_end_utc",
+        "occupied_range",
+        "booking_id",
+        "created_by_user_id",
+        "created_at",
+        "updated_at"
+      ) VALUES (
+        ${spec.allocationId},
+        ${spec.suiteId},
+        'BOOKING'::"AllocationKind",
+        ${allocationStatus}::"AllocationStatus",
+        ${guestStartUtc},
+        ${guestEndUtc},
+        tstzrange(${effectiveStartUtc}, ${effectiveEndUtc}, '[)'),
+        ${spec.id},
+        ${spec.customerId},
+        NOW(),
+        NOW()
+      )
+    `;
+
+    await tx.payment.create({
+      data: {
+        id: spec.paymentId,
+        bookingId: spec.id,
+        provider: "stub",
+        externalPaymentId: `tr_demo_${spec.bookingNumber.toLowerCase()}`,
+        paymentType: "FULL",
+        status: "PAID",
+        amountCents: totalCents,
+        currency: "EUR",
+        method: "ideal",
+        idempotencyKey: `seed_pay_${spec.bookingNumber}`,
+        paidAt: new Date(Date.now() - 3_600_000),
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: spec.id,
+        fromStatus: "PENDING_PAYMENT",
+        toStatus: spec.status,
+        actorUserId: spec.customerId,
+        reason: "Synthetische demo-reservering aangemaakt door lokale seed.",
+      },
+    });
+  });
 }
 
 async function main() {
@@ -588,6 +735,72 @@ async function main() {
     ],
   });
 
+  await seedSampleBooking({
+    id: "dev_booking_utrecht_upcoming",
+    allocationId: "dev_alloc_utrecht_upcoming",
+    paymentId: "dev_pay_utrecht_upcoming",
+    bookingNumber: "ES-DEMO-1001",
+    suiteId: "dev_suite_ceder",
+    locationId: "dev_loc_alpha",
+    partnerOrgId: orgAlpha.id,
+    customerId: customer.id,
+    customerName: customer.name,
+    customerEmail: customer.email,
+    status: "CONFIRMED",
+    dayOffsetFromToday: 2,
+    startLocalTime: "14:00",
+    durationMins: 120,
+    cleaningBufferMins: 30,
+    guestCount: 2,
+    subtotalCents: 11900,
+    extrasCents: 1900,
+    cancellationPolicyType: "MODERATE",
+  });
+
+  await seedSampleBooking({
+    id: "dev_booking_berk_upcoming",
+    allocationId: "dev_alloc_berk_upcoming",
+    paymentId: "dev_pay_berk_upcoming",
+    bookingNumber: "ES-DEMO-1002",
+    suiteId: "dev_suite_berk",
+    locationId: "dev_loc_alpha",
+    partnerOrgId: orgAlpha.id,
+    customerId: customer.id,
+    customerName: customer.name,
+    customerEmail: customer.email,
+    status: "CONFIRMED",
+    dayOffsetFromToday: 3,
+    startLocalTime: "18:00",
+    durationMins: 180,
+    cleaningBufferMins: 30,
+    guestCount: 3,
+    subtotalCents: 22400,
+    extrasCents: 2450,
+    cancellationPolicyType: "MODERATE",
+  });
+
+  await seedSampleBooking({
+    id: "dev_booking_utrecht_completed",
+    allocationId: "dev_alloc_utrecht_completed",
+    paymentId: "dev_pay_utrecht_completed",
+    bookingNumber: "ES-DEMO-1003",
+    suiteId: "dev_suite_ceder",
+    locationId: "dev_loc_alpha",
+    partnerOrgId: orgAlpha.id,
+    customerId: customer.id,
+    customerName: customer.name,
+    customerEmail: customer.email,
+    status: "COMPLETED",
+    dayOffsetFromToday: -5,
+    startLocalTime: "13:00",
+    durationMins: 120,
+    cleaningBufferMins: 30,
+    guestCount: 2,
+    subtotalCents: 11900,
+    extrasCents: 0,
+    cancellationPolicyType: "MODERATE",
+  });
+
   await prisma.auditLog.create({
     data: {
       actorUserId: admin.id,
@@ -602,11 +815,12 @@ async function main() {
           "synthetic-dev-rotterdam",
           "synthetic-dev-eindhoven",
         ],
+        seededBookings: ["ES-DEMO-1001", "ES-DEMO-1002", "ES-DEMO-1003"],
       },
     },
   });
 
-  console.log("Synthetic local dev seed completed (4 Dutch cities, 5 suites).");
+  console.log("Synthetic local dev seed completed (4 Dutch cities, 5 suites, 3 sample bookings).");
   console.log("Demo accounts (password: LocalDevPassword123!):");
   console.log("  Customer:      klant@example.local");
   console.log("  Partner Alpha: partner-alpha@example.local");
