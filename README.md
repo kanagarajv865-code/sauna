@@ -165,8 +165,8 @@ Synthetic local dev accounts created by `pnpm db:seed` (all use password `LocalD
 | Role | Email | Access |
 |---|---|---|
 | Customer | `klant@example.local` | Storefront & `/api/v1/me` |
-| Partner Alpha (Owner) | `partner-alpha@example.local` | `/partner` (isolated to Org Alpha only, includes 2 synthetic dev suites) |
-| Partner Beta (Owner) | `partner-beta@example.local` | `/partner` (isolated to Org Beta only) |
+| Partner Alpha (Owner) | `partner-alpha@example.local` | `/partner` (isolated to Org Alpha: Utrecht + Amsterdam, 3 synthetic dev suites, sample bookings & finance ledger) |
+| Partner Beta (Owner) | `partner-beta@example.local` | `/partner` (isolated to Org Beta: Rotterdam + Eindhoven, 2 synthetic dev suites) |
 | Platform Super Admin | `admin@example.local` | `/admin` (MFA-enabled flag set for local dev) |
 
 ### 3. Run Web App & Worker

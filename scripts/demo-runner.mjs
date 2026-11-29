@@ -34,25 +34,38 @@ const scriptFile = path.join(
       : "demo-down.sh",
 );
 
-const command = isWindows ? "powershell.exe" : "bash";
-const commandArgs = isWindows
-  ? ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile, ...mapWindowsArgs(rawArgs)]
-  : [scriptFile, ...rawArgs];
+function buildShellArgs(args) {
+  return isWindows
+    ? ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptFile, ...mapWindowsArgs(args)]
+    : [scriptFile, ...args];
+}
 
-const child = spawn(command, commandArgs, {
-  stdio: "inherit",
-  env: process.env,
+process.on("SIGINT", () => {
+  // Let the child launcher handle Ctrl+C and determine the final exit code.
 });
 
-child.on("error", (error) => {
-  console.error(`Failed to launch ${command}:`, error.message);
-  process.exit(1);
-});
+function launch(command, fallbackCommand) {
+  const child = spawn(command, buildShellArgs(rawArgs), {
+    stdio: "inherit",
+    env: process.env,
+  });
 
-child.on("exit", (code, signal) => {
-  if (signal) {
-    process.kill(process.pid, signal);
-    return;
-  }
-  process.exit(code ?? 0);
-});
+  child.on("error", (error) => {
+    if (error && error.code === "ENOENT" && fallbackCommand) {
+      launch(fallbackCommand, null);
+      return;
+    }
+    console.error(`Failed to launch ${command}:`, error.message);
+    process.exit(1);
+  });
+
+  child.on("exit", (code, signal) => {
+    if (signal) {
+      process.kill(process.pid, signal);
+      return;
+    }
+    process.exit(code ?? 0);
+  });
+}
+
+launch(isWindows ? "powershell.exe" : "bash", isWindows ? "pwsh.exe" : null);

@@ -31,6 +31,7 @@ import {
   type ProviderPaymentStatus,
   type ProviderRefundStatus,
 } from "./provider";
+import { StubPaymentProvider } from "./stub-provider";
 
 type Db = PrismaClient;
 type Tx = Prisma.TransactionClient;
@@ -58,6 +59,49 @@ const PAYMENT_STATUS_BY_PROVIDER: Record<ProviderPaymentStatus, PaymentStatus> =
   canceled: "CANCELED",
   expired: "EXPIRED",
 };
+
+const PROVIDER_STATUS_BY_PAYMENT: Record<PaymentStatus, ProviderPaymentStatus> = {
+  OPEN: "open",
+  PENDING: "pending",
+  PAID: "paid",
+  FAILED: "failed",
+  CANCELED: "canceled",
+  EXPIRED: "expired",
+};
+
+function hydrateStubPaymentIfMissing(
+  provider: PaymentProvider,
+  payment: {
+    provider: string;
+    externalPaymentId: string;
+    status: PaymentStatus;
+    amountCents: number;
+    method: string | null;
+    checkoutUrl: string | null;
+    expiresAt: Date | null;
+    paidAt: Date | null;
+    bookingId: string;
+  },
+  refundedCents = 0,
+): void {
+  if (payment.provider !== "stub" || !(provider instanceof StubPaymentProvider)) {
+    return;
+  }
+  if (provider.hasPayment(payment.externalPaymentId)) {
+    return;
+  }
+  provider.hydratePayment({
+    id: payment.externalPaymentId,
+    status: PROVIDER_STATUS_BY_PAYMENT[payment.status],
+    amountCents: payment.amountCents,
+    method: payment.method,
+    checkoutUrl: payment.checkoutUrl,
+    expiresAt: payment.expiresAt,
+    paidAt: payment.paidAt,
+    metadata: { bookingId: payment.bookingId },
+    refundedCents,
+  });
+}
 
 const REFUND_STATUS_BY_PROVIDER: Record<ProviderRefundStatus, RefundStatus> = {
   queued: "PENDING",
@@ -257,6 +301,8 @@ export async function reconcileProviderPayment(
       null,
     );
   }
+
+  hydrateStubPaymentIfMissing(input.provider, local);
 
   const remote = await input.provider.getPayment(input.externalPaymentId);
   const nextStatus = PAYMENT_STATUS_BY_PROVIDER[remote.status];
@@ -535,19 +581,31 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
   }
 
   const keyPrefix = `${booking.id}:${input.idempotencyKey}:`;
-  const chunks: Array<{ paymentId: string; externalPaymentId: string; amountCents: number; idempotencyKey: string }> = [];
+  const chunks: Array<{
+    payment: (typeof booking.payments)[number];
+    paymentId: string;
+    externalPaymentId: string;
+    alreadyRefundedCents: number;
+    amountCents: number;
+    idempotencyKey: string;
+  }> = [];
   let unallocated = requested;
   for (const payment of booking.payments) {
     if (unallocated === 0) break;
     const refundedOnPayment = payment.refunds
       .filter((refund) => refund.status !== "FAILED")
       .reduce((sum, refund) => sum + refund.amountCents, 0);
+    const alreadyRefundedCents = payment.refunds
+      .filter((refund) => refund.status === "REFUNDED")
+      .reduce((sum, refund) => sum + refund.amountCents, 0);
     const capacity = payment.amountCents - refundedOnPayment;
     if (capacity <= 0) continue;
     const amountCents = Math.min(capacity, unallocated);
     chunks.push({
+      payment,
       paymentId: payment.id,
       externalPaymentId: payment.externalPaymentId,
+      alreadyRefundedCents,
       amountCents,
       idempotencyKey: `${keyPrefix}${payment.id}`,
     });
@@ -593,6 +651,8 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
         }
       }
     }
+
+    hydrateStubPaymentIfMissing(input.provider, chunk.payment, chunk.alreadyRefundedCents);
 
     const remote = await input.provider.createRefund({
       paymentId: chunk.externalPaymentId,

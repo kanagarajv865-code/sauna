@@ -4,7 +4,7 @@ import {
   type NotificationTemplateKey,
   type PrismaClient,
 } from "@privesauna/db";
-import { ApiError, parseEnv, type AppEnv } from "@privesauna/shared";
+import { ApiError, isDemoModeEnabled, parseEnv, type AppEnv } from "@privesauna/shared";
 import {
   renderNotificationTemplate,
   type NotificationTemplatePayload,
@@ -35,11 +35,18 @@ export interface EmailProviderAdapter {
 export class ConsoleEmailAdapter implements EmailProviderAdapter {
   public readonly provider = "console" as const;
   private readonly sent: TransactionalEmailMessage[] = [];
+  private readonly logToConsoleOverride: boolean | undefined;
+
+  constructor(options?: { logToConsole?: boolean }) {
+    this.logToConsoleOverride = options?.logToConsole;
+  }
 
   async send(message: TransactionalEmailMessage): Promise<EmailSendResult> {
     this.sent.push(message);
     const messageId = `console_${Date.now()}_${this.sent.length}`;
-    if (process.env.DEMO_MODE === "true" || process.env.DEMO_MODE === "1") {
+    const shouldLog =
+      this.logToConsoleOverride ?? isDemoModeEnabled(process.env.DEMO_MODE);
+    if (shouldLog) {
       console.info(
         JSON.stringify({
           ts: new Date().toISOString(),
@@ -146,10 +153,12 @@ export function createEmailAdapter(
   env: Pick<
     AppEnv,
     "EMAIL_PROVIDER" | "EMAIL_FROM" | "POSTMARK_SERVER_TOKEN" | "RESEND_API_KEY"
-  > = parseEnv(),
+  > & { DEMO_MODE?: boolean } = parseEnv(),
 ): EmailProviderAdapter {
   if (env.EMAIL_PROVIDER === "console") {
-    return new ConsoleEmailAdapter();
+    return new ConsoleEmailAdapter(
+      env.DEMO_MODE !== undefined ? { logToConsole: env.DEMO_MODE } : undefined,
+    );
   }
   if (env.EMAIL_PROVIDER === "postmark") {
     if (!env.POSTMARK_SERVER_TOKEN) {

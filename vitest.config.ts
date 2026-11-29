@@ -3,8 +3,17 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 
 const rootEnvPath = path.resolve(process.cwd(), ".env");
-if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
+if (fs.existsSync(rootEnvPath)) {
   process.loadEnvFile(rootEnvPath);
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("\uFEFF")) {
+      const cleanKey = key.slice(1);
+      if (cleanKey && process.env[cleanKey] === undefined) {
+        process.env[cleanKey] = process.env[key];
+      }
+      delete process.env[key];
+    }
+  }
 }
 
 export default defineConfig({

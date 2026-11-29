@@ -1,4 +1,9 @@
 @echo off
 setlocal
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0demo-up.ps1" %*
+where powershell.exe >nul 2>nul
+if %ERRORLEVEL% EQU 0 (
+  powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0demo-up.ps1" %*
+) else (
+  pwsh.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0demo-up.ps1" %*
+)
 exit /b %ERRORLEVEL%

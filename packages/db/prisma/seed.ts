@@ -1,10 +1,15 @@
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient, type Prisma } from "@prisma/client";
 import { hashPassword } from "better-auth/crypto";
 import {
-  calculateBpsCents,
   localDateTimeToUtc,
   utcToLocalDateString,
 } from "@privesauna/shared";
+import {
+  buildSeedBookingFinancials,
+  buildSeedCancellationPolicySnapshot,
+  isValidCancellationPolicySnapshot,
+  type SeedCancellationPolicyType,
+} from "./seed-helpers";
 
 const prisma = new PrismaClient();
 
@@ -159,6 +164,8 @@ async function seedLocationBundle(spec: SeedLocationSpec) {
     WHERE "id" = ${location.id}
   `;
 
+  const suitesBySlug = new Map<string, { id: string; slug: string; cleaningBufferMins: number }>();
+
   for (const s of spec.suites) {
     const suite = await prisma.suite.upsert({
       where: {
@@ -202,6 +209,11 @@ async function seedLocationBundle(spec: SeedLocationSpec) {
         status: "ACTIVE",
       },
     });
+    suitesBySlug.set(suite.slug, {
+      id: suite.id,
+      slug: suite.slug,
+      cleaningBufferMins: suite.cleaningBufferMins,
+    });
 
     for (const option of [
       { durationMins: 120, priceCents: suite.basePriceCents },
@@ -215,7 +227,12 @@ async function seedLocationBundle(spec: SeedLocationSpec) {
             durationMins: option.durationMins,
           },
         },
-        update: { priceCents: option.priceCents, isActive: true },
+        update: {
+          priceCents: option.priceCents,
+          includedGuests: suite.includedGuests,
+          extraGuestPriceCents: suite.extraGuestPriceCents,
+          isActive: true,
+        },
         create: {
           suiteId: suite.id,
           durationMins: option.durationMins,
@@ -277,6 +294,8 @@ async function seedLocationBundle(spec: SeedLocationSpec) {
       },
     });
   }
+
+  return { location, suitesBySlug };
 }
 
 interface SeedSampleBookingSpec {
@@ -296,32 +315,173 @@ interface SeedSampleBookingSpec {
   durationMins: number;
   cleaningBufferMins: number;
   guestCount: number;
-  subtotalCents: number;
+  baseWithGuestsTotalCents: number;
   extrasCents: number;
-  cancellationPolicyType: "FLEXIBLE" | "MODERATE" | "STRICT";
+  cancellationPolicyType: SeedCancellationPolicyType;
+}
+
+async function nextSeedInvoiceNumber(tx: Prisma.TransactionClient, year: number): Promise<string> {
+  const rows = await tx.$queryRaw<Array<{ last_number: number }>>`
+    INSERT INTO "invoice_sequences" ("year", "last_number")
+    VALUES (${year}, 1)
+    ON CONFLICT ("year") DO UPDATE SET "last_number" = "invoice_sequences"."last_number" + 1
+    RETURNING "last_number"
+  `;
+  const lastNumber = rows[0]?.last_number ?? 1;
+  return `PS-${year}-${String(lastNumber).padStart(6, "0")}`;
+}
+
+async function ensureSeedSettlement(
+  tx: Prisma.TransactionClient,
+  input: {
+    bookingId: string;
+    partnerOrgId: string;
+    subtotalCents: number;
+    vatCents: number;
+    totalCents: number;
+    commissionCents: number;
+    partnerNetCents: number;
+    vatRateBps: number;
+    guestEndUtc: Date;
+    now: Date;
+  },
+) {
+  const existingLine = await tx.payoutLineItem.findFirst({
+    where: { bookingId: input.bookingId, lineType: "BOOKING_NET" },
+    select: { id: true },
+  });
+  if (!existingLine) {
+    await tx.payoutLineItem.create({
+      data: {
+        partnerOrgId: input.partnerOrgId,
+        bookingId: input.bookingId,
+        lineType: "BOOKING_NET",
+        grossCents: input.subtotalCents,
+        commissionCents: input.commissionCents,
+        refundCents: 0,
+        netCents: input.partnerNetCents,
+        eligibleAt: input.guestEndUtc,
+        createdAt: input.now,
+      },
+    });
+  }
+
+  const existingInvoice = await tx.invoice.findFirst({
+    where: { bookingId: input.bookingId, invoiceType: "CUSTOMER_BOOKING" },
+    select: { id: true },
+  });
+  if (!existingInvoice) {
+    const invoiceNumber = await nextSeedInvoiceNumber(tx, input.now.getUTCFullYear());
+    await tx.invoice.create({
+      data: {
+        invoiceNumber,
+        invoiceType: "CUSTOMER_BOOKING",
+        bookingId: input.bookingId,
+        refundId: null,
+        partnerOrgId: null,
+        subtotalCents: input.subtotalCents,
+        vatCents: input.vatCents,
+        totalCents: input.totalCents,
+        vatBreakdownJson: [
+          {
+            rateBps: input.vatRateBps,
+            baseCents: input.subtotalCents,
+            vatCents: input.vatCents,
+          },
+        ],
+        issuedAt: input.now,
+        createdAt: input.now,
+      },
+    });
+  }
 }
 
 async function seedSampleBooking(spec: SeedSampleBookingSpec) {
-  const existing = await prisma.booking.findUnique({
-    where: { id: spec.id },
-    select: { id: true },
+  const financials = buildSeedBookingFinancials({
+    baseWithGuestsTotalCents: spec.baseWithGuestsTotalCents,
+    extrasCents: spec.extrasCents,
   });
+  const policySnapshot = buildSeedCancellationPolicySnapshot(spec.cancellationPolicyType);
+
+  const existing = await prisma.booking.findFirst({
+    where: {
+      OR: [{ id: spec.id }, { bookingNumber: spec.bookingNumber }],
+    },
+    include: { refunds: { select: { id: true } } },
+  });
+
   if (existing) {
+    const now = new Date();
+    const needsPolicyRepair = !isValidCancellationPolicySnapshot(
+      existing.cancellationPolicySnapshotJson,
+    );
+    const needsBalanceRepair =
+      existing.refunds.length === 0 &&
+      existing.subtotalCents + existing.vatCents !== existing.totalCents;
+
+    await prisma.$transaction(async (tx) => {
+      if (needsPolicyRepair || needsBalanceRepair) {
+        await tx.booking.update({
+          where: { id: existing.id },
+          data: {
+            ...(needsPolicyRepair
+              ? {
+                  cancellationPolicySnapshotJson:
+                    policySnapshot as unknown as Prisma.InputJsonValue,
+                }
+              : {}),
+            ...(needsBalanceRepair
+              ? {
+                  subtotalCents: financials.subtotalCents,
+                  vatCents: financials.vatCents,
+                  totalCents: financials.totalCents,
+                  commissionRateBps: financials.commissionRateBps,
+                  commissionCents: financials.commissionCents,
+                  partnerNetCents: financials.partnerNetCents,
+                }
+              : {}),
+          },
+        });
+      }
+
+      if (
+        (existing.status === "CONFIRMED" || existing.status === "COMPLETED") &&
+        existing.amountPaidCents >= existing.totalCents
+      ) {
+        const effectiveFinancials = needsBalanceRepair
+          ? financials
+          : {
+              subtotalCents: existing.subtotalCents,
+              vatCents: existing.vatCents,
+              totalCents: existing.totalCents,
+              commissionCents: existing.commissionCents,
+              partnerNetCents: existing.partnerNetCents,
+              vatRateBps: financials.vatRateBps,
+            };
+        await ensureSeedSettlement(tx, {
+          bookingId: existing.id,
+          partnerOrgId: existing.partnerOrgId,
+          subtotalCents: effectiveFinancials.subtotalCents,
+          vatCents: effectiveFinancials.vatCents,
+          totalCents: effectiveFinancials.totalCents,
+          commissionCents: effectiveFinancials.commissionCents,
+          partnerNetCents: effectiveFinancials.partnerNetCents,
+          vatRateBps: effectiveFinancials.vatRateBps,
+          guestEndUtc: existing.guestEndUtc,
+          now,
+        });
+      }
+    });
     return;
   }
 
-  const targetDate = new Date(Date.now() + spec.dayOffsetFromToday * 86_400_000);
+  const now = new Date();
+  const targetDate = new Date(now.getTime() + spec.dayOffsetFromToday * 86_400_000);
   const localDate = utcToLocalDateString(targetDate);
   const guestStartUtc = localDateTimeToUtc(localDate, spec.startLocalTime);
   const guestEndUtc = new Date(guestStartUtc.getTime() + spec.durationMins * 60_000);
   const effectiveStartUtc = guestStartUtc;
   const effectiveEndUtc = new Date(guestEndUtc.getTime() + spec.cleaningBufferMins * 60_000);
-
-  const totalCents = spec.subtotalCents + spec.extrasCents;
-  const vatCents = Math.round(totalCents - totalCents / 1.21);
-  const commissionRateBps = 1200;
-  const commissionCents = calculateBpsCents(totalCents, commissionRateBps);
-  const partnerNetCents = totalCents - commissionCents;
   const allocationStatus = spec.status === "CONFIRMED" ? "ACTIVE" : "RELEASED";
 
   await prisma.$transaction(async (tx) => {
@@ -344,24 +504,18 @@ async function seedSampleBooking(spec: SeedSampleBookingSpec) {
         effectiveEndUtc,
         durationMins: spec.durationMins,
         guestCount: spec.guestCount,
-        subtotalCents: spec.subtotalCents,
-        extrasCents: spec.extrasCents,
+        subtotalCents: financials.subtotalCents,
+        extrasCents: financials.extrasCents,
         discountCents: 0,
-        vatCents,
-        totalCents,
-        cancellationPolicySnapshotJson: {
-          type: spec.cancellationPolicyType,
-          summary:
-            spec.cancellationPolicyType === "FLEXIBLE"
-              ? "Gratis annuleren tot 48 uur voor aanvang."
-              : "Gratis annuleren tot 72 uur voor aanvang.",
-        },
+        vatCents: financials.vatCents,
+        totalCents: financials.totalCents,
+        cancellationPolicySnapshotJson: policySnapshot as unknown as Prisma.InputJsonValue,
         idempotencyKey: `seed_idem_${spec.bookingNumber}`,
         depositDueCents: 0,
-        amountPaidCents: totalCents,
-        commissionRateBps,
-        commissionCents,
-        partnerNetCents,
+        amountPaidCents: financials.totalCents,
+        commissionRateBps: financials.commissionRateBps,
+        commissionCents: financials.commissionCents,
+        partnerNetCents: financials.partnerNetCents,
       },
     });
 
@@ -385,7 +539,7 @@ async function seedSampleBooking(spec: SeedSampleBookingSpec) {
         ${allocationStatus}::"AllocationStatus",
         ${guestStartUtc},
         ${guestEndUtc},
-        tstzrange(${effectiveStartUtc}, ${effectiveEndUtc}, '[)'),
+        tstzrange(${effectiveStartUtc}::timestamptz, ${effectiveEndUtc}::timestamptz, '[)'),
         ${spec.id},
         ${spec.customerId},
         NOW(),
@@ -401,12 +555,25 @@ async function seedSampleBooking(spec: SeedSampleBookingSpec) {
         externalPaymentId: `tr_demo_${spec.bookingNumber.toLowerCase()}`,
         paymentType: "FULL",
         status: "PAID",
-        amountCents: totalCents,
+        amountCents: financials.totalCents,
         currency: "EUR",
         method: "ideal",
         idempotencyKey: `seed_pay_${spec.bookingNumber}`,
-        paidAt: new Date(Date.now() - 3_600_000),
+        paidAt: new Date(now.getTime() - 3_600_000),
       },
+    });
+
+    await ensureSeedSettlement(tx, {
+      bookingId: spec.id,
+      partnerOrgId: spec.partnerOrgId,
+      subtotalCents: financials.subtotalCents,
+      vatCents: financials.vatCents,
+      totalCents: financials.totalCents,
+      commissionCents: financials.commissionCents,
+      partnerNetCents: financials.partnerNetCents,
+      vatRateBps: financials.vatRateBps,
+      guestEndUtc,
+      now,
     });
 
     await tx.bookingStatusHistory.create({
@@ -422,7 +589,7 @@ async function seedSampleBooking(spec: SeedSampleBookingSpec) {
 }
 
 async function main() {
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV?.toLowerCase() === "production") {
     throw new Error("Refusing to run local dev seed in production.");
   }
 
@@ -531,7 +698,7 @@ async function main() {
     },
   ];
 
-  await seedLocationBundle({
+  const utrechtBundle = await seedLocationBundle({
     id: "dev_loc_alpha",
     partnerOrgId: orgAlpha.id,
     slug: "synthetic-dev-utrecht",
@@ -735,13 +902,19 @@ async function main() {
     ],
   });
 
+  const suiteCeder = utrechtBundle.suitesBySlug.get("suite-ceder");
+  const suiteBerk = utrechtBundle.suitesBySlug.get("suite-berk");
+  if (!suiteCeder || !suiteBerk) {
+    throw new Error("Expected seeded Utrecht suites (suite-ceder, suite-berk) to exist.");
+  }
+
   await seedSampleBooking({
     id: "dev_booking_utrecht_upcoming",
     allocationId: "dev_alloc_utrecht_upcoming",
     paymentId: "dev_pay_utrecht_upcoming",
     bookingNumber: "ES-DEMO-1001",
-    suiteId: "dev_suite_ceder",
-    locationId: "dev_loc_alpha",
+    suiteId: suiteCeder.id,
+    locationId: utrechtBundle.location.id,
     partnerOrgId: orgAlpha.id,
     customerId: customer.id,
     customerName: customer.name,
@@ -750,9 +923,9 @@ async function main() {
     dayOffsetFromToday: 2,
     startLocalTime: "14:00",
     durationMins: 120,
-    cleaningBufferMins: 30,
+    cleaningBufferMins: suiteCeder.cleaningBufferMins,
     guestCount: 2,
-    subtotalCents: 11900,
+    baseWithGuestsTotalCents: 11900,
     extrasCents: 1900,
     cancellationPolicyType: "MODERATE",
   });
@@ -762,8 +935,8 @@ async function main() {
     allocationId: "dev_alloc_berk_upcoming",
     paymentId: "dev_pay_berk_upcoming",
     bookingNumber: "ES-DEMO-1002",
-    suiteId: "dev_suite_berk",
-    locationId: "dev_loc_alpha",
+    suiteId: suiteBerk.id,
+    locationId: utrechtBundle.location.id,
     partnerOrgId: orgAlpha.id,
     customerId: customer.id,
     customerName: customer.name,
@@ -772,9 +945,9 @@ async function main() {
     dayOffsetFromToday: 3,
     startLocalTime: "18:00",
     durationMins: 180,
-    cleaningBufferMins: 30,
+    cleaningBufferMins: suiteBerk.cleaningBufferMins,
     guestCount: 3,
-    subtotalCents: 22400,
+    baseWithGuestsTotalCents: 22400,
     extrasCents: 2450,
     cancellationPolicyType: "MODERATE",
   });
@@ -784,8 +957,8 @@ async function main() {
     allocationId: "dev_alloc_utrecht_completed",
     paymentId: "dev_pay_utrecht_completed",
     bookingNumber: "ES-DEMO-1003",
-    suiteId: "dev_suite_ceder",
-    locationId: "dev_loc_alpha",
+    suiteId: suiteCeder.id,
+    locationId: utrechtBundle.location.id,
     partnerOrgId: orgAlpha.id,
     customerId: customer.id,
     customerName: customer.name,
@@ -794,9 +967,9 @@ async function main() {
     dayOffsetFromToday: -5,
     startLocalTime: "13:00",
     durationMins: 120,
-    cleaningBufferMins: 30,
+    cleaningBufferMins: suiteCeder.cleaningBufferMins,
     guestCount: 2,
-    subtotalCents: 11900,
+    baseWithGuestsTotalCents: 11900,
     extrasCents: 0,
     cancellationPolicyType: "MODERATE",
   });

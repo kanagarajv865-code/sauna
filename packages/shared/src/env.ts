@@ -22,15 +22,17 @@ export const DEFAULT_BOOKING_POLICY = {
   calendarStalenessThresholdMins: 30,
 } as const;
 
+export function isDemoModeEnabled(value: string | boolean | undefined): boolean {
+  if (typeof value === "boolean") return value;
+  if (!value) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+}
+
 const DemoModeSchema = z
   .union([z.boolean(), z.string()])
   .optional()
-  .transform((value) => {
-    if (typeof value === "boolean") return value;
-    if (!value) return false;
-    const normalized = value.trim().toLowerCase();
-    return normalized === "true" || normalized === "1" || normalized === "yes";
-  });
+  .transform((value) => isDemoModeEnabled(value));
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -123,6 +125,7 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
       STORAGE_PROVIDER: "local",
       MAPS_PROVIDER: "stub",
       CALENDAR_PROVIDER_MODE: "stub",
+      ANALYTICS_PROVIDER: "stub",
     };
   }
 

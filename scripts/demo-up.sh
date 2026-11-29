@@ -73,7 +73,8 @@ else
 fi
 
 export DEMO_MODE="true"
-if [ "${NODE_ENV:-}" = "" ] || [ "${NODE_ENV:-}" = "production" ]; then
+NODE_ENV_LOWER="$(printf '%s' "${NODE_ENV:-}" | tr '[:upper:]' '[:lower:]')"
+if [ -z "${NODE_ENV_LOWER}" ] || [ "${NODE_ENV_LOWER}" = "production" ]; then
   export NODE_ENV="development"
 fi
 
@@ -82,7 +83,7 @@ if [ "${NO_DOCKER}" != "true" ]; then
   if ! docker compose up -d --wait; then
     docker compose up -d
     for attempt in $(seq 1 30); do
-      if docker compose exec -T postgres pg_isready -U privesauna -d privesauna >/dev/null 2>&1 \
+      if docker compose exec -T postgres sh -c 'pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-privesauna} -d ${POSTGRES_DB:-privesauna}' >/dev/null 2>&1 \
         && docker compose exec -T redis redis-cli ping 2>/dev/null | grep -q "PONG"; then
         break
       fi
@@ -124,7 +125,7 @@ cat <<'EOF'
     Admin:             admin@example.local
 
   Active Local Mocks (no API keys, no real payments, no real emails):
-    PAYMENTS_PROVIDER=stub | CALENDAR_PROVIDER_MODE=stub
+    PAYMENTS_PROVIDER=stub | CALENDAR_PROVIDER_MODE=stub | ANALYTICS_PROVIDER=stub
     EMAIL_PROVIDER=console | STORAGE_PROVIDER=local | MAPS_PROVIDER=stub
 
   To stop:

@@ -22,6 +22,48 @@ export class StubPaymentProvider implements PaymentProvider {
   private readonly paymentsByIdempotencyKey = new Map<string, string>();
   private readonly refunds = new Map<string, ProviderRefund>();
   private readonly refundsByIdempotencyKey = new Map<string, string>();
+  private readonly hydratedRefundedCents = new Map<string, number>();
+
+  hasPayment(paymentId: string): boolean {
+    return this.payments.has(paymentId);
+  }
+
+  /**
+   * Restores a persisted stub payment into memory if missing (e.g. seeded demo payments,
+   * dev-server reloads, or cross-process worker sweeps) without overwriting live in-memory state.
+   */
+  hydratePayment(input: {
+    id: string;
+    status: ProviderPaymentStatus;
+    amountCents: number;
+    currency?: "EUR";
+    method?: string | null;
+    checkoutUrl?: string | null;
+    expiresAt?: Date | null;
+    paidAt?: Date | null;
+    metadata?: Record<string, string>;
+    refundedCents?: number;
+  }): ProviderPayment {
+    if (this.payments.has(input.id)) {
+      return this.snapshot(input.id);
+    }
+    assertProviderAmount(input.amountCents);
+    this.payments.set(input.id, {
+      id: input.id,
+      status: input.status,
+      amountCents: input.amountCents,
+      currency: input.currency ?? "EUR",
+      method: input.method ?? null,
+      checkoutUrl: input.checkoutUrl ?? null,
+      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+      paidAt: input.paidAt ? new Date(input.paidAt) : null,
+      metadata: { ...(input.metadata ?? {}) },
+    });
+    if (input.refundedCents && input.refundedCents > 0) {
+      this.hydratedRefundedCents.set(input.id, input.refundedCents);
+    }
+    return this.snapshot(input.id);
+  }
 
   async createPayment(input: CreateProviderPaymentInput): Promise<ProviderPayment> {
     assertProviderAmount(input.amountCents);
@@ -87,9 +129,11 @@ export class StubPaymentProvider implements PaymentProvider {
       return { ...this.refunds.get(existingId)! };
     }
 
-    const refundedSoFar = [...this.refunds.values()]
-      .filter((refund) => refund.paymentId === input.paymentId && refund.status === "refunded")
-      .reduce((sum, refund) => sum + refund.amountCents, 0);
+    const refundedSoFar =
+      (this.hydratedRefundedCents.get(input.paymentId) ?? 0) +
+      [...this.refunds.values()]
+        .filter((refund) => refund.paymentId === input.paymentId && refund.status === "refunded")
+        .reduce((sum, refund) => sum + refund.amountCents, 0);
     if (refundedSoFar + input.amountCents > payment.amountCents) {
       throw new ApiError(409, "CONFLICT", "Terugbetaling overschrijdt het betaalde bedrag.", {
         refundableCents: payment.amountCents - refundedSoFar,
