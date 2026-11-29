@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { formatEuroCents } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
+import { Link } from "@/i18n/navigation";
 import {
   classifyApiError,
   isOfflineOrServerError,
@@ -13,6 +14,34 @@ import {
 import { ApiErrorState, VoucherNotFoundState } from "./states";
 
 const PRESET_AMOUNTS = [5000, 10000, 15000, 20000];
+
+const VOUCHER_STATUS_LABEL: Record<string, string> = {
+  ACTIVE: "Actief",
+  REDEEMED: "Verzilverd",
+  EXPIRED: "Verlopen",
+  CANCELLED: "Geannuleerd",
+};
+
+interface IssuedVoucher {
+  code: string;
+  amountCents: number;
+  recipientName: string;
+  expiresAt: string;
+}
+
+interface LookupVoucher {
+  code: string;
+  status: string;
+  remainingAmountCents: number;
+  expiresAt: string;
+}
+
+interface ReferralResult {
+  code: string;
+  rewardCents: number;
+  friendRewardCents: number;
+  referralCount: number;
+}
 
 export function GiftVoucherClient() {
   const locale = useLocale();
@@ -28,26 +57,18 @@ export function GiftVoucherClient() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [purchaseErrorKind, setPurchaseErrorKind] = useState<StorefrontErrorKind | null>(null);
-  const [issued, setIssued] = useState<{
-    code: string;
-    amountCents: number;
-    recipientName: string;
-    expiresAt: string;
-  } | null>(null);
+  const [issued, setIssued] = useState<IssuedVoucher | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const [lookupCode, setLookupCode] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
-  const [lookupResult, setLookupResult] = useState<{
-    code: string;
-    status: string;
-    remainingAmountCents: number;
-    expiresAt: string;
-  } | null>(null);
+  const [lookupResult, setLookupResult] = useState<LookupVoucher | null>(null);
   const [lookupNotFoundCode, setLookupNotFoundCode] = useState<string | null>(null);
   const [lookupApiErrorKind, setLookupApiErrorKind] = useState<StorefrontErrorKind | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
 
   const [newsletterEmail, setNewsletterEmail] = useState("");
+  const [newsletterLoading, setNewsletterLoading] = useState(false);
   const [newsletterDone, setNewsletterDone] = useState(false);
   const [newsletterError, setNewsletterError] = useState<string | null>(null);
 
@@ -56,12 +77,19 @@ export function GiftVoucherClient() {
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
   const [referralNotice, setReferralNotice] = useState<string | null>(null);
-  const [referralCodeResult, setReferralCodeResult] = useState<{
-    code: string;
-    rewardCents: number;
-    friendRewardCents: number;
-    referralCount: number;
-  } | null>(null);
+  const [referralCodeResult, setReferralCodeResult] = useState<ReferralResult | null>(null);
+
+  async function copyToClipboard(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(code);
+      window.setTimeout(() => {
+        setCopiedCode((prev) => (prev === code ? null : prev));
+      }, 2500);
+    } catch {
+      setCopiedCode(null);
+    }
+  }
 
   async function handlePurchase(e: React.FormEvent) {
     e.preventDefault();
@@ -82,19 +110,9 @@ export function GiftVoucherClient() {
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
-        voucher?: {
-          code: string;
-          amountCents: number;
-          recipientName: string;
-          expiresAt: string;
-        };
+        voucher?: IssuedVoucher;
         data?: {
-          voucher?: {
-            code: string;
-            amountCents: number;
-            recipientName: string;
-            expiresAt: string;
-          };
+          voucher?: IssuedVoucher;
         };
         error?: { message?: string };
       };
@@ -129,7 +147,10 @@ export function GiftVoucherClient() {
 
   async function runVoucherLookup(codeInput: string) {
     const normalized = normalizeVoucherCodeInput(codeInput);
-    if (!normalized) return;
+    if (!normalized) {
+      setLookupError("Vul eerst een cadeauboncode in.");
+      return;
+    }
     setLookupLoading(true);
     setLookupError(null);
     setLookupNotFoundCode(null);
@@ -140,19 +161,9 @@ export function GiftVoucherClient() {
         cache: "no-store",
       });
       const json = (await res.json().catch(() => ({}))) as {
-        voucher?: {
-          code: string;
-          status: string;
-          remainingAmountCents: number;
-          expiresAt: string;
-        };
+        voucher?: LookupVoucher;
         data?: {
-          voucher?: {
-            code: string;
-            status: string;
-            remainingAmountCents: number;
-            expiresAt: string;
-          };
+          voucher?: LookupVoucher;
         };
         error?: { code?: string; message?: string };
       };
@@ -209,14 +220,23 @@ export function GiftVoucherClient() {
 
   async function handleNewsletter(e: React.FormEvent) {
     e.preventDefault();
+    setNewsletterLoading(true);
     setNewsletterError(null);
+    const normalizedLocale = locale === "en" || locale === "de" ? locale : "nl";
     try {
       const res = await fetch("/api/v1/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newsletterEmail, locale, source: "cadeaubon" }),
+        body: JSON.stringify({
+          email: newsletterEmail.trim(),
+          locale: normalizedLocale,
+          source: "cadeaubon",
+        }),
       });
-      const json = await res.json().catch(() => null);
+      const json = (await res.json().catch(() => null)) as {
+        subscribed?: boolean;
+        error?: { message?: string };
+      } | null;
       if (!res.ok) {
         throw new Error(json?.error?.message ?? "Aanmelden voor de nieuwsbrief is mislukt.");
       }
@@ -226,6 +246,8 @@ export function GiftVoucherClient() {
       setNewsletterError(
         err instanceof Error ? err.message : "Aanmelden voor de nieuwsbrief is mislukt.",
       );
+    } finally {
+      setNewsletterLoading(false);
     }
   }
 
@@ -243,14 +265,22 @@ export function GiftVoucherClient() {
           ownerEmail: referralEmail,
         }),
       });
-      const json = await res.json();
+      const json = (await res.json()) as {
+        code?: string;
+        accepted?: boolean;
+        message?: string;
+        rewardCents?: number;
+        friendRewardCents?: number;
+        referralCount?: number;
+        error?: { message?: string };
+      };
       if (!res.ok) throw new Error(json?.error?.message ?? "Vriendencode aanmaken mislukt.");
       if (json?.code) {
         setReferralCodeResult({
           code: json.code,
-          rewardCents: json.rewardCents,
-          friendRewardCents: json.friendRewardCents,
-          referralCount: json.referralCount,
+          rewardCents: json.rewardCents ?? 1500,
+          friendRewardCents: json.friendRewardCents ?? 1500,
+          referralCount: json.referralCount ?? 0,
         });
         return;
       }
@@ -266,8 +296,11 @@ export function GiftVoucherClient() {
     }
   }
 
+  const inputClassName =
+    "mt-1 w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze";
+
   return (
-    <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:space-y-10 sm:px-6 sm:py-12">
+    <div className="space-y-8 sm:space-y-10">
       <div className="max-w-2xl space-y-3">
         <Badge tone="bronze">EigenSauna Cadeaubon</Badge>
         <h1 className="font-serif text-3xl text-charcoal sm:text-4xl">
@@ -289,33 +322,49 @@ export function GiftVoucherClient() {
           </CardHeader>
           <CardContent>
             {issued ? (
-              <div className="space-y-4 rounded-xl border border-sage/40 bg-sage/10 p-5 sm:p-6">
+              <div className="space-y-4 rounded-xl border border-sage/40 bg-sage-soft/70 p-5 sm:p-6">
                 <Badge tone="sage">Cadeaubon aangemaakt</Badge>
-                <p className="break-all font-serif text-xl text-charcoal sm:text-2xl">
+                <p className="break-all font-mono text-xl font-semibold tracking-tight text-charcoal sm:text-2xl">
                   {issued.code}
                 </p>
                 <p className="text-sm text-charcoal">
                   Waarde: <strong>{formatEuroCents(issued.amountCents)}</strong> · Voor{" "}
                   <strong>{issued.recipientName}</strong> · Geldig t/m {issued.expiresAt.slice(0, 10)}
                 </p>
-                <Button variant="outline" size="sm" onClick={() => setIssued(null)}>
-                  Nog een cadeaubon maken
-                </Button>
+                <div className="flex flex-wrap gap-2.5 pt-1">
+                  <Button
+                    type="button"
+                    variant="charcoal"
+                    size="sm"
+                    onClick={() => void copyToClipboard(issued.code)}
+                  >
+                    {copiedCode === issued.code ? "Code gekopieerd" : "Kopieer code"}
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <Link href="/zoeken">Bekijk privé sauna&apos;s</Link>
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => setIssued(null)}>
+                    Nog een cadeaubon maken
+                  </Button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handlePurchase} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-ink-muted">Kies waarde</label>
-                  <div className="mt-2 flex flex-wrap gap-2">
+                  <span className="block text-xs font-medium uppercase tracking-wider text-ink-muted">
+                    Kies waarde
+                  </span>
+                  <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Cadeaubon waarde">
                     {PRESET_AMOUNTS.map((amt) => (
                       <button
                         key={amt}
                         type="button"
+                        aria-pressed={amountCents === amt}
                         onClick={() => setAmountCents(amt)}
                         className={`rounded-full border px-4 py-2 text-sm font-medium transition ${
                           amountCents === amt
                             ? "border-charcoal bg-charcoal text-canvas"
-                            : "border-border bg-white text-charcoal hover:border-charcoal"
+                            : "border-border-strong bg-surface-elevated text-charcoal hover:border-charcoal"
                         }`}
                       >
                         {formatEuroCents(amt)}
@@ -326,52 +375,84 @@ export function GiftVoucherClient() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-ink-muted">Jouw naam *</label>
+                    <label
+                      htmlFor="voucher-purchaser-name"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Jouw naam *
+                    </label>
                     <input
+                      id="voucher-purchaser-name"
                       required
+                      minLength={2}
                       value={purchaserName}
                       onChange={(e) => setPurchaserName(e.target.value)}
-                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className={inputClassName}
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-ink-muted">Jouw e-mail *</label>
+                    <label
+                      htmlFor="voucher-purchaser-email"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Jouw e-mail *
+                    </label>
                     <input
+                      id="voucher-purchaser-email"
                       required
                       type="email"
                       value={purchaserEmail}
                       onChange={(e) => setPurchaserEmail(e.target.value)}
-                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className={inputClassName}
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-ink-muted">Naam ontvanger *</label>
+                    <label
+                      htmlFor="voucher-recipient-name"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      Naam ontvanger *
+                    </label>
                     <input
+                      id="voucher-recipient-name"
                       required
+                      minLength={2}
                       value={recipientName}
                       onChange={(e) => setRecipientName(e.target.value)}
-                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className={inputClassName}
                     />
                   </div>
                   <div className="min-w-0">
-                    <label className="block text-xs font-medium text-ink-muted">E-mail ontvanger (optioneel)</label>
+                    <label
+                      htmlFor="voucher-recipient-email"
+                      className="block text-xs font-medium text-ink-muted"
+                    >
+                      E-mail ontvanger (optioneel)
+                    </label>
                     <input
+                      id="voucher-recipient-email"
                       type="email"
                       value={recipientEmail}
                       onChange={(e) => setRecipientEmail(e.target.value)}
-                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className={inputClassName}
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-ink-muted">Persoonlijk bericht</label>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="voucher-personal-message"
+                    className="block text-xs font-medium text-ink-muted"
+                  >
+                    Persoonlijk bericht
+                  </label>
                   <textarea
+                    id="voucher-personal-message"
                     rows={2}
                     value={personalMessage}
                     onChange={(e) => setPersonalMessage(e.target.value)}
                     placeholder="Geniet van een heerlijk ontspannen middag!"
-                    className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    className={inputClassName}
                   />
                 </div>
 
@@ -379,9 +460,12 @@ export function GiftVoucherClient() {
                   isOfflineOrServerError(purchaseErrorKind) ? (
                     <ApiErrorState kind={purchaseErrorKind ?? "server"} variant="inline" />
                   ) : (
-                    <p role="alert" className="text-sm text-terracotta">
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta"
+                    >
                       {error}
-                    </p>
+                    </div>
                   )
                 ) : null}
 
@@ -407,17 +491,21 @@ export function GiftVoucherClient() {
               <CardDescription>Heb je al een EigenSauna cadeaubon ontvangen?</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-              <form onSubmit={handleLookup} className="flex gap-2">
+              <form onSubmit={handleLookup} className="flex flex-col gap-2 sm:flex-row">
+                <label htmlFor="voucher-lookup-code" className="sr-only">
+                  Cadeauboncode
+                </label>
                 <input
+                  id="voucher-lookup-code"
                   ref={lookupInputRef}
                   required
                   placeholder="ES-CADEAU-XXXX-XXXX"
                   value={lookupCode}
                   onChange={(e) => setLookupCode(e.target.value)}
-                  className="type-numeric flex-1 rounded-lg border border-border bg-white px-3 py-2 font-mono text-sm uppercase"
+                  className="type-numeric min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 font-mono text-sm uppercase text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 />
                 <Button type="submit" variant="outline" size="sm" disabled={lookupLoading}>
-                  {lookupLoading ? "..." : "Check"}
+                  {lookupLoading ? "Checken..." : "Check"}
                 </Button>
               </form>
               {lookupLoading ? (
@@ -453,14 +541,17 @@ export function GiftVoucherClient() {
               ) : null}
               {lookupResult && (
                 <div className="rounded-lg border border-border bg-surface/60 p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-charcoal">{lookupResult.code}</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-charcoal">
+                      {lookupResult.code}
+                    </span>
                     <Badge tone={lookupResult.status === "ACTIVE" ? "sage" : "sand"}>
-                      {lookupResult.status}
+                      {VOUCHER_STATUS_LABEL[lookupResult.status] ?? lookupResult.status}
                     </Badge>
                   </div>
                   <p className="mt-1 text-charcoal">
-                    Openstaand saldo: <strong>{formatEuroCents(lookupResult.remainingAmountCents)}</strong>
+                    Openstaand saldo:{" "}
+                    <strong>{formatEuroCents(lookupResult.remainingAmountCents)}</strong>
                   </p>
                   <p className="text-ink-muted">Geldig t/m {lookupResult.expiresAt.slice(0, 10)}</p>
                 </div>
@@ -478,18 +569,26 @@ export function GiftVoucherClient() {
             </CardHeader>
             <CardContent className="space-y-3">
               {referralCodeResult ? (
-                <div className="space-y-2 rounded-lg border border-sage/40 bg-sage/10 p-3 text-xs">
+                <div className="space-y-2.5 rounded-lg border border-sage/40 bg-sage-soft/70 p-3.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="break-all font-mono text-sm font-semibold text-charcoal">
                       {referralCodeResult.code}
                     </span>
                     <Badge tone="sage">{referralCodeResult.referralCount} uitgenodigd</Badge>
                   </div>
-                  <p className="text-ink-muted">
+                  <p className="text-charcoal-soft">
                     Deel deze code met vrienden voor{" "}
                     <strong>{formatEuroCents(referralCodeResult.friendRewardCents)}</strong> korting
                     op hun eerste reservering bij EigenSauna.
                   </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copyToClipboard(referralCodeResult.code)}
+                  >
+                    {copiedCode === referralCodeResult.code ? "Code gekopieerd" : "Kopieer vriendencode"}
+                  </Button>
                 </div>
               ) : referralNotice ? (
                 <div className="space-y-2 rounded-lg border border-sage/40 bg-sage/10 p-3 text-xs text-charcoal">
@@ -497,21 +596,30 @@ export function GiftVoucherClient() {
                 </div>
               ) : (
                 <form onSubmit={handleCreateReferral} className="space-y-2">
+                  <label htmlFor="referral-owner-name" className="sr-only">
+                    Jouw naam
+                  </label>
                   <input
+                    id="referral-owner-name"
                     required
+                    minLength={2}
                     placeholder="Jouw naam"
                     value={referralName}
                     onChange={(e) => setReferralName(e.target.value)}
-                    className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                   />
                   <div className="flex flex-col gap-2 sm:flex-row">
+                    <label htmlFor="referral-owner-email" className="sr-only">
+                      Jouw e-mailadres
+                    </label>
                     <input
+                      id="referral-owner-email"
                       required
                       type="email"
                       placeholder="naam@voorbeeld.nl"
                       value={referralEmail}
                       onChange={(e) => setReferralEmail(e.target.value)}
-                      className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm sm:flex-1"
+                      className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:flex-1"
                     />
                     <Button
                       type="submit"
@@ -531,34 +639,43 @@ export function GiftVoucherClient() {
 
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>Nieuwe locaties & aanbiedingen</CardTitle>
+              <CardTitle>Nieuwe locaties &amp; aanbiedingen</CardTitle>
               <CardDescription>
                 Ontvang maximaal 1x per maand de nieuwste privé sauna suites in Nederland.
               </CardDescription>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
               {newsletterDone ? (
-                <p className="text-sm text-sage">Je bent aangemeld voor de EigenSauna nieuwsbrief!</p>
+                <div className="rounded-lg border border-sage/40 bg-sage-soft/70 px-3.5 py-2.5 text-sm text-sage">
+                  Je bent aangemeld voor de EigenSauna nieuwsbrief!
+                </div>
               ) : (
-                <form onSubmit={handleNewsletter} className="space-y-2">
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <input
-                      required
-                      type="email"
-                      placeholder="naam@voorbeeld.nl"
-                      value={newsletterEmail}
-                      onChange={(e) => setNewsletterEmail(e.target.value)}
-                      className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm sm:flex-1"
-                    />
-                    <Button type="submit" size="sm" className="w-full shrink-0 sm:w-auto">
-                      Aanmelden
-                    </Button>
-                  </div>
-                  {newsletterError ? (
-                    <p className="text-xs text-terracotta">{newsletterError}</p>
-                  ) : null}
+                <form onSubmit={handleNewsletter} className="flex flex-col gap-2 sm:flex-row">
+                  <label htmlFor="newsletter-email" className="sr-only">
+                    E-mailadres voor de nieuwsbrief
+                  </label>
+                  <input
+                    id="newsletter-email"
+                    required
+                    type="email"
+                    placeholder="naam@voorbeeld.nl"
+                    value={newsletterEmail}
+                    onChange={(e) => setNewsletterEmail(e.target.value)}
+                    className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:flex-1"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={newsletterLoading}
+                    className="w-full shrink-0 sm:w-auto"
+                  >
+                    {newsletterLoading ? "Bezig..." : "Aanmelden"}
+                  </Button>
                 </form>
               )}
+              {newsletterError ? (
+                <p className="text-xs text-terracotta">{newsletterError}</p>
+              ) : null}
             </CardContent>
           </Card>
         </div>

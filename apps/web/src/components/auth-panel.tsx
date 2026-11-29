@@ -2,22 +2,37 @@
 
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@privesauna/ui";
-import type { AuthPrincipal } from "@privesauna/shared";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+} from "@privesauna/ui";
+import { isAdminRole, type AuthPrincipal } from "@privesauna/shared";
 import { authClient } from "@/lib/auth-client";
 import { Link, useRouter } from "@/i18n/navigation";
+import { sanitizeNextPath } from "@/lib/nav-utils";
 
 interface AuthPanelProps {
   initialPrincipal: AuthPrincipal | null;
+  nextPath?: string | null;
 }
 
-export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
+export { sanitizeNextPath };
+
+export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
   const t = useTranslations("auth");
   const nav = useTranslations("nav");
   const rawLocale = useLocale();
   const locale: "nl" | "en" | "de" =
     rawLocale === "en" || rawLocale === "de" ? rawLocale : "nl";
   const router = useRouter();
+  const safeNextPath = sanitizeNextPath(nextPath);
 
   const [mode, setMode] = React.useState<"login" | "register">("login");
   const [name, setName] = React.useState("");
@@ -63,6 +78,9 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
         }
       }
       setPassword("");
+      if (safeNextPath) {
+        router.push(safeNextPath);
+      }
       router.refresh();
     } catch {
       setError(t("errorGeneric"));
@@ -90,6 +108,9 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
   }
 
   if (initialPrincipal) {
+    const hasAdminAccess = isAdminRole(initialPrincipal.platformRole);
+    const hasPartnerAccess = initialPrincipal.partnerMemberships.length > 0;
+
     return (
       <Card className="mx-auto max-w-lg">
         <CardHeader>
@@ -121,7 +142,7 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
           </div>
 
           {error ? (
-            <div className="rounded-lg border border-[#d6b3ad] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
+            <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta">
               {error}
             </div>
           ) : null}
@@ -133,12 +154,16 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
             <Button asChild variant="outline" size="sm">
               <Link href="/account">{nav("account")}</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/partner">{nav("partnerPortal")}</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin">{nav("adminConsole")}</Link>
-            </Button>
+            {hasPartnerAccess ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/partner">{nav("partnerPortal")}</Link>
+              </Button>
+            ) : null}
+            {hasAdminAccess ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/admin">{nav("adminConsole")}</Link>
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="charcoal"
@@ -203,7 +228,7 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
           </div>
 
           {error ? (
-            <div className="rounded-lg border border-[var(--ps-terracotta-border)] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
+            <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta">
               {error}
             </div>
           ) : null}

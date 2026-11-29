@@ -1,4 +1,4 @@
-import type { AppLocale } from "../i18n/routing";
+import { routing, type AppLocale } from "../i18n/routing";
 
 export interface LocaleOptionMeta {
   code: AppLocale;
@@ -108,4 +108,47 @@ export function nextMobileMenuOpenState(
     case "keydown":
       return event.key === "Escape" ? false : currentOpen;
   }
+}
+
+/**
+ * Validates and normalizes an internal `?next=` redirect target for next-intl's
+ * locale-aware `router.push()`. Rejects external/protocol-relative URLs and strips
+ * any leading locale prefix (`/nl`, `/en`, `/de`) so `router.push()` never produces
+ * a double-locale redirect such as `/en/en/account`.
+ */
+export function sanitizeNextPath(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let path = raw.trim();
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) {
+    return null;
+  }
+
+  let stripped = true;
+  while (stripped) {
+    stripped = false;
+    for (const locale of routing.locales) {
+      const prefix = `/${locale}`;
+      if (path === prefix) {
+        path = "/";
+        stripped = true;
+        break;
+      }
+      if (path.startsWith(`${prefix}/`)) {
+        path = path.slice(prefix.length) || "/";
+        stripped = true;
+        break;
+      }
+      if (path.startsWith(`${prefix}?`) || path.startsWith(`${prefix}#`)) {
+        path = `/${path.slice(prefix.length)}`;
+        stripped = true;
+        break;
+      }
+    }
+  }
+
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\")) {
+    return null;
+  }
+
+  return path;
 }

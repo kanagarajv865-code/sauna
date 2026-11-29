@@ -36,4 +36,13 @@ describe("next-intl translation catalogs (nl, en, de)", () => {
     expect(enMessages.home.availableTodayCta).toBeTruthy();
     expect(deMessages.home.availableTodayCta).toBeTruthy();
   });
+
+  it("defines all notFound keys required by [locale]/not-found.tsx across nl, en, and de", () => {
+    const requiredKeys = ["eyebrow", "title", "body", "ctaSearch", "ctaHome", "ctaGift"] as const;
+    for (const messages of [nlMessages, enMessages, deMessages]) {
+      for (const key of requiredKeys) {
+        expect(messages.notFound[key]).toBeTruthy();
+      }
+    }
+  });
 });

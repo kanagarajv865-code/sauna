@@ -20,6 +20,12 @@ import "../globals.css";
 // rendering ensures Next.js attaches the matching nonce to all <script> tags.
 export const dynamic = "force-dynamic";
 
+const OG_LOCALE_MAP: Record<string, string> = {
+  nl: "nl_NL",
+  en: "en_GB",
+  de: "de_DE",
+};
+
 export async function generateMetadata({
   params,
 }: {
@@ -34,11 +40,17 @@ export async function generateMetadata({
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
   return {
+    metadataBase: new URL(baseUrl),
     title: `${brand("name")} — ${brand("tagline")}`,
     description: home("heroSubtitle"),
     alternates: {
       canonical: buildLocalizedUrl(baseUrl, locale, "/"),
       languages: buildLocaleAlternates(baseUrl, "/"),
+    },
+    openGraph: {
+      siteName: brand("name"),
+      type: "website",
+      locale: OG_LOCALE_MAP[locale] ?? "nl_NL",
     },
   };
 }

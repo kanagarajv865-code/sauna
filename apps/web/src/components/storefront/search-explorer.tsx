@@ -148,6 +148,22 @@ export function SearchExplorer({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen]);
 
+  const initialKey = React.useMemo(
+    () => JSON.stringify({ initialFilters, initialEffectiveDate }),
+    [initialFilters, initialEffectiveDate],
+  );
+  const prevInitialKeyRef = React.useRef(initialKey);
+
+  React.useEffect(() => {
+    if (prevInitialKeyRef.current !== initialKey) {
+      prevInitialKeyRef.current = initialKey;
+      setFilters(initialFilters);
+      setLocations(initialLocations);
+      setEffectiveDate(initialEffectiveDate);
+      setSelectedMapSlug(initialLocations[0]?.slug ?? null);
+    }
+  }, [initialKey, initialFilters, initialLocations, initialEffectiveDate]);
+
   const runSearch = React.useCallback(
     async (next: SearchExplorerInitialState, nextView: SearchViewMode = viewModeRef.current) => {
       abortRef.current?.abort();
@@ -890,7 +906,11 @@ export function SearchExplorer({
                       setFilters({
                         ...filters,
                         availableToday: e.target.checked,
-                        date: e.target.checked ? todayAmsterdam : "",
+                        date: e.target.checked
+                          ? todayAmsterdam
+                          : filters.date === todayAmsterdam
+                            ? ""
+                            : filters.date,
                       })
                     }
                     className="h-4 w-4 accent-[var(--ps-bronze)]"

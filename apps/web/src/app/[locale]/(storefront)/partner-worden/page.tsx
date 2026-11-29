@@ -16,13 +16,22 @@ export async function generateMetadata({
   const { locale } = await params;
   const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const canonical = buildLocalizedUrl(baseUrl, activeLocale, "/partner-worden");
   return {
     title: "Partner worden bij EigenSauna — Meer bezetting, nul dubbele boekingen",
     description:
       "Sluit jouw privé sauna of wellness suite aan op EigenSauna. Tweerichtings-kalendersynchronisatie, automatische btw-facturatie, SEPA-uitbetalingen en volledige controle over tarieven.",
     alternates: {
-      canonical: buildLocalizedUrl(baseUrl, activeLocale, "/partner-worden"),
+      canonical,
       languages: buildLocaleAlternates(baseUrl, "/partner-worden"),
+    },
+    openGraph: {
+      title: "Partner worden bij EigenSauna — Meer bezetting, nul dubbele boekingen",
+      description:
+        "Sluit jouw privé sauna of wellness suite aan op EigenSauna. Tweerichtings-kalendersynchronisatie, automatische btw-facturatie, SEPA-uitbetalingen en volledige controle over tarieven.",
+      url: canonical,
+      siteName: "EigenSauna",
+      type: "website",
     },
   };
 }
@@ -52,14 +61,15 @@ export default async function BecomePartnerPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);
   }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, locale, "/") },
-    { name: "Partner worden", url: buildLocalizedUrl(baseUrl, locale, "/partner-worden") },
+    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
+    { name: "Partner worden", url: buildLocalizedUrl(baseUrl, activeLocale, "/partner-worden") },
   ]);
 
   return (
@@ -68,6 +78,14 @@ export default async function BecomePartnerPage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
+
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+        <Link href="/" className="hover:text-charcoal">
+          EigenSauna
+        </Link>
+        <span>/</span>
+        <span className="text-charcoal">Partner worden</span>
+      </nav>
 
       <section className="ps-band-atmosphere ps-reveal rounded-3xl border border-border p-5 shadow-soft sm:p-12">
         <div className="max-w-3xl space-y-4">

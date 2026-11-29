@@ -121,6 +121,7 @@
     "citiesHeading": "Explore by region",
     "citiesSubheading": "Find calm close to home or escape outside the city.",
     "citiesBrowseRegion": "Explore region",
+    "moreRegionsLabel": "More regions",
     "cities": {
       "amsterdam": {
         "province": "Noord-Holland",
@@ -660,6 +661,9 @@
     "title": "This page could not be found",
     "body": "Check the address or head back to browse private sauna suites with live availability.",
     "backHome": "Back to home",
-    "browseLocations": "Browse all locations"
+    "browseLocations": "Browse all locations",
+    "ctaSearch": "Find a private sauna",
+    "ctaHome": "Back to homepage",
+    "ctaGift": "Gift voucher"
   }
 }

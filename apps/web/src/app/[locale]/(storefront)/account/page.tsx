@@ -28,7 +28,7 @@ export default async function CustomerAccountPage() {
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             <Button asChild>
-              <Link href="/inloggen">Inloggen</Link>
+              <Link href="/inloggen?next=/account">Inloggen</Link>
             </Button>
             <Button asChild variant="outline">
               <Link href="/zoeken">Verder zoeken</Link>
