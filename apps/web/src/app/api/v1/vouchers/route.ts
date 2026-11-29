@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { prisma } from "@privesauna/db";
+import { resolveEffectiveVoucherStatus } from "@privesauna/booking-engine";
+import { Prisma, prisma } from "@privesauna/db";
 import {
   ADMIN_FINANCE_ROLES,
   ApiError,
@@ -7,20 +8,32 @@ import {
   isAdminMfaRequired,
   parseEnv,
 } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
+import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { generateVoucherCode } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+const optionalEmailSchema = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().email().max(180).optional(),
+);
 
 const purchaseVoucherSchema = z.object({
   amountCents: z.number().int().min(2500).max(100_000),
   purchaserName: z.string().trim().min(2).max(120),
   purchaserEmail: z.string().trim().email().max(180),
   recipientName: z.string().trim().min(2).max(120),
-  recipientEmail: z.string().trim().email().max(180).optional().or(z.literal("")),
+  recipientEmail: optionalEmailSchema,
   personalMessage: z.string().trim().max(400).optional(),
 });
+
+function isPrismaUniqueError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
@@ -50,10 +63,14 @@ export async function GET(request: Request) {
       throw new ApiError(404, "NOT_FOUND", "Cadeaubon niet gevonden.");
     }
 
+    const now = new Date();
+    const effectiveStatus = resolveEffectiveVoucherStatus(voucher, now);
+
     return {
       voucher: {
         code: voucher.code,
-        status: voucher.status,
+        status: effectiveStatus,
+        isExpired: effectiveStatus === "EXPIRED",
         initialAmountCents: voucher.initialAmountCents,
         remainingAmountCents: voucher.remainingAmountCents,
         recipientName: voucher.recipientName,
@@ -112,20 +129,37 @@ export async function POST(request: Request) {
     const expiresAt = new Date();
     expiresAt.setFullYear(expiresAt.getFullYear() + 2);
 
-    const voucher = await prisma.giftVoucher.create({
-      data: {
-        code: generateVoucherCode(),
-        initialAmountCents: parsed.data.amountCents,
-        remainingAmountCents: parsed.data.amountCents,
-        purchaserName: parsed.data.purchaserName,
-        purchaserEmail: parsed.data.purchaserEmail.toLowerCase(),
-        recipientName: parsed.data.recipientName,
-        recipientEmail: parsed.data.recipientEmail ? parsed.data.recipientEmail.toLowerCase() : null,
-        personalMessage: parsed.data.personalMessage ?? null,
-        status: "ACTIVE",
-        expiresAt,
-      },
-    });
+    let voucher = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        voucher = await prisma.giftVoucher.create({
+          data: {
+            code: generateVoucherCode(),
+            initialAmountCents: parsed.data.amountCents,
+            remainingAmountCents: parsed.data.amountCents,
+            purchaserName: parsed.data.purchaserName,
+            purchaserEmail: parsed.data.purchaserEmail.toLowerCase(),
+            recipientName: parsed.data.recipientName,
+            recipientEmail: parsed.data.recipientEmail
+              ? parsed.data.recipientEmail.toLowerCase()
+              : null,
+            personalMessage: parsed.data.personalMessage || null,
+            status: "ACTIVE",
+            expiresAt,
+          },
+        });
+        break;
+      } catch (error) {
+        if (isPrismaUniqueError(error) && attempt < 4) {
+          continue;
+        }
+        throw error;
+      }
+    }
+
+    if (!voucher) {
+      throw new ApiError(500, "INTERNAL_ERROR", "Kon geen unieke cadeauboncode genereren.");
+    }
 
     if (!isStubMode && principal) {
       await prisma.auditLog.create({
@@ -147,7 +181,9 @@ export async function POST(request: Request) {
       voucher: {
         id: voucher.id,
         code: voucher.code,
+        status: voucher.status,
         amountCents: voucher.initialAmountCents,
+        initialAmountCents: voucher.initialAmountCents,
         remainingAmountCents: voucher.remainingAmountCents,
         recipientName: voucher.recipientName,
         expiresAt: voucher.expiresAt.toISOString(),

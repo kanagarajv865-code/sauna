@@ -3,7 +3,15 @@
 import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { formatEuroCents } from "@privesauna/shared";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import {
   classifyApiError,
@@ -15,11 +23,14 @@ import { ApiErrorState, VoucherNotFoundState } from "./states";
 
 const PRESET_AMOUNTS = [5000, 10000, 15000, 20000];
 
-const VOUCHER_STATUS_LABEL: Record<string, string> = {
-  ACTIVE: "Actief",
-  REDEEMED: "Verzilverd",
-  EXPIRED: "Verlopen",
-  CANCELLED: "Geannuleerd",
+const VOUCHER_STATUS_META: Record<
+  string,
+  { label: string; tone: "sage" | "sand" | "terracotta" }
+> = {
+  ACTIVE: { label: "Actief", tone: "sage" },
+  REDEEMED: { label: "Verzilverd", tone: "sand" },
+  EXPIRED: { label: "Verlopen", tone: "terracotta" },
+  CANCELLED: { label: "Geannuleerd", tone: "terracotta" },
 };
 
 interface IssuedVoucher {
@@ -32,7 +43,10 @@ interface IssuedVoucher {
 interface LookupVoucher {
   code: string;
   status: string;
+  isExpired?: boolean;
+  initialAmountCents?: number;
   remainingAmountCents: number;
+  recipientName?: string;
   expiresAt: string;
 }
 
@@ -42,7 +56,6 @@ interface ReferralResult {
   friendRewardCents: number;
   referralCount: number;
 }
-
 export function GiftVoucherClient() {
   const locale = useLocale();
   const tLoading = useTranslations("states.loading");
@@ -105,8 +118,8 @@ export function GiftVoucherClient() {
           purchaserName,
           purchaserEmail,
           recipientName,
-          recipientEmail,
-          personalMessage: personalMessage || undefined,
+          recipientEmail: recipientEmail.trim() || undefined,
+          personalMessage: personalMessage.trim() || undefined,
         }),
       });
       const json = (await res.json().catch(() => ({}))) as {
@@ -261,8 +274,8 @@ export function GiftVoucherClient() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          ownerName: referralName,
-          ownerEmail: referralEmail,
+          ownerName: referralName.trim(),
+          ownerEmail: referralEmail.trim(),
         }),
       });
       const json = (await res.json()) as {
@@ -275,7 +288,7 @@ export function GiftVoucherClient() {
         error?: { message?: string };
       };
       if (!res.ok) throw new Error(json?.error?.message ?? "Vriendencode aanmaken mislukt.");
-      if (json?.code) {
+      if (json.code) {
         setReferralCodeResult({
           code: json.code,
           rewardCents: json.rewardCents ?? 1500,
@@ -284,7 +297,7 @@ export function GiftVoucherClient() {
         });
         return;
       }
-      if (json?.accepted && typeof json?.message === "string") {
+      if (json.accepted && typeof json.message === "string") {
         setReferralNotice(json.message);
         return;
       }
@@ -298,6 +311,13 @@ export function GiftVoucherClient() {
 
   const inputClassName =
     "mt-1 w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze";
+
+  const lookupStatusMeta = lookupResult
+    ? (VOUCHER_STATUS_META[lookupResult.status] ?? {
+        label: lookupResult.status,
+        tone: "sand" as const,
+      })
+    : null;
 
   return (
     <div className="space-y-8 sm:space-y-10">
@@ -539,21 +559,29 @@ export function GiftVoucherClient() {
                   {lookupError}
                 </p>
               ) : null}
-              {lookupResult && (
+              {lookupResult && lookupStatusMeta && (
                 <div className="rounded-lg border border-border bg-surface/60 p-3 text-xs">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono font-semibold text-charcoal">
                       {lookupResult.code}
                     </span>
-                    <Badge tone={lookupResult.status === "ACTIVE" ? "sage" : "sand"}>
-                      {VOUCHER_STATUS_LABEL[lookupResult.status] ?? lookupResult.status}
-                    </Badge>
+                    <Badge tone={lookupStatusMeta.tone}>{lookupStatusMeta.label}</Badge>
                   </div>
                   <p className="mt-1 text-charcoal">
                     Openstaand saldo:{" "}
                     <strong>{formatEuroCents(lookupResult.remainingAmountCents)}</strong>
+                    {lookupResult.initialAmountCents !== undefined &&
+                    lookupResult.initialAmountCents !== lookupResult.remainingAmountCents ? (
+                      <span className="text-ink-muted">
+                        {" "}
+                        (oorspronkelijk {formatEuroCents(lookupResult.initialAmountCents)})
+                      </span>
+                    ) : null}
                   </p>
-                  <p className="text-ink-muted">Geldig t/m {lookupResult.expiresAt.slice(0, 10)}</p>
+                  <p className="text-ink-muted">
+                    {lookupResult.status === "EXPIRED" ? "Verlopen op" : "Geldig t/m"}{" "}
+                    {lookupResult.expiresAt.slice(0, 10)}
+                  </p>
                 </div>
               )}
             </CardContent>
@@ -579,7 +607,7 @@ export function GiftVoucherClient() {
                   <p className="text-charcoal-soft">
                     Deel deze code met vrienden voor{" "}
                     <strong>{formatEuroCents(referralCodeResult.friendRewardCents)}</strong> korting
-                    op hun eerste reservering bij EigenSauna.
+                    bij het afrekenen van hun eerste boeking bij EigenSauna.
                   </p>
                   <Button
                     type="button"

@@ -38,6 +38,15 @@ export async function GET(
         refunds: { orderBy: { createdAt: "desc" } },
         invoices: { orderBy: { issuedAt: "desc" } },
         review: { select: { id: true, ratingOverall: true, createdAt: true } },
+        discountRedemption: {
+          select: {
+            kind: true,
+            code: true,
+            discountCents: true,
+            restoredCents: true,
+            status: true,
+          },
+        },
       },
     });
 
@@ -82,6 +91,15 @@ export async function GET(
         subtotalCents: booking.subtotalCents,
         extrasCents: booking.extrasCents,
         discountCents: booking.discountCents,
+        appliedDiscount: booking.discountRedemption
+          ? {
+              kind: booking.discountRedemption.kind,
+              code: booking.discountRedemption.code,
+              discountCents: booking.discountRedemption.discountCents,
+              restoredCents: booking.discountRedemption.restoredCents,
+              status: booking.discountRedemption.status,
+            }
+          : null,
         vatCents: booking.vatCents,
         totalCents: booking.totalCents,
         depositDueCents: booking.depositDueCents,

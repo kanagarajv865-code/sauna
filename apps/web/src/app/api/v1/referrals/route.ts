@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { prisma } from "@privesauna/db";
+import { Prisma, prisma } from "@privesauna/db";
 import { ApiError, assertAuthenticated, parseEnv } from "@privesauna/shared";
+import {
+  enforceRateLimit,
+  enforceRateLimits,
+  hashRateLimitSubject,
+} from "@/lib/rate-limit";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { enforceRateLimit, enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateReferralCode } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -23,6 +27,13 @@ const claimReferralSchema = z.object({
   referredEmail: z.string().trim().email().max(180).optional(),
   referredName: z.string().trim().min(2).max(120).optional(),
 });
+
+function isPrismaUniqueError(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    error.code === "P2002"
+  );
+}
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
@@ -58,7 +69,10 @@ export async function GET(request: Request) {
 
     const existing = await prisma.referralCode.findFirst({
       where: {
-        OR: [{ ownerUserId: principal.userId }, { ownerEmail: principal.email.toLowerCase() }],
+        OR: [
+          { ownerUserId: principal.userId },
+          { ownerUserId: null, ownerEmail: principal.email.toLowerCase() },
+        ],
       },
       include: { _count: { select: { attributions: true } } },
     });
@@ -75,6 +89,7 @@ export async function GET(request: Request) {
       referral: {
         code: existing.code,
         ownerName: existing.ownerName,
+        isActive: existing.isActive,
         rewardCents: existing.rewardCents,
         friendRewardCents: existing.friendRewardCents,
         referralCount: existing._count.attributions,
@@ -137,46 +152,109 @@ export async function POST(request: Request) {
         },
       ]);
 
-      const referral = await prisma.referralCode.findUnique({
-        where: { code: normalizedCode },
-      });
-      if (!referral || !referral.isActive) {
-        throw new ApiError(404, "NOT_FOUND", "Ongeldige vriendencode.");
-      }
-      if (
-        referral.ownerUserId === principal.userId ||
-        referral.ownerEmail.toLowerCase() === referredEmail
-      ) {
-        throw new ApiError(
-          400,
-          "VALIDATION_ERROR",
-          "Je kunt je eigen vriendencode niet voor jezelf gebruiken.",
-        );
-      }
+      const claimed = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('referral:' || ${referredEmail}))`;
 
-      const attribution = await prisma.referralAttribution.upsert({
-        where: {
-          referralCodeId_referredEmail: {
+        const referral = await tx.referralCode.findUnique({
+          where: { code: normalizedCode },
+        });
+        if (!referral || !referral.isActive) {
+          throw new ApiError(404, "NOT_FOUND", "Ongeldige vriendencode.");
+        }
+        if (
+          referral.ownerUserId === principal.userId ||
+          referral.ownerEmail.toLowerCase() === referredEmail
+        ) {
+          throw new ApiError(
+            400,
+            "VALIDATION_ERROR",
+            "Je kunt je eigen vriendencode niet voor jezelf gebruiken.",
+          );
+        }
+
+        const existingAttributions = await tx.referralAttribution.findMany({
+          where: { referredEmail },
+          select: {
+            referralCodeId: true,
+            status: true,
+            bookingId: true,
+          },
+        });
+
+        const conflictingCode = existingAttributions.find(
+          (attr) => attr.referralCodeId !== referral.id,
+        );
+        if (conflictingCode) {
+          throw new ApiError(
+            409,
+            "CONFLICT",
+            "Dit e-mailadres is al gekoppeld aan een andere vriendencode.",
+          );
+        }
+
+        const existingSame = existingAttributions.find(
+          (attr) => attr.referralCodeId === referral.id,
+        );
+        if (
+          existingSame &&
+          (existingSame.status === "QUALIFIED" ||
+            existingSame.status === "REWARDED" ||
+            existingSame.bookingId !== null)
+        ) {
+          throw new ApiError(
+            400,
+            "VALIDATION_ERROR",
+            "Je hebt deze vriendenkorting al gebruikt.",
+          );
+        }
+        if (existingSame && existingSame.status === "EXPIRED") {
+          throw new ApiError(400, "VALIDATION_ERROR", "Deze vriendenkorting is verlopen.");
+        }
+
+        const priorBooking = await tx.booking.findFirst({
+          where: {
+            status: { in: ["CONFIRMED", "COMPLETED"] },
+            OR: [
+              { customerEmail: referredEmail },
+              { customerId: principal.userId },
+            ],
+          },
+          select: { id: true },
+        });
+        if (priorBooking) {
+          throw new ApiError(
+            400,
+            "VALIDATION_ERROR",
+            "Vriendenkorting is alleen geldig op je eerste boeking.",
+          );
+        }
+
+        const attribution = await tx.referralAttribution.upsert({
+          where: {
+            referralCodeId_referredEmail: {
+              referralCodeId: referral.id,
+              referredEmail,
+            },
+          },
+          update: {
+            referredName: claimParsed.data.referredName ?? principal.name ?? undefined,
+          },
+          create: {
             referralCodeId: referral.id,
             referredEmail,
+            referredName: claimParsed.data.referredName ?? principal.name ?? null,
+            rewardCents: referral.friendRewardCents,
           },
-        },
-        update: {
-          referredName: claimParsed.data.referredName ?? principal.name,
-        },
-        create: {
-          referralCodeId: referral.id,
-          referredEmail,
-          referredName: claimParsed.data.referredName ?? principal.name,
-          rewardCents: referral.friendRewardCents,
-        },
+        });
+
+        return { referral, attribution };
       });
 
       return {
-        status: attribution.status,
-        code: referral.code,
-        friendRewardCents: referral.friendRewardCents,
-        message: `Vriendenkorting van €${(referral.friendRewardCents / 100).toFixed(2)} gekoppeld aan ${referredEmail}.`,
+        status: claimed.attribution.status,
+        code: claimed.referral.code,
+        friendRewardCents: claimed.referral.friendRewardCents,
+        message: `Vriendenkorting van €${(claimed.referral.friendRewardCents / 100).toFixed(2)} gekoppeld aan ${referredEmail}.`,
       };
     }
 
@@ -207,7 +285,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const ownerName = parsed.data.ownerName ?? principal.name;
+      const ownerName = (parsed.data.ownerName ?? principal.name)?.trim();
       if (!ownerName) {
         throw new ApiError(400, "VALIDATION_ERROR", "Naam is verplicht om een vriendencode aan te maken.");
       }
@@ -228,11 +306,23 @@ export async function POST(request: Request) {
       });
 
       if (existing) {
-        if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
+        const ownsExisting =
+          existing.ownerUserId === principal.userId ||
+          (existing.ownerUserId === null &&
+            existing.ownerEmail.toLowerCase() === ownerEmail);
+        if (!ownsExisting) {
           throw new ApiError(
             403,
             "FORBIDDEN",
             "Deze vriendencode behoort tot een ander account.",
+          );
+        }
+
+        if (!existing.isActive) {
+          throw new ApiError(
+            403,
+            "FORBIDDEN",
+            "Deze vriendencode is gedeactiveerd. Neem contact op met support.",
           );
         }
 
@@ -253,16 +343,31 @@ export async function POST(request: Request) {
         };
       }
 
-      const created = await prisma.referralCode.create({
-        data: {
-          code: generateReferralCode(ownerName),
-          ownerUserId: principal.userId,
-          ownerEmail,
-          ownerName,
-          rewardCents: 1500,
-          friendRewardCents: 1500,
-        },
-      });
+      let created = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          created = await prisma.referralCode.create({
+            data: {
+              code: generateReferralCode(ownerName),
+              ownerUserId: principal.userId,
+              ownerEmail,
+              ownerName,
+              rewardCents: 1500,
+              friendRewardCents: 1500,
+            },
+          });
+          break;
+        } catch (error) {
+          if (isPrismaUniqueError(error) && attempt < 4) {
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      if (!created) {
+        throw new ApiError(500, "INTERNAL_ERROR", "Kon geen unieke vriendencode genereren.");
+      }
 
       return {
         created: true,
@@ -275,7 +380,7 @@ export async function POST(request: Request) {
     }
 
     const ownerEmail = parsed.data.ownerEmail?.toLowerCase();
-    const ownerName = parsed.data.ownerName;
+    const ownerName = parsed.data.ownerName?.trim();
     if (!ownerEmail || !ownerName) {
       throw new ApiError(
         400,
@@ -304,16 +409,26 @@ export async function POST(request: Request) {
     ]);
 
     if (!existing && !registeredOwner) {
-      await prisma.referralCode.create({
-        data: {
-          code: generateReferralCode(ownerName),
-          ownerUserId: null,
-          ownerEmail,
-          ownerName,
-          rewardCents: 1500,
-          friendRewardCents: 1500,
-        },
-      });
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          await prisma.referralCode.create({
+            data: {
+              code: generateReferralCode(ownerName),
+              ownerUserId: null,
+              ownerEmail,
+              ownerName,
+              rewardCents: 1500,
+              friendRewardCents: 1500,
+            },
+          });
+          break;
+        } catch (error) {
+          if (isPrismaUniqueError(error) && attempt < 4) {
+            continue;
+          }
+          throw error;
+        }
+      }
     }
 
     return {

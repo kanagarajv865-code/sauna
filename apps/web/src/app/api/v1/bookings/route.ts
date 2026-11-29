@@ -2,6 +2,8 @@ import { z } from "zod";
 import { createBookingFromHold } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
+import { notifyBookingConfirmed } from "@/lib/booking-notifications";
+import { enforceRateLimit, hashRateLimitSubject } from "@/lib/rate-limit";
 import {
   assertHoldRouteAccess,
   assertSessionOrAuth,
@@ -9,15 +11,20 @@ import {
   getServerAuthPrincipal,
   runApiHandler,
 } from "@/lib/rbac";
-import { enforceRateLimit, hashRateLimitSubject } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+const optionalDiscountCodeSchema = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  z.string().trim().min(3).max(60).optional(),
+);
 
 const createBookingSchema = z.object({
   holdId: z.string().min(1),
   customerName: z.string().trim().min(2).max(160),
   customerEmail: z.string().trim().email().max(254),
   customerPhone: z.string().trim().max(40).optional(),
+  discountCode: optionalDiscountCodeSchema,
   notes: z.string().trim().max(1000).optional(),
   sessionToken: z.string().min(8).max(128).optional(),
 });
@@ -87,8 +94,13 @@ export async function POST(request: Request) {
       customerName: parsed.data.customerName,
       customerEmail: parsed.data.customerEmail,
       customerPhone: parsed.data.customerPhone ?? null,
+      discountCode: parsed.data.discountCode ?? null,
       notes: parsed.data.notes ?? null,
     });
+
+    if (result.booking.status === "CONFIRMED" && !result.idempotentReplay) {
+      await notifyBookingConfirmed(result.booking.id).catch(() => undefined);
+    }
 
     return result;
   }, 201);

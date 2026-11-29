@@ -260,6 +260,14 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
     });
     expect(ineligible.eligible).toBe(false);
     expect(ineligible.discountCents).toBe(0);
+
+    const clampedPct = computePromoDiscountCents({
+      subtotalCents: 10000,
+      discountType: "PERCENT_BPS",
+      value: 25000, // 250% should clamp to 100%
+      minSubtotalCents: 0,
+    });
+    expect(clampedPct).toEqual({ eligible: true, discountCents: 10000, finalCents: 0 });
   });
 
   it("generates unique ES-CADEAU formatted voucher codes and ES-REF referral codes", () => {

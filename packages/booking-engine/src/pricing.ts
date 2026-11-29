@@ -44,6 +44,14 @@ export function calculateSuiteQuote(input: {
   assertIntegerCents(discountCents, "discountCents");
   assertIntegerCents(vatRateBps, "vatRateBps");
 
+  if (extrasCents < 0 || discountCents < 0 || vatRateBps < 0) {
+    throw new ApiError(
+      400,
+      "VALIDATION_ERROR",
+      "Prijs- en kortingsbedragen mogen niet negatief zijn.",
+    );
+  }
+
   if (!Number.isInteger(guestCount) || guestCount < suite.minGuests || guestCount > suite.maxGuests) {
     throw new ApiError(
       400,
@@ -89,10 +97,9 @@ export function calculateSuiteQuote(input: {
   const extraGuestCount = Math.max(0, guestCount - includedGuests);
   const extraGuestsCents = extraGuestCount * extraGuestPriceCents;
 
-  const totalCents = Math.max(
-    0,
-    baseDurationPriceCents + extraGuestsCents + extrasCents - discountCents,
-  );
+  const grossCents = baseDurationPriceCents + extraGuestsCents + extrasCents;
+  const effectiveDiscountCents = Math.min(grossCents, discountCents);
+  const totalCents = Math.max(0, grossCents - effectiveDiscountCents);
 
   // Prices shown to Dutch consumers are VAT-inclusive (all-in pricing).
   const subtotalCents = roundHalfUp((totalCents * 10_000) / (10_000 + vatRateBps));
@@ -107,9 +114,40 @@ export function calculateSuiteQuote(input: {
     baseDurationPriceCents,
     extraGuestsCents,
     extrasCents,
-    discountCents,
+    discountCents: effectiveDiscountCents,
     subtotalCents,
     vatRateBps,
+    vatCents,
+    totalCents,
+  };
+}
+
+export function applyDiscountToPricingSnapshot(
+  pricing: PricingSnapshot,
+  discountCents: number,
+): PricingSnapshot {
+  assertIntegerCents(discountCents, "discountCents");
+  if (discountCents < 0) {
+    throw new ApiError(
+      400,
+      "VALIDATION_ERROR",
+      "Kortingsbedrag mag niet negatief zijn.",
+    );
+  }
+
+  const grossCents =
+    pricing.baseDurationPriceCents + pricing.extraGuestsCents + pricing.extrasCents;
+  const effectiveDiscountCents = Math.min(grossCents, discountCents);
+  const totalCents = Math.max(0, grossCents - effectiveDiscountCents);
+  const subtotalCents = roundHalfUp(
+    (totalCents * 10_000) / (10_000 + pricing.vatRateBps),
+  );
+  const vatCents = totalCents - subtotalCents;
+
+  return {
+    ...pricing,
+    discountCents: effectiveDiscountCents,
+    subtotalCents,
     vatCents,
     totalCents,
   };

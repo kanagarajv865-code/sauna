@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   prisma,
   type BookingStatus,
+  type DiscountKind,
   type Prisma,
   type PrismaClient,
 } from "@privesauna/db";
@@ -23,6 +24,13 @@ import {
 } from "./availability";
 import { assertHoldOwnership } from "./holds";
 import {
+  qualifyBookingDiscountInTx,
+  recordBookingDiscountRedemptionInTx,
+  reserveDiscountInTx,
+  reverseBookingDiscountInTx,
+} from "./discounts";
+import {
+  applyDiscountToPricingSnapshot,
   buildCancellationPolicySnapshot,
   calculateSuiteQuote,
   evaluateCancellationRefund,
@@ -79,8 +87,14 @@ export interface BookingSummary {
   currency: "EUR";
   subtotalCents: number;
   extrasCents: number;
+  discountCents: number;
   vatCents: number;
   totalCents: number;
+  appliedDiscount?: {
+    kind: DiscountKind;
+    code: string;
+    discountCents: number;
+  } | null;
   cancellationPolicy: CancellationPolicySnapshot;
 }
 
@@ -104,9 +118,15 @@ function toBookingSummary(row: {
   source: string;
   subtotalCents: number;
   extrasCents: number;
+  discountCents: number;
   vatCents: number;
   totalCents: number;
   cancellationPolicySnapshotJson: unknown;
+  discountRedemption?: {
+    kind: DiscountKind;
+    code: string;
+    discountCents: number;
+  } | null;
 }): BookingSummary {
   return {
     id: row.id,
@@ -129,8 +149,20 @@ function toBookingSummary(row: {
     currency: "EUR",
     subtotalCents: row.subtotalCents,
     extrasCents: row.extrasCents,
+    discountCents: row.discountCents,
     vatCents: row.vatCents,
     totalCents: row.totalCents,
+    ...(row.discountRedemption !== undefined
+      ? {
+          appliedDiscount: row.discountRedemption
+            ? {
+                kind: row.discountRedemption.kind,
+                code: row.discountRedemption.code,
+                discountCents: row.discountRedemption.discountCents,
+              }
+            : null,
+        }
+      : {}),
     cancellationPolicy:
       row.cancellationPolicySnapshotJson as unknown as CancellationPolicySnapshot,
   };
@@ -146,6 +178,7 @@ export interface CreateBookingFromHoldInput {
   customerName: string;
   customerEmail: string;
   customerPhone?: string | null;
+  discountCode?: string | null;
   notes?: string | null;
   now?: Date;
   client?: PrismaClient;
@@ -232,7 +265,7 @@ export async function createBookingFromHold(
 
   const existing = await client.booking.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    include: { hold: true },
+    include: { hold: true, discountRedemption: true },
   });
   if (existing) {
     assertBookingReplayOwnership({
@@ -256,7 +289,7 @@ export async function createBookingFromHold(
     };
   }
 
-  return client.$transaction(async (tx) => {
+  const txResult = await client.$transaction(async (tx) => {
     const hold = await tx.bookingHold.findUnique({
       where: { id: input.holdId },
       include: {
@@ -295,7 +328,7 @@ export async function createBookingFromHold(
 
     const replay = await tx.booking.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
-      include: { hold: true },
+      include: { hold: true, discountRedemption: true },
     });
     if (replay) {
       assertBookingReplayOwnership({
@@ -316,6 +349,12 @@ export async function createBookingFromHold(
         booking: toBookingSummary(replay),
         holdExpiresAtUtc: (replay.hold?.expiresAtUtc ?? freshHold.expiresAtUtc).toISOString(),
         idempotentReplay: true,
+        shouldRefreshAvailability: false,
+        suiteId: freshHold.suiteId,
+        localDate: utcToLocalDateString(
+          freshHold.guestStartUtc,
+          freshHold.suite.location.timezone,
+        ),
       };
     }
 
@@ -335,7 +374,36 @@ export async function createBookingFromHold(
       );
     }
 
-    // Extend hold slightly during active checkout handoff, strictly capped at maxExpiresAtUtc (15 min).
+    const basePricing = freshHold.pricingSnapshotJson as unknown as PricingSnapshot;
+    const grossCents =
+      basePricing.baseDurationPriceCents +
+      basePricing.extraGuestsCents +
+      basePricing.extrasCents;
+    const normalizedCustomerEmail = input.customerEmail.trim().toLowerCase();
+    const resolvedCustomerUserId = input.customerUserId ?? freshHold.userId ?? null;
+
+    let finalPricing = basePricing;
+    let reservedDiscount = null;
+
+    if (input.discountCode && input.discountCode.trim().length > 0) {
+      reservedDiscount = await reserveDiscountInTx(tx, {
+        code: input.discountCode,
+        subtotalCents: grossCents,
+        partnerOrgId: freshHold.suite.location.partnerOrgId,
+        customerEmail: normalizedCustomerEmail,
+        customerUserId: resolvedCustomerUserId,
+        now,
+      });
+      finalPricing = applyDiscountToPricingSnapshot(
+        basePricing,
+        reservedDiscount.validated.discountCents,
+      );
+    }
+
+    const immediatelyConfirmed = finalPricing.totalCents === 0;
+
+    // Extend hold slightly during active checkout handoff when payment is still required,
+    // strictly capped at maxExpiresAtUtc (15 min).
     const extendedExpiry = new Date(
       Math.min(freshHold.maxExpiresAtUtc.getTime(), addMinutes(now, 3).getTime()),
     );
@@ -344,7 +412,7 @@ export async function createBookingFromHold(
         ? extendedExpiry
         : freshHold.expiresAtUtc;
 
-    if (effectiveExpiry.getTime() > freshHold.expiresAtUtc.getTime()) {
+    if (!immediatelyConfirmed && effectiveExpiry.getTime() > freshHold.expiresAtUtc.getTime()) {
       await tx.bookingHold.update({
         where: { id: freshHold.id },
         data: { expiresAtUtc: effectiveExpiry, updatedAt: now },
@@ -357,11 +425,10 @@ export async function createBookingFromHold(
       `;
     }
 
-    const pricing = freshHold.pricingSnapshotJson as unknown as PricingSnapshot;
     const depositBps = freshHold.suite.location.depositBps;
     const depositDueCents =
-      depositBps > 0
-        ? Math.min(pricing.totalCents, calculateBpsCents(pricing.totalCents, depositBps))
+      depositBps > 0 && finalPricing.totalCents > 0
+        ? Math.min(finalPricing.totalCents, calculateBpsCents(finalPricing.totalCents, depositBps))
         : 0;
     const cancellationPolicy = buildCancellationPolicySnapshot(
       freshHold.suite.location.cancellationPolicyType,
@@ -374,9 +441,9 @@ export async function createBookingFromHold(
         locationId: freshHold.suite.locationId,
         partnerOrgId: freshHold.suite.location.partnerOrgId,
         suiteId: freshHold.suiteId,
-        customerId: input.customerUserId ?? freshHold.userId ?? null,
+        customerId: resolvedCustomerUserId,
         customerName: input.customerName.trim(),
-        customerEmail: input.customerEmail.trim().toLowerCase(),
+        customerEmail: normalizedCustomerEmail,
         customerPhone: input.customerPhone?.trim() ?? null,
         guestStartUtc: freshHold.guestStartUtc,
         guestEndUtc: freshHold.guestEndUtc,
@@ -385,12 +452,12 @@ export async function createBookingFromHold(
         durationMins: freshHold.durationMins,
         guestCount: freshHold.guestCount,
         source: "WEB",
-        status: "PENDING_PAYMENT",
-        subtotalCents: pricing.subtotalCents,
-        extrasCents: pricing.extrasCents,
-        discountCents: pricing.discountCents,
-        vatCents: pricing.vatCents,
-        totalCents: pricing.totalCents,
+        status: immediatelyConfirmed ? "CONFIRMED" : "PENDING_PAYMENT",
+        subtotalCents: finalPricing.subtotalCents,
+        extrasCents: finalPricing.extrasCents,
+        discountCents: finalPricing.discountCents,
+        vatCents: finalPricing.vatCents,
+        totalCents: finalPricing.totalCents,
         depositDueCents,
         cancellationPolicySnapshotJson:
           cancellationPolicy as unknown as Prisma.InputJsonValue,
@@ -401,32 +468,111 @@ export async function createBookingFromHold(
       },
     });
 
-    await tx.$executeRaw`
-      UPDATE "resource_allocations"
-      SET "booking_id" = ${booking.id}, "updated_at" = ${now}
-      WHERE "hold_id" = ${freshHold.id}
-        AND "status" = 'ACTIVE'::"AllocationStatus"
-    `;
+    let appliedDiscount: {
+      kind: DiscountKind;
+      code: string;
+      discountCents: number;
+    } | null = null;
 
-    await tx.bookingStatusHistory.create({
-      data: {
+    if (reservedDiscount) {
+      appliedDiscount = await recordBookingDiscountRedemptionInTx(tx, {
         bookingId: booking.id,
-        fromStatus: null,
-        toStatus: "PENDING_PAYMENT",
-        actorUserId: input.customerUserId ?? null,
-        reason: input.notes?.trim()
-          ? `BOOKING_CREATED_FROM_HOLD: ${input.notes.trim()}`
-          : "BOOKING_CREATED_FROM_HOLD",
-        createdAt: now,
-      },
-    });
+        customerName: input.customerName,
+        reserved: reservedDiscount,
+        immediatelyConfirmed,
+        now,
+      });
+    }
+
+    if (immediatelyConfirmed) {
+      await tx.$executeRaw`
+        UPDATE "resource_allocations"
+        SET "kind" = 'BOOKING'::"AllocationKind",
+            "booking_id" = ${booking.id},
+            "expires_at_utc" = NULL,
+            "updated_at" = ${now}
+        WHERE "hold_id" = ${freshHold.id}
+          AND "status" = 'ACTIVE'::"AllocationStatus"
+      `;
+
+      await tx.bookingHold.update({
+        where: { id: freshHold.id },
+        data: { status: "CONVERTED", updatedAt: now },
+      });
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: null,
+          toStatus: "CONFIRMED",
+          actorUserId: input.customerUserId ?? null,
+          reason: input.notes?.trim()
+            ? `BOOKING_CONFIRMED_FULLY_COVERED_BY_DISCOUNT: ${input.notes.trim()}`
+            : "BOOKING_CONFIRMED_FULLY_COVERED_BY_DISCOUNT",
+          createdAt: now,
+        },
+      });
+
+      await tx.calendarOutboxJob.create({
+        data: {
+          suiteId: freshHold.suiteId,
+          bookingId: booking.id,
+          operation: "CREATE",
+          status: "PENDING",
+          nextRetryAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    } else {
+      await tx.$executeRaw`
+        UPDATE "resource_allocations"
+        SET "booking_id" = ${booking.id}, "updated_at" = ${now}
+        WHERE "hold_id" = ${freshHold.id}
+          AND "status" = 'ACTIVE'::"AllocationStatus"
+      `;
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: null,
+          toStatus: "PENDING_PAYMENT",
+          actorUserId: input.customerUserId ?? null,
+          reason: input.notes?.trim()
+            ? `BOOKING_CREATED_FROM_HOLD: ${input.notes.trim()}`
+            : "BOOKING_CREATED_FROM_HOLD",
+          createdAt: now,
+        },
+      });
+    }
 
     return {
-      booking: toBookingSummary(booking),
+      booking: toBookingSummary({ ...booking, discountRedemption: appliedDiscount }),
       holdExpiresAtUtc: effectiveExpiry.toISOString(),
       idempotentReplay: false,
+      shouldRefreshAvailability: immediatelyConfirmed,
+      suiteId: freshHold.suiteId,
+      localDate: utcToLocalDateString(
+        freshHold.guestStartUtc,
+        freshHold.suite.location.timezone,
+      ),
     };
   });
+
+  if (txResult.shouldRefreshAvailability) {
+    await recomputeSuiteDailyAvailability({
+      suiteId: txResult.suiteId,
+      localDates: [txResult.localDate],
+      now,
+      client,
+    });
+  }
+
+  return {
+    booking: txResult.booking,
+    holdExpiresAtUtc: txResult.holdExpiresAtUtc,
+    idempotentReplay: txResult.idempotentReplay,
+  };
 }
 
 export type ConfirmBookingOutcome =
@@ -510,19 +656,105 @@ export async function confirmBooking(input: {
     );
 
     if (activeAlloc) {
-      await tx.$executeRaw`
-        UPDATE "resource_allocations"
-        SET "kind" = 'BOOKING'::"AllocationKind",
-            "expires_at_utc" = NULL,
-            "updated_at" = ${now}
-        WHERE "id" = ${activeAlloc.id}
-      `;
+      let activeDiscountConflict: { reason: string; kind: DiscountKind; code: string } | null =
+        null;
+      await tx.$executeRaw`SAVEPOINT sp_confirm_active`;
+      const discountResult = await qualifyBookingDiscountInTx(tx, {
+        bookingId: booking.id,
+        now,
+      });
+      if (!discountResult.ok) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_confirm_active`;
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_confirm_active`;
+        activeDiscountConflict = {
+          reason: discountResult.reason,
+          kind: discountResult.kind,
+          code: discountResult.code,
+        };
+      } else {
+        await tx.$executeRaw`
+          UPDATE "resource_allocations"
+          SET "kind" = 'BOOKING'::"AllocationKind",
+              "expires_at_utc" = NULL,
+              "updated_at" = ${now}
+          WHERE "id" = ${activeAlloc.id}
+        `;
 
-      if (booking.holdId) {
-        await tx.bookingHold.update({
-          where: { id: booking.holdId },
-          data: { status: "CONVERTED", updatedAt: now },
+        if (booking.holdId) {
+          await tx.bookingHold.update({
+            where: { id: booking.holdId },
+            data: { status: "CONVERTED", updatedAt: now },
+          });
+        }
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_confirm_active`;
+      }
+
+      if (activeDiscountConflict) {
+        await tx.$executeRaw`
+          UPDATE "resource_allocations"
+          SET "status" = 'EXPIRED'::"AllocationStatus",
+              "updated_at" = ${now}
+          WHERE "id" = ${activeAlloc.id}
+        `;
+
+        if (booking.holdId) {
+          await tx.bookingHold.updateMany({
+            where: { id: booking.holdId, status: "ACTIVE" },
+            data: {
+              status: "EXPIRED",
+              releaseReason: "DISCOUNT_REDEBIT_CONFLICT",
+              updatedAt: now,
+            },
+          });
+        }
+
+        const expiredBooking =
+          booking.status === "PENDING_PAYMENT"
+            ? await tx.booking.update({
+                where: { id: booking.id },
+                data: { status: "EXPIRED", updatedAt: now },
+              })
+            : booking;
+
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            fromStatus: booking.status,
+            toStatus: expiredBooking.status,
+            actorUserId: input.actorUserId ?? null,
+            reason: "DISCOUNT_REDEBIT_CONFLICT_REQUIRES_REFUND",
+            createdAt: now,
+          },
         });
+
+        await tx.bookingConflict.create({
+          data: {
+            suiteId: booking.suiteId,
+            bookingId: booking.id,
+            conflictType: "LATE_PAYMENT_SLOT_CONFLICT",
+            severity: "CRITICAL",
+            status: "OPEN",
+            summary: `Payment confirmation for booking ${booking.bookingNumber} failed discount qualification (${activeDiscountConflict.kind} ${activeDiscountConflict.code}: ${activeDiscountConflict.reason}); automatic refund required.`,
+            detailsJson: {
+              bookingNumber: booking.bookingNumber,
+              conflictReason: activeDiscountConflict.reason,
+              discountKind: activeDiscountConflict.kind,
+              discountCode: activeDiscountConflict.code,
+              guestStartUtc: booking.guestStartUtc.toISOString(),
+              guestEndUtc: booking.guestEndUtc.toISOString(),
+            },
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+
+        return {
+          outcome: "CONFLICT_REQUIRES_REFUND" as ConfirmBookingOutcome,
+          booking: toBookingSummary(expiredBooking),
+          suiteId: booking.suiteId,
+          localDate,
+          shouldRefresh: true,
+        };
       }
 
       const updated = await tx.booking.update({
@@ -562,10 +794,12 @@ export async function confirmBooking(input: {
       };
     }
 
-    // Case B: Late payment after hold expired — attempt atomic re-acquire under GiST constraint.
-    // Use a PostgreSQL SAVEPOINT so a 23P01 exclusion violation rolls back cleanly without
-    // aborting the outer transaction (allowing us to persist the conflict audit trail).
+    // Case B: Late payment after hold expired — attempt atomic re-acquire under GiST constraint
+    // AND atomic discount re-debit. Use a PostgreSQL SAVEPOINT so either a 23P01 exclusion
+    // violation OR a failed discount re-debit rolls back cleanly (releasing the slot and
+    // preventing voucher/promo/referral double-spend) without aborting the outer transaction.
     let slotConflicted = false;
+    let discountConflict: { reason: string; kind: DiscountKind; code: string } | null = null;
     await tx.$executeRaw`SAVEPOINT sp_late_reacquire`;
     try {
       const reactivated = await tx.$executeRaw`
@@ -591,7 +825,22 @@ export async function confirmBooking(input: {
           now,
         });
       }
-      await tx.$executeRaw`RELEASE SAVEPOINT sp_late_reacquire`;
+
+      const discountResult = await qualifyBookingDiscountInTx(tx, {
+        bookingId: booking.id,
+        now,
+      });
+      if (!discountResult.ok) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_late_reacquire`;
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_late_reacquire`;
+        discountConflict = {
+          reason: discountResult.reason,
+          kind: discountResult.kind,
+          code: discountResult.code,
+        };
+      } else {
+        await tx.$executeRaw`RELEASE SAVEPOINT sp_late_reacquire`;
+      }
     } catch (error) {
       await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_late_reacquire`;
       await tx.$executeRaw`RELEASE SAVEPOINT sp_late_reacquire`;
@@ -605,7 +854,7 @@ export async function confirmBooking(input: {
       }
     }
 
-    if (slotConflicted) {
+    if (slotConflicted || discountConflict) {
       const currentStatus: BookingStatus =
         booking.status === "PENDING_PAYMENT" ? "EXPIRED" : booking.status;
 
@@ -617,15 +866,26 @@ export async function confirmBooking(input: {
             })
           : booking;
 
+      const conflictReason = discountConflict
+        ? "LATE_PAYMENT_DISCOUNT_CONFLICT_REQUIRES_REFUND"
+        : "LATE_PAYMENT_SLOT_CONFLICT_REQUIRES_REFUND";
+
       await tx.bookingStatusHistory.create({
         data: {
           bookingId: booking.id,
           fromStatus: booking.status,
           toStatus: currentStatus,
           actorUserId: input.actorUserId ?? null,
-          reason: "LATE_PAYMENT_SLOT_CONFLICT_REQUIRES_REFUND",
+          reason: conflictReason,
           createdAt: now,
         },
+      });
+
+      await reverseBookingDiscountInTx(tx, {
+        bookingId: booking.id,
+        reason: conflictReason,
+        refundPercent: 100,
+        now,
       });
 
       await tx.bookingConflict.create({
@@ -635,9 +895,18 @@ export async function confirmBooking(input: {
           conflictType: "LATE_PAYMENT_SLOT_CONFLICT",
           severity: "CRITICAL",
           status: "OPEN",
-          summary: `Late payment for booking ${booking.bookingNumber} collided with another active allocation; automatic refund required.`,
+          summary: discountConflict
+            ? `Late payment for booking ${booking.bookingNumber} could not re-debit discount ${discountConflict.kind} ${discountConflict.code} (${discountConflict.reason}); automatic refund required.`
+            : `Late payment for booking ${booking.bookingNumber} collided with another active allocation; automatic refund required.`,
           detailsJson: {
             bookingNumber: booking.bookingNumber,
+            ...(discountConflict
+              ? {
+                  conflictReason: discountConflict.reason,
+                  discountKind: discountConflict.kind,
+                  discountCode: discountConflict.code,
+                }
+              : {}),
             guestStartUtc: booking.guestStartUtc.toISOString(),
             guestEndUtc: booking.guestEndUtc.toISOString(),
           },
@@ -783,6 +1052,13 @@ export async function expirePendingBooking(input: {
         reason: input.reason ?? "PAYMENT_EXPIRED",
         createdAt: now,
       },
+    });
+
+    await reverseBookingDiscountInTx(tx, {
+      bookingId: booking.id,
+      reason: input.reason ?? "PAYMENT_EXPIRED",
+      refundPercent: 100,
+      now,
     });
 
     return {
@@ -1052,6 +1328,17 @@ export async function cancelBooking(input: CancelBookingInput): Promise<{
         createdAt: now,
       },
     });
+
+    const discountReversalPercent =
+      booking.status === "PENDING_PAYMENT" ? 100 : refundDecision.refundPercent;
+    if (discountReversalPercent > 0) {
+      await reverseBookingDiscountInTx(tx, {
+        bookingId: booking.id,
+        reason: input.reason?.trim() ?? `CANCELLED_${input.cancelledBy}`,
+        refundPercent: discountReversalPercent,
+        now,
+      });
+    }
 
     if (booking.status === "CONFIRMED") {
       await tx.calendarOutboxJob.create({

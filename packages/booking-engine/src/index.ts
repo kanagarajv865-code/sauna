@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./pricing";
+export * from "./discounts";
 export * from "./redis-lock";
 export * from "./allocations";
 export * from "./availability";

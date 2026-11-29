@@ -1493,19 +1493,27 @@ export function computePromoDiscountCents(input: {
   value: number;
   minSubtotalCents: number;
 }): { eligible: boolean; discountCents: number; finalCents: number; reason?: string } {
-  const subtotal = Math.max(0, Math.round(input.subtotalCents));
-  if (subtotal < input.minSubtotalCents) {
+  const subtotal = Number.isFinite(input.subtotalCents)
+    ? Math.max(0, Math.floor(input.subtotalCents + 0.5))
+    : 0;
+  const minSubtotal = Number.isFinite(input.minSubtotalCents)
+    ? Math.max(0, Math.floor(input.minSubtotalCents + 0.5))
+    : 0;
+
+  if (subtotal < minSubtotal) {
     return {
       eligible: false,
       discountCents: 0,
       finalCents: subtotal,
-      reason: `Minimale besteding van €${(input.minSubtotalCents / 100).toFixed(2)} vereist.`,
+      reason: `Minimale besteding van €${(minSubtotal / 100).toFixed(2)} vereist.`,
     };
   }
+
+  const rawValue = Number.isFinite(input.value) ? Math.max(0, Math.round(input.value)) : 0;
   const rawDiscount =
     input.discountType === "PERCENT_BPS"
-      ? Math.round((subtotal * input.value) / 10_000)
-      : input.value;
+      ? Math.floor((subtotal * Math.min(10_000, rawValue)) / 10_000 + 0.5)
+      : rawValue;
   const discountCents = Math.min(subtotal, Math.max(0, rawDiscount));
   return {
     eligible: true,

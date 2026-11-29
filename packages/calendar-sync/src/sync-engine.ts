@@ -1,5 +1,6 @@
 import {
   acquireSuiteAdvisoryLock,
+  expirePendingBookingsForHoldIdsInTx,
   expireStaleHoldsForSuite,
   insertActiveAllocation,
   recomputeSuiteDailyAvailability,
@@ -921,26 +922,11 @@ export async function syncInboundConnection(input: {
             updatedAt: now,
           },
         });
-        const bookingsToExpire = await tx.booking.findMany({
-          where: { holdId: { in: preemptedHoldIds }, status: "PENDING_PAYMENT" },
-          select: { id: true },
+        await expirePendingBookingsForHoldIdsInTx(tx, {
+          holdIds: preemptedHoldIds,
+          reason: "PREEMPTED_BY_EXTERNAL_CALENDAR",
+          now,
         });
-        if (bookingsToExpire.length > 0) {
-          const bookingIds = bookingsToExpire.map((b) => b.id);
-          await tx.booking.updateMany({
-            where: { id: { in: bookingIds }, status: "PENDING_PAYMENT" },
-            data: { status: "EXPIRED", updatedAt: now },
-          });
-          await tx.bookingStatusHistory.createMany({
-            data: bookingIds.map((bookingId) => ({
-              bookingId,
-              fromStatus: "PENDING_PAYMENT",
-              toStatus: "EXPIRED",
-              reason: "PREEMPTED_BY_EXTERNAL_CALENDAR",
-              createdAt: now,
-            })),
-          });
-        }
       }
 
       const rawJson = ev.rawPayload ? (ev.rawPayload as Prisma.InputJsonValue) : null;
