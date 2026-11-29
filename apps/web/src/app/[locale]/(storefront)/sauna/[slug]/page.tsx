@@ -106,6 +106,14 @@ export default async function LocationDetailPage({
     typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date)
       ? sp.date
       : tomorrow;
+  const rawGuests = typeof sp.guests === "string" ? Number(sp.guests) : NaN;
+  const requestedGuests =
+    Number.isInteger(rawGuests) && rawGuests >= 1 && rawGuests <= 24 ? rawGuests : undefined;
+  const rawDuration = typeof sp.duration_mins === "string" ? Number(sp.duration_mins) : NaN;
+  const requestedDurationMins =
+    Number.isInteger(rawDuration) && rawDuration >= 30 && rawDuration <= 1440
+      ? rawDuration
+      : undefined;
 
   const policy =
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
@@ -237,6 +245,8 @@ export default async function LocationDetailPage({
         defaultDate={requestedDate}
         minDate={today}
         policy={policy}
+        defaultGuests={requestedGuests}
+        defaultDurationMins={requestedDurationMins}
       />
     </div>
   );

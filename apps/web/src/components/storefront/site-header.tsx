@@ -278,27 +278,33 @@ export function SiteHeader({
               <LocaleSwitcher variant="expanded" ariaLabel={labels.languageLabel} />
             </div>
 
-            <div className="space-y-2 border-t border-border pt-4">
-              <p className="px-1 text-xs font-medium uppercase tracking-wider text-ink-muted">
-                {labels.workspacesLabel}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  href="/partner"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-charcoal-soft hover:border-border-strong hover:text-charcoal"
-                >
-                  {labels.partnerPortal}
-                </Link>
-                <Link
-                  href="/admin"
-                  onClick={() => setMobileOpen(false)}
-                  className="rounded-lg border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-charcoal-soft hover:border-border-strong hover:text-charcoal"
-                >
-                  {labels.adminConsole}
-                </Link>
+            {user?.hasPartnerAccess || user?.hasAdminAccess ? (
+              <div className="space-y-2 border-t border-border pt-4">
+                <p className="px-1 text-xs font-medium uppercase tracking-wider text-ink-muted">
+                  {labels.workspacesLabel}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {user.hasPartnerAccess ? (
+                    <Link
+                      href="/partner"
+                      onClick={() => setMobileOpen(false)}
+                      className="rounded-lg border border-border bg-surface-elevated px-3.5 py-2 text-xs font-medium text-charcoal-soft hover:border-border-strong hover:text-charcoal"
+                    >
+                      {labels.partnerPortal}
+                    </Link>
+                  ) : null}
+                  {user.hasAdminAccess ? (
+                    <Link
+                      href="/admin"
+                      onClick={() => setMobileOpen(false)}
+                      className="rounded-lg border border-bronze/40 bg-bronze-soft/70 px-3.5 py-2 text-xs font-medium text-bronze-ink hover:bg-bronze-soft"
+                    >
+                      {labels.adminConsole}
+                    </Link>
+                  ) : null}
+                </div>
               </div>
-            </div>
+            ) : null}
           </div>
         </div>
       ) : null}

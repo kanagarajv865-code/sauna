@@ -9,6 +9,7 @@ import {
   computeReviewCategoryAverages,
   formatDurationHoursLabel,
   formatReviewDateDutch,
+  resolveInitialSuiteSelection,
   type VenueVisualVariant,
 } from "@/lib/suite-detail-helpers";
 import { SuiteBookingWidget } from "./suite-booking-widget";
@@ -78,14 +79,22 @@ export function SuiteDetailWorkspace({
   defaultDate,
   minDate,
   policy,
+  defaultGuests,
+  defaultDurationMins,
 }: {
   location: PublicLocationDetail;
   defaultDate: string;
   minDate: string;
   policy: { title: string; summary: string };
+  defaultGuests?: number;
+  defaultDurationMins?: number;
 }) {
+  const initialSuite = resolveInitialSuiteSelection(location.suites, {
+    defaultGuests,
+    defaultDurationMins,
+  });
   const [selectedSuiteId, setSelectedSuiteId] = React.useState<string>(
-    location.suites[0]?.id ?? "",
+    initialSuite?.id ?? "",
   );
   const [openFaqIndex, setOpenFaqIndex] = React.useState<number | null>(0);
 
@@ -607,6 +616,8 @@ export function SuiteDetailWorkspace({
             minDate={minDate}
             selectedSuiteId={selectedSuite?.id}
             onSelectSuite={setSelectedSuiteId}
+            defaultGuests={defaultGuests}
+            defaultDurationMins={defaultDurationMins}
           />
         </div>
       </div>

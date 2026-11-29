@@ -260,3 +260,63 @@ export function formatReviewDateDutch(isoTimestamp: string): string {
   if (Number.isNaN(parsed.getTime())) return "";
   return `${parsed.getUTCDate()} ${NL_MONTHS[parsed.getUTCMonth()]} ${parsed.getUTCFullYear()}`;
 }
+
+export type SuiteSelectionCandidate = Pick<
+  PublicLocationDetail["suites"][number],
+  "id" | "minGuests" | "maxGuests" | "minDurationMins" | "durationOptions"
+>;
+
+export function resolveInitialSuiteSelection<T extends SuiteSelectionCandidate>(
+  suites: readonly T[],
+  prefs: { defaultGuests?: number; defaultDurationMins?: number },
+): T | null {
+  if (suites.length === 0) return null;
+
+  const matchesGuests = (suite: T) =>
+    prefs.defaultGuests === undefined ||
+    (prefs.defaultGuests >= suite.minGuests && prefs.defaultGuests <= suite.maxGuests);
+
+  const matchesDuration = (suite: T) =>
+    prefs.defaultDurationMins === undefined ||
+    suite.durationOptions.some((o) => o.durationMins === prefs.defaultDurationMins);
+
+  if (prefs.defaultGuests !== undefined && prefs.defaultDurationMins !== undefined) {
+    const exact = suites.find((s) => matchesGuests(s) && matchesDuration(s));
+    if (exact) return exact;
+  }
+
+  if (prefs.defaultGuests !== undefined) {
+    const byGuests = suites.find(matchesGuests);
+    if (byGuests) return byGuests;
+  }
+
+  if (prefs.defaultDurationMins !== undefined) {
+    const byDuration = suites.find(matchesDuration);
+    if (byDuration) return byDuration;
+  }
+
+  return suites[0] ?? null;
+}
+
+export function clampGuestsForSuite(
+  suite: Pick<SuiteSelectionCandidate, "minGuests" | "maxGuests"> | null,
+  defaultGuests?: number,
+): number {
+  const desired = defaultGuests ?? 2;
+  if (!suite) return desired;
+  return Math.min(suite.maxGuests, Math.max(suite.minGuests, desired));
+}
+
+export function resolveDurationForSuite(
+  suite: Pick<SuiteSelectionCandidate, "minDurationMins" | "durationOptions"> | null,
+  defaultDurationMins?: number,
+): number {
+  if (!suite) return defaultDurationMins ?? 120;
+  if (
+    defaultDurationMins !== undefined &&
+    suite.durationOptions.some((o) => o.durationMins === defaultDurationMins)
+  ) {
+    return defaultDurationMins;
+  }
+  return suite.durationOptions[0]?.durationMins ?? suite.minDurationMins ?? 120;
+}

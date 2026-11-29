@@ -161,6 +161,15 @@ export function SearchExplorer({
   const selectedMapLocation =
     locations.find((loc) => loc.slug === selectedMapSlug) ?? locations[0] ?? null;
 
+  function buildLocationHref(slug: string): string {
+    const params = new URLSearchParams();
+    if (effectiveDate) params.set("date", effectiveDate);
+    if (filters.guests) params.set("guests", filters.guests);
+    if (filters.durationMins) params.set("duration_mins", filters.durationMins);
+    const qs = params.toString();
+    return qs ? `/sauna/${slug}?${qs}` : `/sauna/${slug}`;
+  }
+
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <div className="flex flex-col gap-4 border-b border-border pb-6 md:flex-row md:items-end md:justify-between">
@@ -183,7 +192,7 @@ export function SearchExplorer({
             type="button"
             variant="outline"
             size="sm"
-            className="md:hidden"
+            className="lg:hidden"
             onClick={() => setFiltersOpenMobile((open) => !open)}
           >
             {filtersOpenMobile ? "Verberg filters" : "Filters"}
@@ -508,11 +517,7 @@ export function SearchExplorer({
                           </p>
                         </div>
                         <Button asChild variant="charcoal">
-                          <Link
-                            href={`/sauna/${selectedMapLocation.slug}${
-                              effectiveDate ? `?date=${effectiveDate}` : ""
-                            }`}
-                          >
+                          <Link href={buildLocationHref(selectedMapLocation.slug)}>
                             Bekijk suites
                           </Link>
                         </Button>
@@ -530,7 +535,7 @@ export function SearchExplorer({
                   className="ps-card-interactive group flex flex-col overflow-hidden"
                 >
                   <Link
-                    href={`/sauna/${loc.slug}${effectiveDate ? `?date=${effectiveDate}` : ""}`}
+                    href={buildLocationHref(loc.slug)}
                     className="block overflow-hidden"
                   >
                     <VenueVisual
@@ -556,7 +561,7 @@ export function SearchExplorer({
                     </div>
                     <CardTitle className="text-xl">
                       <Link
-                        href={`/sauna/${loc.slug}${effectiveDate ? `?date=${effectiveDate}` : ""}`}
+                        href={buildLocationHref(loc.slug)}
                         className="transition-colors hover:text-bronze"
                       >
                         {loc.name}
@@ -599,9 +604,7 @@ export function SearchExplorer({
                       </p>
                     </div>
                     <Button asChild size="sm" variant="charcoal">
-                      <Link
-                        href={`/sauna/${loc.slug}${effectiveDate ? `?date=${effectiveDate}` : ""}`}
-                      >
+                      <Link href={buildLocationHref(loc.slug)}>
                         Bekijk suites &amp; tijden
                       </Link>
                     </Button>

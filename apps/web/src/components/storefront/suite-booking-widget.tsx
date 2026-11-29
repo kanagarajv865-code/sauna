@@ -7,9 +7,12 @@ import { useRouter } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import {
   buildQuickDateOptions,
+  clampGuestsForSuite,
   formatDurationHoursLabel,
   formatShortDutchDate,
   groupSlotsByDaypart,
+  resolveDurationForSuite,
+  resolveInitialSuiteSelection,
   type SlotItem,
 } from "@/lib/suite-detail-helpers";
 import { CheckIcon, ClockIcon, ShieldCheckIcon, UsersIcon } from "./wellness-icons";
@@ -57,16 +60,29 @@ export function SuiteBookingWidget({
   minDate,
   selectedSuiteId: controlledSuiteId,
   onSelectSuite,
+  defaultGuests,
+  defaultDurationMins,
 }: {
   location: PublicLocationDetail;
   defaultDate: string;
   minDate: string;
   selectedSuiteId?: string;
   onSelectSuite?: (suiteId: string) => void;
+  defaultGuests?: number;
+  defaultDurationMins?: number;
 }) {
   const router = useRouter();
+  const initialSuite =
+    (controlledSuiteId
+      ? location.suites.find((s) => s.id === controlledSuiteId)
+      : undefined) ??
+    resolveInitialSuiteSelection(location.suites, {
+      defaultGuests,
+      defaultDurationMins,
+    });
+
   const [internalSuiteId, setInternalSuiteId] = React.useState<string>(
-    location.suites[0]?.id ?? "",
+    initialSuite?.id ?? "",
   );
   const activeSuiteId = controlledSuiteId ?? internalSuiteId;
   const setSelectedSuiteId = React.useCallback(
@@ -81,11 +97,11 @@ export function SuiteBookingWidget({
     location.suites.find((s) => s.id === activeSuiteId) ?? location.suites[0] ?? null;
 
   const [date, setDate] = React.useState<string>(defaultDate);
-  const [durationMins, setDurationMins] = React.useState<number>(
-    selectedSuite?.durationOptions[0]?.durationMins ?? selectedSuite?.minDurationMins ?? 120,
+  const [durationMins, setDurationMins] = React.useState<number>(() =>
+    resolveDurationForSuite(initialSuite, defaultDurationMins),
   );
-  const [guestCount, setGuestCount] = React.useState<number>(
-    selectedSuite ? Math.min(2, selectedSuite.maxGuests) : 2,
+  const [guestCount, setGuestCount] = React.useState<number>(() =>
+    clampGuestsForSuite(initialSuite, defaultGuests),
   );
   const [selectedAddonIds, setSelectedAddonIds] = React.useState<string[]>([]);
   const [slots, setSlots] = React.useState<SlotItem[]>([]);
