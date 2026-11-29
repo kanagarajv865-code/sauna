@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -15,6 +16,16 @@ import {
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import { authClient } from "@/lib/auth-client";
 import { Link, useRouter } from "@/i18n/navigation";
+import {
+  classifyApiError,
+  isOfflineOrServerError,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
+import {
+  AccountBookingsSkeleton,
+  ApiErrorState,
+  EmptyBookingsState,
+} from "./states";
 
 interface CustomerBookingItem {
   id: string;
@@ -42,9 +53,11 @@ export function AccountDashboard({
   user: { name: string; email: string; platformRole: string };
 }) {
   const router = useRouter();
+  const tLoading = useTranslations("states.loading");
   const [tab, setTab] = React.useState<"bookings" | "privacy">("bookings");
   const [bookings, setBookings] = React.useState<CustomerBookingItem[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadErrorKind, setLoadErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [feedback, setFeedback] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -83,18 +96,33 @@ export function AccountDashboard({
 
   const loadBookings = React.useCallback(async () => {
     setLoading(true);
+    setLoadErrorKind(null);
+    setError(null);
     try {
       const res = await fetch("/api/v1/me/bookings", { cache: "no-store" });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         bookings?: CustomerBookingItem[];
         error?: { message?: string };
       };
       if (!res.ok) {
-        throw new Error(json.error?.message ?? "Boekingen laden mislukt.");
+        const kind = classifyApiError({
+          status: res.status,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        setLoadErrorKind(kind);
+        if (!isOfflineOrServerError(kind)) {
+          setError(json.error?.message ?? "Boekingen laden mislukt.");
+        }
+        return;
       }
       setBookings(json.bookings ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kon boekingen niet ophalen.");
+      setLoadErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -249,19 +277,17 @@ export function AccountDashboard({
 
       {tab === "bookings" ? (
         loading ? (
-          <p className="text-sm text-ink-muted">Boekingen worden opgehaald...</p>
+          <AccountBookingsSkeleton label={tLoading("account")} />
+        ) : loadErrorKind && isOfflineOrServerError(loadErrorKind) ? (
+          <ApiErrorState
+            kind={loadErrorKind}
+            variant="panel"
+            retrying={loading}
+            onRetry={() => void loadBookings()}
+            secondaryHref="/zoeken"
+          />
         ) : bookings.length === 0 ? (
-          <Card>
-            <CardContent className="space-y-4 p-8 text-center">
-              <p className="font-serif text-2xl text-charcoal">Je hebt nog geen boekingen</p>
-              <p className="text-sm text-ink-muted">
-                Ontdek privé sauna&apos;s met live beschikbaarheid en heldere all-in prijzen.
-              </p>
-              <Button asChild>
-                <Link href="/zoeken">Vind jouw perfecte privé sauna</Link>
-              </Button>
-            </CardContent>
-          </Card>
+          <EmptyBookingsState />
         ) : (
           <div className="space-y-4">
             {bookings.map((b) => (

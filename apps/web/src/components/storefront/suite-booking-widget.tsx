@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@privesauna/ui";
 import { formatEuroCents } from "@privesauna/shared";
 import { useRouter } from "@/i18n/navigation";
@@ -15,6 +16,12 @@ import {
   resolveInitialSuiteSelection,
   type SlotItem,
 } from "@/lib/suite-detail-helpers";
+import {
+  classifyApiError,
+  isOfflineOrServerError,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
+import { ApiErrorState, SlotGridSkeleton } from "./states";
 import { CheckIcon, ClockIcon, ShieldCheckIcon, UsersIcon } from "./wellness-icons";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
@@ -72,6 +79,7 @@ export function SuiteBookingWidget({
   defaultDurationMins?: number;
 }) {
   const router = useRouter();
+  const tLoading = useTranslations("states.loading");
   const initialSuite =
     (controlledSuiteId
       ? location.suites.find((s) => s.id === controlledSuiteId)
@@ -108,10 +116,13 @@ export function SuiteBookingWidget({
   const [bookable, setBookable] = React.useState<boolean>(true);
   const [blockedReason, setBlockedReason] = React.useState<string | null>(null);
   const [loadingSlots, setLoadingSlots] = React.useState<boolean>(false);
+  const [slotsErrorKind, setSlotsErrorKind] = React.useState<StorefrontErrorKind | null>(null);
+  const [slotsReloadTick, setSlotsReloadTick] = React.useState<number>(0);
   const [selectedSlotStart, setSelectedSlotStart] = React.useState<string | null>(null);
   const [quote, setQuote] = React.useState<QuoteResponse["quote"] | null>(null);
   const [submitting, setSubmitting] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
 
   const quickDates = React.useMemo(() => buildQuickDateOptions(minDate), [minDate]);
   const groupedSlots = React.useMemo(() => groupSlotsByDaypart(slots), [slots]);
@@ -160,6 +171,8 @@ export function SuiteBookingWidget({
     setLoadingSlots(true);
     setSelectedSlotStart(null);
     setError(null);
+    setErrorKind(null);
+    setSlotsErrorKind(null);
 
     fetch(
       `/api/v1/suites/${selectedSuite.id}/availability?date=${encodeURIComponent(
@@ -167,9 +180,24 @@ export function SuiteBookingWidget({
       )}&duration_mins=${durationMins}`,
       { cache: "no-store" },
     )
-      .then((res) => res.json() as Promise<AvailabilityResponse>)
-      .then((json) => {
+      .then(async (res) => {
+        const json = (await res.json().catch(() => ({}))) as AvailabilityResponse;
         if (!active) return;
+        if (!res.ok) {
+          const kind = classifyApiError({
+            status: res.status,
+            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+          });
+          setSlots([]);
+          setBookable(false);
+          if (isOfflineOrServerError(kind)) {
+            setSlotsErrorKind(kind);
+            setBlockedReason(null);
+          } else {
+            setBlockedReason(json.error?.message ?? "Beschikbaarheid kon niet worden geladen.");
+          }
+          return;
+        }
         if (!json.availability) {
           setSlots([]);
           setBookable(false);
@@ -180,11 +208,17 @@ export function SuiteBookingWidget({
         setBlockedReason(json.availability.unavailableReason ?? null);
         setSlots(json.availability.slots);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setSlots([]);
         setBookable(false);
-        setBlockedReason("Netwerkfout bij ophalen van live tijdslots.");
+        setBlockedReason(null);
+        setSlotsErrorKind(
+          classifyApiError({
+            error: err,
+            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+          }),
+        );
       })
       .finally(() => {
         if (active) setLoadingSlots(false);
@@ -193,7 +227,7 @@ export function SuiteBookingWidget({
     return () => {
       active = false;
     };
-  }, [selectedSuite, date, durationMins]);
+  }, [selectedSuite, date, durationMins, slotsReloadTick]);
 
   React.useEffect(() => {
     if (!selectedSuite) return;
@@ -227,6 +261,7 @@ export function SuiteBookingWidget({
     if (!selectedSuite || !selectedSlot) return;
     setSubmitting(true);
     setError(null);
+    setErrorKind(null);
 
     try {
       const sessionToken = getOrCreateGuestSessionToken();
@@ -246,15 +281,28 @@ export function SuiteBookingWidget({
           sessionToken,
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         hold?: { holdId: string };
         error?: { message?: string };
       };
       if (!res.ok || !json.hold) {
-        throw new Error(json.error?.message ?? "Dit tijdslot kon niet worden vastgehouden.");
+        setErrorKind(
+          classifyApiError({
+            status: res.status,
+            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+          }),
+        );
+        setError(json.error?.message ?? "Dit tijdslot kon niet worden vastgehouden.");
+        return;
       }
       router.push(`/boeken/${json.hold.holdId}`);
     } catch (err) {
+      setErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
       setError(err instanceof Error ? err.message : "Reserveren mislukt.");
     } finally {
       setSubmitting(false);
@@ -524,16 +572,16 @@ export function SuiteBookingWidget({
           </div>
 
           {loadingSlots ? (
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {Array.from({ length: 8 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="h-12 animate-pulse rounded-xl border border-border/60 bg-surface/70"
-                />
-              ))}
-            </div>
+            <SlotGridSkeleton label={tLoading("slots")} />
+          ) : slotsErrorKind ? (
+            <ApiErrorState
+              kind={slotsErrorKind}
+              variant="inline"
+              retrying={loadingSlots}
+              onRetry={() => setSlotsReloadTick((tick) => tick + 1)}
+            />
           ) : !bookable || slots.length === 0 ? (
-            <div className="rounded-xl border border-[var(--ps-ochre)]/30 bg-[var(--ps-ochre-soft)]/70 p-4 text-xs leading-relaxed text-charcoal-soft">
+            <div className="rounded-xl border border-ochre-border bg-ochre-soft p-4 text-xs leading-relaxed text-charcoal-soft">
               {blockedReason
                 ? `Momenteel niet boekbaar op deze datum (${blockedReason}). Kies een andere datum of suite.`
                 : "Geen vrije tijdslots meer op deze datum. Probeer gerust morgen of een andere duur."}
@@ -681,9 +729,16 @@ export function SuiteBookingWidget({
         ) : null}
 
         {error ? (
-          <div className="rounded-xl border border-[var(--ps-terracotta)]/40 bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-xs text-[var(--ps-terracotta)]">
-            {error}
-          </div>
+          isOfflineOrServerError(errorKind) ? (
+            <ApiErrorState kind={errorKind ?? "server"} variant="inline" />
+          ) : (
+            <div
+              role="alert"
+              className="rounded-xl border border-terracotta-border bg-terracotta-soft px-3.5 py-2.5 text-xs text-terracotta"
+            >
+              {error}
+            </div>
+          )
         ) : null}
 
         <div className="space-y-2.5">

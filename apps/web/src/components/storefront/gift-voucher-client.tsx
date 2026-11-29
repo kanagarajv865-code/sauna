@@ -1,12 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { formatEuroCents } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
+import {
+  classifyApiError,
+  isOfflineOrServerError,
+  normalizeVoucherCodeInput,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
+import { ApiErrorState, VoucherNotFoundState } from "./states";
 
 const PRESET_AMOUNTS = [5000, 10000, 15000, 20000];
 
 export function GiftVoucherClient() {
+  const tLoading = useTranslations("states.loading");
+  const purchaseSectionRef = useRef<HTMLDivElement | null>(null);
+  const lookupInputRef = useRef<HTMLInputElement | null>(null);
+
   const [amountCents, setAmountCents] = useState(10000);
   const [purchaserName, setPurchaserName] = useState("");
   const [purchaserEmail, setPurchaserEmail] = useState("");
@@ -15,6 +27,7 @@ export function GiftVoucherClient() {
   const [personalMessage, setPersonalMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [purchaseErrorKind, setPurchaseErrorKind] = useState<StorefrontErrorKind | null>(null);
   const [issued, setIssued] = useState<{
     code: string;
     amountCents: number;
@@ -23,12 +36,15 @@ export function GiftVoucherClient() {
   } | null>(null);
 
   const [lookupCode, setLookupCode] = useState("");
+  const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupResult, setLookupResult] = useState<{
     code: string;
     status: string;
     remainingAmountCents: number;
     expiresAt: string;
   } | null>(null);
+  const [lookupNotFoundCode, setLookupNotFoundCode] = useState<string | null>(null);
+  const [lookupApiErrorKind, setLookupApiErrorKind] = useState<StorefrontErrorKind | null>(null);
   const [lookupError, setLookupError] = useState<string | null>(null);
 
   const [newsletterEmail, setNewsletterEmail] = useState("");
@@ -50,6 +66,7 @@ export function GiftVoucherClient() {
     e.preventDefault();
     setSubmitting(true);
     setError(null);
+    setPurchaseErrorKind(null);
     try {
       const res = await fetch("/api/v1/vouchers", {
         method: "POST",
@@ -63,30 +80,130 @@ export function GiftVoucherClient() {
           personalMessage: personalMessage || undefined,
         }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error?.message ?? "Cadeaubon aanmaken mislukt.");
-      if (!json?.voucher) throw new Error("Onverwacht antwoord bij het aanmaken van de cadeaubon.");
-      setIssued(json.voucher);
+      const json = (await res.json().catch(() => ({}))) as {
+        voucher?: {
+          code: string;
+          amountCents: number;
+          recipientName: string;
+          expiresAt: string;
+        };
+        data?: {
+          voucher?: {
+            code: string;
+            amountCents: number;
+            recipientName: string;
+            expiresAt: string;
+          };
+        };
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        const kind = classifyApiError({
+          status: res.status,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        setPurchaseErrorKind(kind);
+        setError(json.error?.message ?? "Cadeaubon aanmaken mislukt.");
+        return;
+      }
+      const createdVoucher = json.voucher ?? json.data?.voucher ?? null;
+      if (!createdVoucher) {
+        setPurchaseErrorKind("server");
+        setError("Onverwacht antwoord bij het aanmaken van de cadeaubon.");
+        return;
+      }
+      setIssued(createdVoucher);
     } catch (err) {
+      setPurchaseErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
       setError(err instanceof Error ? err.message : "Onbekende fout");
     } finally {
       setSubmitting(false);
     }
   }
 
-  async function handleLookup(e: React.FormEvent) {
-    e.preventDefault();
+  async function runVoucherLookup(codeInput: string) {
+    const normalized = normalizeVoucherCodeInput(codeInput);
+    if (!normalized) return;
+    setLookupLoading(true);
     setLookupError(null);
+    setLookupNotFoundCode(null);
+    setLookupApiErrorKind(null);
     setLookupResult(null);
     try {
-      const res = await fetch(`/api/v1/vouchers?code=${encodeURIComponent(lookupCode.trim())}`);
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error?.message ?? "Cadeaubon niet gevonden.");
-      if (!json?.voucher) throw new Error("Cadeaubon niet gevonden.");
-      setLookupResult(json.voucher);
+      const res = await fetch(`/api/v1/vouchers?code=${encodeURIComponent(normalized)}`, {
+        cache: "no-store",
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        voucher?: {
+          code: string;
+          status: string;
+          remainingAmountCents: number;
+          expiresAt: string;
+        };
+        data?: {
+          voucher?: {
+            code: string;
+            status: string;
+            remainingAmountCents: number;
+            expiresAt: string;
+          };
+        };
+        error?: { code?: string; message?: string };
+      };
+      if (!res.ok) {
+        const kind = classifyApiError({
+          status: res.status,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        if (kind === "not_found" || json.error?.code === "NOT_FOUND") {
+          setLookupNotFoundCode(normalized);
+          return;
+        }
+        if (isOfflineOrServerError(kind)) {
+          setLookupApiErrorKind(kind);
+          return;
+        }
+        setLookupError(json.error?.message ?? "Cadeaubon niet gevonden.");
+        return;
+      }
+      const voucher = json.voucher ?? json.data?.voucher ?? null;
+      if (!voucher) {
+        setLookupNotFoundCode(normalized);
+        return;
+      }
+      setLookupResult(voucher);
     } catch (err) {
-      setLookupError(err instanceof Error ? err.message : "Niet gevonden");
+      setLookupApiErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
+    } finally {
+      setLookupLoading(false);
     }
+  }
+
+  async function handleLookup(e: React.FormEvent) {
+    e.preventDefault();
+    await runVoucherLookup(lookupCode);
+  }
+
+  function handleTryAnotherVoucher() {
+    setLookupNotFoundCode(null);
+    setLookupError(null);
+    setLookupApiErrorKind(null);
+    setLookupCode("");
+    window.setTimeout(() => lookupInputRef.current?.focus(), 0);
+  }
+
+  function handleJumpToPurchase() {
+    purchaseSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   async function handleNewsletter(e: React.FormEvent) {
@@ -153,7 +270,8 @@ export function GiftVoucherClient() {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
-        <Card>
+        <div ref={purchaseSectionRef}>
+          <Card>
           <CardHeader>
             <CardTitle>Stel jouw cadeaubon samen</CardTitle>
             <CardDescription>
@@ -246,7 +364,15 @@ export function GiftVoucherClient() {
                   />
                 </div>
 
-                {error && <p className="text-sm text-terracotta">{error}</p>}
+                {error ? (
+                  isOfflineOrServerError(purchaseErrorKind) ? (
+                    <ApiErrorState kind={purchaseErrorKind ?? "server"} variant="inline" />
+                  ) : (
+                    <p role="alert" className="text-sm text-terracotta">
+                      {error}
+                    </p>
+                  )
+                ) : null}
 
                 <Button type="submit" disabled={submitting} className="w-full">
                   {submitting
@@ -257,6 +383,7 @@ export function GiftVoucherClient() {
             )}
           </CardContent>
         </Card>
+        </div>
 
         <div className="space-y-6">
           <Card>
@@ -267,17 +394,48 @@ export function GiftVoucherClient() {
             <CardContent className="space-y-3">
               <form onSubmit={handleLookup} className="flex gap-2">
                 <input
+                  ref={lookupInputRef}
                   required
                   placeholder="ES-CADEAU-XXXX-XXXX"
                   value={lookupCode}
                   onChange={(e) => setLookupCode(e.target.value)}
-                  className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm uppercase"
+                  className="type-numeric flex-1 rounded-lg border border-border bg-white px-3 py-2 font-mono text-sm uppercase"
                 />
-                <Button type="submit" variant="outline" size="sm">
-                  Check
+                <Button type="submit" variant="outline" size="sm" disabled={lookupLoading}>
+                  {lookupLoading ? "..." : "Check"}
                 </Button>
               </form>
-              {lookupError && <p className="text-xs text-terracotta">{lookupError}</p>}
+              {lookupLoading ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-2 rounded-xl border border-border bg-surface/60 p-4"
+                >
+                  <span className="sr-only">{tLoading("voucherChecking")}</span>
+                  <div className="h-3.5 w-36 rounded bg-surface-muted/80 motion-safe:animate-pulse" />
+                  <div className="h-3 w-48 rounded bg-surface-muted/70 motion-safe:animate-pulse" />
+                </div>
+              ) : null}
+              {lookupNotFoundCode ? (
+                <VoucherNotFoundState
+                  enteredCode={lookupNotFoundCode}
+                  onTryAnother={handleTryAnotherVoucher}
+                  onCreateNew={handleJumpToPurchase}
+                />
+              ) : null}
+              {lookupApiErrorKind ? (
+                <ApiErrorState
+                  kind={lookupApiErrorKind}
+                  variant="inline"
+                  retrying={lookupLoading}
+                  onRetry={() => void runVoucherLookup(lookupCode)}
+                />
+              ) : null}
+              {lookupError ? (
+                <p role="alert" className="text-xs text-terracotta">
+                  {lookupError}
+                </p>
+              ) : null}
               {lookupResult && (
                 <div className="rounded-lg border border-border bg-surface/60 p-3 text-xs">
                   <div className="flex items-center justify-between">

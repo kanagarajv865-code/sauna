@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -21,6 +22,19 @@ import {
   classifyCheckoutError,
   type ClassifiedCheckoutError,
 } from "@/lib/checkout-trust";
+import {
+  classifyApiError,
+  detectPaymentFailure,
+  isOfflineOrServerError,
+  resolveBookingActionRetry,
+  type BookingFailedAction,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
+import {
+  ApiErrorState,
+  BookingStatusSkeleton,
+  PaymentFailedState,
+} from "./states";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
@@ -56,6 +70,7 @@ interface BookingDetailPayload {
       method: string | null;
       checkoutUrl: string | null;
       paidAt: string | null;
+      createdAt?: string | null;
     }>;
     refunds: Array<{
       id: string;
@@ -93,15 +108,22 @@ export function BookingStatusView({
   bookingId: string;
   stubPaymentParam: string | null;
 }) {
+  const tLoading = useTranslations("states.loading");
+  const tApiError = useTranslations("states.apiError");
   const [data, setData] = React.useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
+  const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [simMethod, setSimMethod] = React.useState<"ideal" | "bancontact" | "creditcard">("ideal");
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+  const [actionErrorKind, setActionErrorKind] = React.useState<StorefrontErrorKind | null>(null);
+  const [failedAction, setFailedAction] = React.useState<BookingFailedAction | null>(null);
 
   const loadBooking = React.useCallback(async () => {
+    setLoading(true);
     setLoadError(null);
+    setErrorKind(null);
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
     try {
@@ -113,6 +135,12 @@ export function BookingStatusView({
         error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.booking) {
+        setErrorKind(
+          classifyApiError({
+            status: res.status,
+            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+          }),
+        );
         setLoadError(
           classifyCheckoutError({
             status: res.status,
@@ -125,6 +153,12 @@ export function BookingStatusView({
       }
       setData(json as BookingDetailPayload);
     } catch (err) {
+      setErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
       setLoadError(
         classifyCheckoutError({
           message: err instanceof Error ? err.message : undefined,
@@ -146,6 +180,8 @@ export function BookingStatusView({
   ) {
     setBusyAction(outcome);
     setActionMessage(null);
+    setActionErrorKind(null);
+    setFailedAction(null);
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
     try {
@@ -159,12 +195,23 @@ export function BookingStatusView({
           ...(token ? { sessionToken: token } : {}),
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         reconciled?: { outcome?: string };
         error?: { message?: string };
       };
       if (!res.ok) {
-        throw new Error(json.error?.message ?? "Sandbox-simulatie mislukt.");
+        const kind = classifyApiError({
+          status: res.status,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        if (isOfflineOrServerError(kind)) {
+          setActionErrorKind(kind);
+          setFailedAction({ type: "stub_simulate", externalPaymentId, outcome });
+        } else {
+          setActionErrorKind(null);
+        }
+        setActionMessage(json.error?.message ?? "Sandbox-simulatie mislukt.");
+        return;
       }
       const reconciledOutcome = json.reconciled?.outcome;
       if (reconciledOutcome === "AUTO_REFUNDED") {
@@ -179,10 +226,17 @@ export function BookingStatusView({
       } else if (outcome === "paid") {
         setActionMessage("Sandbox-betaling verwerkt.");
       } else {
-        setActionMessage("Sandbox-betaling bijgewerkt.");
+        setActionMessage(null);
       }
       await loadBooking();
     } catch (err) {
+      setActionErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
+      setFailedAction({ type: "stub_simulate", externalPaymentId, outcome });
       setActionMessage(err instanceof Error ? err.message : "Simulatie mislukt.");
     } finally {
       setBusyAction(null);
@@ -191,8 +245,17 @@ export function BookingStatusView({
 
   async function handleStartRemainingPayment() {
     if (!data) return;
+    const hasPendingAttempt = data.booking.payments.some(
+      (p) => p.status === "OPEN" || p.status === "PENDING",
+    );
+    if (hasPendingAttempt) {
+      await loadBooking();
+      return;
+    }
     setBusyAction("retry");
     setActionMessage(null);
+    setActionErrorKind(null);
+    setFailedAction(null);
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
     try {
@@ -204,12 +267,23 @@ export function BookingStatusView({
         },
         body: JSON.stringify(token ? { sessionToken: token } : {}),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => ({}))) as {
         payment?: { checkoutUrl: string | null };
         error?: { message?: string };
       };
       if (!res.ok || !json.payment) {
-        throw new Error(json.error?.message ?? "Nieuwe betaling starten mislukt.");
+        const kind = classifyApiError({
+          status: res.status,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        if (isOfflineOrServerError(kind)) {
+          setActionErrorKind(kind);
+          setFailedAction({ type: "start_payment" });
+        } else {
+          setActionErrorKind(null);
+        }
+        setActionMessage(json.error?.message ?? "Nieuwe betaling starten mislukt.");
+        return;
       }
       if (json.payment.checkoutUrl) {
         window.location.assign(json.payment.checkoutUrl);
@@ -217,6 +291,13 @@ export function BookingStatusView({
         await loadBooking();
       }
     } catch (err) {
+      setActionErrorKind(
+        classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        }),
+      );
+      setFailedAction({ type: "start_payment" });
       setActionMessage(err instanceof Error ? err.message : "Betaling starten mislukt.");
     } finally {
       setBusyAction(null);
@@ -224,20 +305,33 @@ export function BookingStatusView({
   }
 
   if (loading) {
-    return (
-      <div className="mx-auto max-w-3xl px-4 py-16 text-center text-sm text-ink-muted">
-        Boekingsstatus wordt geladen...
-      </div>
-    );
+    return <BookingStatusSkeleton label={tLoading("booking")} />;
   }
 
   if (loadError || !data) {
+    if (isOfflineOrServerError(errorKind)) {
+      return (
+        <div className="mx-auto max-w-3xl px-4 py-12 sm:px-6">
+          <CheckoutStepHeader currentStep={3} />
+          <ApiErrorState
+            kind={errorKind ?? "server"}
+            variant="panel"
+            retrying={loading}
+            onRetry={() => void loadBooking()}
+            secondaryHref="/zoeken"
+            secondaryLabel={tApiError("searchCta")}
+          />
+        </div>
+      );
+    }
+
     const fallbackError =
       loadError ??
       classifyCheckoutError({
         status: 500,
         stage: "booking_status",
       });
+
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={3} />
@@ -265,11 +359,38 @@ export function BookingStatusView({
         )
       : null;
 
+  const hasOpenPayment = booking.payments.some(
+    (p) => p.status === "OPEN" || p.status === "PENDING",
+  );
   const grossPaidCents = booking.payments
     .filter((p) => p.status === "PAID")
     .reduce((sum, p) => sum + p.amountCents, 0);
   const effectivePaidCents = Math.max(booking.amountPaidCents, grossPaidCents);
   const remainingCents = Math.max(0, booking.totalCents - effectivePaidCents);
+  const canStartNewPayment =
+    !hasOpenPayment &&
+    remainingCents > 0 &&
+    (booking.status === "PENDING_PAYMENT" || booking.status === "CONFIRMED");
+  const paymentFailure = openStubPayment ? null : detectPaymentFailure(booking);
+  const retryPlan = resolveBookingActionRetry({
+    failedAction,
+    hasOpenPayment,
+    openStubPaymentId: openStubPayment?.externalPaymentId ?? null,
+    remainingCents,
+    canStartNewPayment,
+  });
+
+  function handleActionErrorRetry() {
+    if (retryPlan.mode === "retry_stub_simulate") {
+      void handleStubSimulate(retryPlan.externalPaymentId, retryPlan.outcome);
+      return;
+    }
+    if (retryPlan.mode === "start_payment") {
+      void handleStartRemainingPayment();
+      return;
+    }
+    void loadBooking();
+  }
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
@@ -293,6 +414,26 @@ export function BookingStatusView({
           </Button>
         </div>
       </div>
+
+      {paymentFailure ? (
+        <PaymentFailedState
+          failure={paymentFailure}
+          bookingNumber={booking.bookingNumber}
+          locationSlug={booking.locationSlug}
+          remainingCents={remainingCents}
+          retrying={busyAction === "retry"}
+          onRetryPayment={paymentFailure.canRetry ? handleStartRemainingPayment : undefined}
+        />
+      ) : null}
+
+      {actionErrorKind ? (
+        <ApiErrorState
+          kind={actionErrorKind}
+          variant="inline"
+          retrying={busyAction !== null}
+          onRetry={handleActionErrorRetry}
+        />
+      ) : null}
 
       {openStubPayment ? (
         <Card className="border-bronze bg-bronze-soft/50">
@@ -363,7 +504,7 @@ export function BookingStatusView({
         </Card>
       ) : null}
 
-      {actionMessage ? (
+      {actionMessage && !actionErrorKind ? (
         <div className="rounded-lg border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-charcoal">
           {actionMessage}
         </div>
@@ -439,9 +580,7 @@ export function BookingStatusView({
               ) : null}
             </dl>
 
-            {!openStubPayment &&
-            remainingCents > 0 &&
-            (booking.status === "PENDING_PAYMENT" || booking.status === "CONFIRMED") ? (
+            {canStartNewPayment ? (
               <Button
                 type="button"
                 size="sm"

@@ -1,10 +1,22 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import { Button, Input, Label } from "@privesauna/ui";
 import { useRouter } from "@/i18n/navigation";
 import { LocationEditorialRow } from "./location-editorial-row";
 import { NetherlandsMapPanel } from "./netherlands-map-panel";
+import {
+  ApiErrorState,
+  SearchNoResultsState,
+  SearchResultsSkeleton,
+  type ActiveFilterChip,
+} from "./states";
+import {
+  classifyApiError,
+  isOfflineOrServerError,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
 import {
   FACILITY_OPTIONS,
   formatDurationLabel,
@@ -47,6 +59,7 @@ export function SearchExplorer({
   todayAmsterdam: string;
 }) {
   const router = useRouter();
+  const tLoading = useTranslations("states.loading");
   const [filters, setFilters] = React.useState<SearchExplorerInitialState>(initialFilters);
   const [locations, setLocations] = React.useState<PublicLocationCard[]>(initialLocations);
   const [effectiveDate, setEffectiveDate] = React.useState<string | null>(initialEffectiveDate);
@@ -57,6 +70,7 @@ export function SearchExplorer({
   const [hoveredSlug, setHoveredSlug] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
 
   React.useEffect(() => {
@@ -72,6 +86,7 @@ export function SearchExplorer({
     async (next: SearchExplorerInitialState) => {
       setLoading(true);
       setError(null);
+      setErrorKind(null);
       const params = new URLSearchParams();
       if (next.q.trim()) params.set("q", next.q.trim());
       if (next.city.trim()) params.set("city", next.city.trim());
@@ -102,13 +117,19 @@ export function SearchExplorer({
         const res = await fetch(`/api/v1/locations${qs ? `?${qs}` : ""}`, {
           cache: "no-store",
         });
-        const json = (await res.json()) as {
+        const json = (await res.json().catch(() => ({}))) as {
           locations?: PublicLocationCard[];
           effectiveDate?: string | null;
           error?: { message?: string };
         };
         if (!res.ok) {
-          throw new Error(json.error?.message ?? "Zoeken mislukt.");
+          const kind = classifyApiError({
+            status: res.status,
+            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+          });
+          setErrorKind(kind);
+          setError(json.error?.message ?? "Zoeken mislukt.");
+          return;
         }
         const nextList = json.locations ?? [];
         setLocations(nextList);
@@ -117,6 +138,11 @@ export function SearchExplorer({
           nextList.some((l) => l.slug === prev) ? prev : (nextList[0]?.slug ?? null),
         );
       } catch (err) {
+        const kind = classifyApiError({
+          error: err,
+          isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+        });
+        setErrorKind(kind);
         setError(err instanceof Error ? err.message : "Zoeken mislukt.");
       } finally {
         setLoading(false);
@@ -208,8 +234,32 @@ export function SearchExplorer({
     });
   }
 
+  const activeFilterChips: ActiveFilterChip[] = activeChips.map((chip) => ({
+    id: chip.key,
+    label: chip.label,
+    onRemove: chip.onClear,
+  }));
+
+  function handleSelectAvailableToday() {
+    const next: SearchExplorerInitialState = {
+      q: "",
+      city: "",
+      date: todayAmsterdam,
+      durationMins: "",
+      guests: "",
+      maxPriceEur: "",
+      facilities: [],
+      availableToday: true,
+      sort: filters.sort,
+    };
+    setFilters(next);
+    void runSearch(next);
+  }
+
   const placeHeading = filters.city.trim() || filters.q.trim();
   const activeFilterCount = activeChips.length;
+  const showApiErrorInstead =
+    Boolean(error) && isOfflineOrServerError(errorKind) && locations.length === 0;
 
   function buildLocationHref(slug: string, time?: string): string {
     const params = new URLSearchParams();
@@ -549,49 +599,33 @@ export function SearchExplorer({
         ) : null}
 
         {error ? (
-          <div
-            role="alert"
-            className="mb-6 rounded-xl border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta"
-          >
-            {error}
+          <div className="mb-6">
+            {isOfflineOrServerError(errorKind) ? (
+              <ApiErrorState
+                kind={errorKind ?? "server"}
+                variant="panel"
+                retrying={loading}
+                onRetry={() => void runSearch(filters)}
+              />
+            ) : (
+              <div
+                role="alert"
+                className="rounded-xl border border-terracotta/35 border-l-[3px] border-l-terracotta bg-surface-elevated px-4 py-3 text-sm text-terracotta"
+              >
+                {error}
+              </div>
+            )}
           </div>
         ) : null}
 
-        {locations.length === 0 ? (
-          <div className="my-8 rounded-2xl border border-border bg-surface/50 px-6 py-14 text-center">
-            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-bronze-ink">
-              Geen overeenkomsten
-            </p>
-            <h2 className="mt-2 font-serif text-2xl font-normal text-charcoal sm:text-3xl">
-              Geen privé sauna&apos;s voor deze selectie
-            </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">
-              Verruim je datum, budget of faciliteiten, of verken direct een van onze populaire
-              steden.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
-              <Button type="button" variant="charcoal" size="sm" onClick={handleReset}>
-                Toon alle locaties
-              </Button>
-              {QUICK_CITIES.map((city) => (
-                <button
-                  key={city}
-                  type="button"
-                  onClick={() =>
-                    applyFilterPatch({
-                      q: city,
-                      city,
-                      facilities: [],
-                      maxPriceEur: "",
-                    })
-                  }
-                  className="rounded-full border border-border-strong bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal"
-                >
-                  {city}
-                </button>
-              ))}
-            </div>
-          </div>
+        {loading && locations.length === 0 ? (
+          <SearchResultsSkeleton label={tLoading("search")} />
+        ) : showApiErrorInstead ? null : locations.length === 0 ? (
+          <SearchNoResultsState
+            activeFilters={activeFilterChips}
+            onResetAll={handleReset}
+            onSelectAvailableToday={handleSelectAvailableToday}
+          />
         ) : viewMode === "map" ? (
           <div
             className={`grid gap-8 lg:grid-cols-[minmax(0,1fr)_430px] xl:grid-cols-[minmax(0,1fr)_470px] ${
