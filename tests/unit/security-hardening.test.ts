@@ -58,9 +58,18 @@ describe("Phase 10 — Security headers, CSP & API cache control", () => {
     expect(prodCsp).toContain("object-src 'none'");
     expect(prodCsp).toContain("base-uri 'self'");
     expect(prodCsp).toContain("upgrade-insecure-requests");
+    expect(prodCsp).not.toContain("'unsafe-eval'");
 
     const devCsp = buildContentSecurityPolicy({ isProduction: false });
     expect(devCsp).not.toContain("upgrade-insecure-requests");
+    expect(devCsp).toContain("'unsafe-eval'");
+
+    const demoProdBuildCsp = buildContentSecurityPolicy({
+      isProduction: false,
+      allowDevEval: false,
+    });
+    expect(demoProdBuildCsp).not.toContain("upgrade-insecure-requests");
+    expect(demoProdBuildCsp).not.toContain("'unsafe-eval'");
   });
 
   it("enforces no-store cache headers for API endpoints", () => {

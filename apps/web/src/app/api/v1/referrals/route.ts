@@ -40,7 +40,7 @@ export async function GET(request: Request) {
       };
     }
 
-    const principal = await getServerAuthPrincipal();
+    const principal = await getServerAuthPrincipal(request.headers);
     if (!principal) {
       throw new ApiError(400, "VALIDATION_ERROR", "Geef een vriendencode op of log in om je eigen code te bekijken.");
     }
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
     }
 
     // Branch 2: Issue or retrieve personal referral code
-    const principal = await getServerAuthPrincipal();
+    const principal = await getServerAuthPrincipal(request.headers);
     const parsed = createReferralSchema.safeParse(body ?? {});
     if (!parsed.success) {
       throw new ApiError(400, "VALIDATION_ERROR", "Vul een geldige naam en e-mailadres in.");

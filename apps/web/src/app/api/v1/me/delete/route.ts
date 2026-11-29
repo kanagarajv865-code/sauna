@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertAuthenticated } from "@privesauna/shared";
@@ -85,6 +86,18 @@ export async function POST(request: Request) {
         },
       });
     });
+
+    const cookieStore = await cookies();
+    for (const cookieName of [
+      "better-auth.session_token",
+      "__Secure-better-auth.session_token",
+      "better-auth.session_data",
+      "__Secure-better-auth.session_data",
+      "better-auth.dont_remember",
+      "__Secure-better-auth.dont_remember",
+    ]) {
+      cookieStore.delete(cookieName);
+    }
 
     return { anonymized: true, anonymizedAt: now.toISOString() };
   });

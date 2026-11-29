@@ -6,6 +6,8 @@ import { checkRequestRateLimit } from "@/lib/rate-limit";
 
 const handlers = toNextJsHandler(auth);
 
+export const dynamic = "force-dynamic";
+
 export const GET = handlers.GET;
 
 export async function POST(request: Request) {
@@ -17,11 +19,15 @@ export async function POST(request: Request) {
   });
 
   if (!decision.allowed) {
+    const message =
+      "Te veel inlog- of registratiepogingen. Probeer het over een minuut opnieuw.";
     return NextResponse.json(
       {
+        code: "RATE_LIMITED",
+        message,
         error: {
           code: "RATE_LIMITED",
-          message: "Te veel inlog- of registratiepogingen. Probeer het over een minuut opnieuw.",
+          message,
         },
       },
       {

@@ -1,14 +1,18 @@
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { nextCookies } from "better-auth/next-js";
+import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { parseEnv } from "@privesauna/shared";
+import { buildTrustedOrigins, shouldUseSecureCookies } from "./auth-config";
 
 const env = parseEnv();
+const localeSchema = z.enum(["nl", "en", "de"]);
 
 export const auth = betterAuth({
   appName: "EigenSauna",
   baseURL: env.BETTER_AUTH_URL,
+  trustedOrigins: (request) => buildTrustedOrigins(env, request),
   secret: env.BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, {
     provider: "postgresql",
@@ -26,9 +30,12 @@ export const auth = betterAuth({
         input: false,
       },
       locale: {
-        type: "string",
+        type: ["nl", "en", "de"] as const,
         required: false,
         defaultValue: "nl",
+        validator: {
+          input: localeSchema,
+        },
       },
       mfaEnabled: {
         type: "boolean",
@@ -43,7 +50,7 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
   },
   advanced: {
-    useSecureCookies: env.NODE_ENV === "production",
+    useSecureCookies: shouldUseSecureCookies(env),
   },
   plugins: [nextCookies()],
 });

@@ -5,7 +5,7 @@ import type { NextConfig } from "next";
 import { buildApiNoStoreHeaders, buildSecurityHeaders } from "@privesauna/shared";
 
 const rootEnvPath = path.resolve(process.cwd(), "../../.env");
-if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
+if (fs.existsSync(rootEnvPath)) {
   process.loadEnvFile(rootEnvPath);
 }
 
@@ -23,11 +23,14 @@ const nextConfig: NextConfig = {
     "@privesauna/notifications",
   ],
   async headers() {
-    const isProduction = process.env.NODE_ENV === "production";
+    const isDemoMode =
+      process.env.DEMO_MODE === "true" || process.env.DEMO_MODE === "1";
+    const isProduction = process.env.NODE_ENV === "production" && !isDemoMode;
+    const allowDevEval = process.env.NODE_ENV !== "production";
     return [
       {
         source: "/(.*)",
-        headers: buildSecurityHeaders({ isProduction }),
+        headers: buildSecurityHeaders({ isProduction, allowDevEval }),
       },
       {
         source: "/api/(.*)",
