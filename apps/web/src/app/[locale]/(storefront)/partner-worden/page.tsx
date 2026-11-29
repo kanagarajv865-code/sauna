@@ -59,16 +59,16 @@ export default async function BecomePartnerPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-12">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
-      <section className="ps-band-atmosphere ps-reveal rounded-3xl border border-border p-8 shadow-soft sm:p-12">
+      <section className="ps-band-atmosphere ps-reveal rounded-3xl border border-border p-5 shadow-soft sm:p-12">
         <div className="max-w-3xl space-y-4">
           <Badge tone="sage" className="type-kicker">Voor privé sauna ondernemers</Badge>
-          <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">
+          <h1 className="type-display text-3xl font-normal text-charcoal sm:text-5xl">
             Vul rustige uren met directe, betrouwbare online reserveringen.
           </h1>
           <p className="type-lead text-base text-ink-muted">

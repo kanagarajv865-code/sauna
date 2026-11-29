@@ -61,3 +61,51 @@ export function isNavItemActive(
     normalizedCurrent.startsWith(`${normalizedHref}/`)
   );
 }
+
+export interface HeaderAccessFlags {
+  hasPartnerAccess: boolean;
+  hasAdminAccess: boolean;
+}
+
+export interface WorkspaceNavLink {
+  href: "/partner" | "/admin";
+  label: string;
+  tone: "partner" | "admin";
+}
+
+/**
+ * Returns only the portal workspace links the current user is authorized to access.
+ * Unauthenticated visitors and standard customers receive an empty list.
+ */
+export function getVisibleWorkspaceLinks(
+  user: HeaderAccessFlags | null | undefined,
+  labels: { partnerPortal: string; adminConsole: string },
+): WorkspaceNavLink[] {
+  if (!user) return [];
+  const links: WorkspaceNavLink[] = [];
+  if (user.hasPartnerAccess) {
+    links.push({ href: "/partner", label: labels.partnerPortal, tone: "partner" });
+  }
+  if (user.hasAdminAccess) {
+    links.push({ href: "/admin", label: labels.adminConsole, tone: "admin" });
+  }
+  return links;
+}
+
+/**
+ * Deterministic state transitions for the mobile navigation drawer.
+ */
+export function nextMobileMenuOpenState(
+  currentOpen: boolean,
+  event: { type: "toggle" } | { type: "close" } | { type: "pathname_change" } | { type: "keydown"; key: string },
+): boolean {
+  switch (event.type) {
+    case "toggle":
+      return !currentOpen;
+    case "close":
+    case "pathname_change":
+      return false;
+    case "keydown":
+      return event.key === "Escape" ? false : currentOpen;
+  }
+}

@@ -7,6 +7,7 @@ import {
   resolveInitialSuiteSelection,
   type SuiteSelectionCandidate,
 } from "../../apps/web/src/lib/suite-detail-helpers";
+import { getVisibleWorkspaceLinks } from "../../apps/web/src/lib/nav-utils";
 
 function readRepoFile(relativePath: string): string {
   return fs.readFileSync(path.resolve(process.cwd(), relativePath), "utf8");
@@ -162,8 +163,25 @@ describe("storefront competitor-audit bugfixes", () => {
     expect(mobileDrawerStart).toBeGreaterThan(-1);
 
     const mobileDrawer = header.slice(mobileDrawerStart);
-    expect(mobileDrawer).toContain("user?.hasPartnerAccess || user?.hasAdminAccess");
-    expect(mobileDrawer).toContain("user.hasPartnerAccess");
-    expect(mobileDrawer).toContain("user.hasAdminAccess");
+    expect(header).toContain("getVisibleWorkspaceLinks(user");
+    expect(mobileDrawer).toContain("workspaceLinks.length > 0");
+    expect(mobileDrawer).not.toContain('href="/partner"');
+    expect(mobileDrawer).not.toContain('href="/admin"');
+
+    const labels = { partnerPortal: "Partnerportaal", adminConsole: "Beheer" };
+    expect(getVisibleWorkspaceLinks(null, labels)).toEqual([]);
+    expect(
+      getVisibleWorkspaceLinks({ hasPartnerAccess: false, hasAdminAccess: false }, labels),
+    ).toEqual([]);
+    expect(
+      getVisibleWorkspaceLinks({ hasPartnerAccess: true, hasAdminAccess: false }, labels).map(
+        (l) => l.href,
+      ),
+    ).toEqual(["/partner"]);
+    expect(
+      getVisibleWorkspaceLinks({ hasPartnerAccess: false, hasAdminAccess: true }, labels).map(
+        (l) => l.href,
+      ),
+    ).toEqual(["/admin"]);
   });
 });

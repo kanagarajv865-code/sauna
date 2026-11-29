@@ -26,7 +26,7 @@ export default async function CustomerAccountPage() {
               beoordeling of beheer je privacy-instellingen.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex gap-3">
+          <CardContent className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href="/inloggen">Inloggen</Link>
             </Button>

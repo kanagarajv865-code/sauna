@@ -34,6 +34,7 @@ export default async function StorefrontLayout({
           brandName: brand("name"),
           skipToContent: nav("skipToContent"),
           mainNavAria: nav("mainNavAria"),
+          mobileNavAria: nav("mobileNavAria"),
           openMenu: nav("openMenu"),
           closeMenu: nav("closeMenu"),
           languageLabel: nav("languageLabel"),

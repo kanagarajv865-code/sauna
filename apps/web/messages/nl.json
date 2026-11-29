@@ -18,10 +18,22 @@
     "signOut": "Uitloggen",
     "skipToContent": "Direct naar hoofdinhoud",
     "mainNavAria": "Hoofdnavigatie",
+    "mobileNavAria": "Mobiele navigatie",
     "openMenu": "Menu openen",
     "closeMenu": "Menu sluiten",
     "languageLabel": "Taal kiezen",
     "workspacesLabel": "Portalen"
+  },
+  "search": {
+    "filters": "Filters",
+    "hideFilters": "Verberg filters",
+    "filtersPanelAria": "Zoekfilters",
+    "facilitiesFilterAria": "Filter op faciliteiten",
+    "sortResultsAria": "Sorteer resultaten",
+    "viewModeAria": "Weergave",
+    "closeFilters": "Filters sluiten",
+    "clearAll": "Wis alles",
+    "applyFilters": "Filters toepassen"
   },
   "footer": {
     "trustLive": "Live suite-beschikbaarheid zonder dubbele boekingen",

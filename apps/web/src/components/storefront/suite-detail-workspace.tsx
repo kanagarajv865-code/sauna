@@ -176,7 +176,7 @@ export function SuiteDetailWorkspace({
 
       {/* Main 2-Column Editorial + Sticky Booking Concierge Grid */}
       <div className="grid gap-10 pb-20 lg:grid-cols-[1.12fr_0.88fr] lg:items-start lg:pb-8">
-        <div className="space-y-12">
+        <div className="min-w-0 space-y-12">
           {/* Editorial About Section */}
           {location.description ? (
             <section className="space-y-3">
@@ -615,7 +615,7 @@ export function SuiteDetailWorkspace({
         </div>
 
         {/* Sticky Right-Hand Booking Concierge */}
-        <div className="lg:sticky lg:top-24">
+        <div className="min-w-0 lg:sticky lg:top-24">
           <SuiteBookingWidget
             location={location}
             defaultDate={defaultDate}

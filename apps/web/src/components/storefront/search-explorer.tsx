@@ -24,6 +24,14 @@ import {
   getFacilityLabel,
   type PublicLocationCard,
 } from "@/lib/storefront-shared";
+import {
+  DEFAULT_SEARCH_FILTER_LABELS,
+  formatMobileFiltersToggleLabel,
+  getMobileFilterToggleAriaProps,
+  nextMobileFiltersOpenState,
+  SEARCH_FILTERS_PANEL_ID,
+  type SearchFilterToggleLabels,
+} from "@/lib/search-filter-utils";
 
 export interface SearchExplorerInitialState {
   q: string;
@@ -52,11 +60,13 @@ export function SearchExplorer({
   initialEffectiveDate,
   initialFilters,
   todayAmsterdam,
+  filterLabels = DEFAULT_SEARCH_FILTER_LABELS,
 }: {
   initialLocations: PublicLocationCard[];
   initialEffectiveDate: string | null;
   initialFilters: SearchExplorerInitialState;
   todayAmsterdam: string;
+  filterLabels?: SearchFilterToggleLabels;
 }) {
   const router = useRouter();
   const tLoading = useTranslations("states.loading");
@@ -260,6 +270,10 @@ export function SearchExplorer({
   const activeFilterCount = activeChips.length;
   const showApiErrorInstead =
     Boolean(error) && isOfflineOrServerError(errorKind) && locations.length === 0;
+  const mobileFilterToggleAria = getMobileFilterToggleAriaProps(
+    drawerOpen,
+    SEARCH_FILTERS_PANEL_ID,
+  );
 
   function buildLocationHref(slug: string, time?: string): string {
     const params = new URLSearchParams();
@@ -311,9 +325,16 @@ export function SearchExplorer({
                 variant="outline"
                 size="sm"
                 className="lg:hidden"
-                onClick={() => setDrawerOpen(true)}
+                {...mobileFilterToggleAria}
+                onClick={() =>
+                  setDrawerOpen((open) => nextMobileFiltersOpenState(open, "toggle"))
+                }
               >
-                Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+                {formatMobileFiltersToggleLabel({
+                  isOpen: drawerOpen,
+                  activeCount: activeFilterCount,
+                  labels: filterLabels,
+                })}
               </Button>
             </div>
           </div>
@@ -476,13 +497,13 @@ export function SearchExplorer({
       </section>
 
       {/* Sticky quiet refinement bar: facilities + sort + view toggle */}
-      <div className="sticky top-20 z-20 border-b border-border bg-canvas/95 backdrop-blur-md">
+      <div className="sticky top-16 z-20 border-b border-border bg-canvas/95 backdrop-blur-md sm:top-20">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           {/* Scrollable facility chips */}
           <div
             className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"
             role="group"
-            aria-label="Filter op faciliteiten"
+            aria-label={filterLabels.facilitiesFilterAria}
           >
             {FACILITY_OPTIONS.map((fac) => {
               const active = filters.facilities.includes(fac.slug);
@@ -508,10 +529,13 @@ export function SearchExplorer({
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 lg:justify-end">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
+              {...mobileFilterToggleAria}
+              onClick={() =>
+                setDrawerOpen((open) => nextMobileFiltersOpenState(open, "toggle"))
+              }
               className="inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal"
             >
-              <span>Alle filters</span>
+              <span>{filterLabels.filters}</span>
               {activeFilterCount > 0 ? (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-bronze px-1 text-[10px] font-semibold text-surface-elevated">
                   {activeFilterCount}
@@ -520,7 +544,7 @@ export function SearchExplorer({
             </button>
 
             <select
-              aria-label="Sorteer resultaten"
+              aria-label={filterLabels.sortResultsAria}
               value={filters.sort}
               onChange={(e) =>
                 applyFilterPatch({
@@ -538,7 +562,7 @@ export function SearchExplorer({
             <div
               className="inline-flex rounded-full border border-border-strong bg-surface-elevated p-0.5"
               role="group"
-              aria-label="Weergave"
+              aria-label={filterLabels.viewModeAria}
             >
               <button
                 type="button"
@@ -593,7 +617,7 @@ export function SearchExplorer({
               onClick={handleReset}
               className="ml-1 text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
             >
-              Wis alles
+              {filterLabels.clearAll}
             </button>
           </div>
         ) : null}
@@ -679,32 +703,39 @@ export function SearchExplorer({
         )}
       </div>
 
-      {/* Slide-over "Alle filters" drawer (calm, zero nested card clutter) */}
+      {/* Slide-over filter drawer (calm, zero nested card clutter) */}
       {drawerOpen ? (
         <div
+          id={SEARCH_FILTERS_PANEL_ID}
           className="fixed inset-0 z-50 flex justify-end bg-charcoal/40 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
-          aria-label="Alle zoekfilters"
+          aria-label={filterLabels.filtersPanelAria}
           onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
+            if (e.target === e.currentTarget) {
+              setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"));
+            }
           }}
         >
           <div className="flex h-full w-full max-w-md flex-col bg-canvas shadow-2xl">
             <div className="flex items-center justify-between border-b border-border px-6 py-5">
               <div>
-                <h2 className="font-serif text-2xl font-normal text-charcoal">Alle filters</h2>
+                <h2 className="font-serif text-2xl font-normal text-charcoal">
+                  {filterLabels.filters}
+                </h2>
                 <p className="text-xs text-ink-muted">
                   {locations.length} {locations.length === 1 ? "locatie" : "locaties"} beschikbaar
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Sluit filters"
+                onClick={() =>
+                  setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"))
+                }
+                aria-label={filterLabels.closeFilters}
                 className="rounded-full border border-border px-3 py-1 text-xs font-medium text-charcoal hover:border-charcoal"
               >
-                Sluiten
+                {filterLabels.closeFilters}
               </button>
             </div>
 
@@ -850,22 +881,22 @@ export function SearchExplorer({
                 type="button"
                 onClick={() => {
                   handleReset();
-                  setDrawerOpen(false);
+                  setDrawerOpen((open) => nextMobileFiltersOpenState(open, "reset"));
                 }}
                 className="text-xs font-medium text-ink-muted underline-offset-4 hover:text-charcoal hover:underline"
               >
-                Wis alles
+                {filterLabels.clearAll}
               </button>
               <Button
                 type="button"
                 variant="charcoal"
                 onClick={() => {
                   void runSearch(filters);
-                  setDrawerOpen(false);
+                  setDrawerOpen((open) => nextMobileFiltersOpenState(open, "apply"));
                 }}
                 disabled={loading}
               >
-                {loading ? "Zoeken..." : "Toon resultaten"}
+                {loading ? "Zoeken..." : filterLabels.applyFilters}
               </Button>
             </div>
           </div>

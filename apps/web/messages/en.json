@@ -18,10 +18,22 @@
     "signOut": "Sign out",
     "skipToContent": "Skip to main content",
     "mainNavAria": "Main navigation",
+    "mobileNavAria": "Mobile navigation",
     "openMenu": "Open menu",
     "closeMenu": "Close menu",
     "languageLabel": "Choose language",
     "workspacesLabel": "Portals"
+  },
+  "search": {
+    "filters": "Filters",
+    "hideFilters": "Hide filters",
+    "filtersPanelAria": "Search filters",
+    "facilitiesFilterAria": "Filter by facilities",
+    "sortResultsAria": "Sort results",
+    "viewModeAria": "View mode",
+    "closeFilters": "Close filters",
+    "clearAll": "Clear all",
+    "applyFilters": "Apply filters"
   },
   "footer": {
     "trustLive": "Live suite availability with zero double bookings",

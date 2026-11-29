@@ -228,12 +228,14 @@ export function AccountDashboard({
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6 px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-3 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <Badge tone="bronze">Mijn account</Badge>
-          <h1 className="mt-2 font-serif text-3xl text-charcoal">Welkom, {user.name}</h1>
-          <p className="text-sm text-ink-muted">{user.email}</p>
+          <h1 className="mt-2 break-words font-serif text-2xl text-charcoal sm:text-3xl">
+            Welkom, {user.name}
+          </h1>
+          <p className="break-all text-sm text-ink-muted">{user.email}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -294,12 +296,12 @@ export function AccountDashboard({
               <Card key={b.id}>
                 <CardContent className="space-y-4 p-5">
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge tone={b.status === "CONFIRMED" || b.status === "COMPLETED" ? "sage" : "sand"}>
                           {b.status}
                         </Badge>
-                        <span className="font-mono text-xs text-ink-muted">
+                        <span className="break-all font-mono text-xs text-ink-muted">
                           {b.bookingNumber}
                         </span>
                       </div>
@@ -315,7 +317,7 @@ export function AccountDashboard({
                       </p>
                     </div>
 
-                    <div className="text-left sm:text-right">
+                    <div className="shrink-0 text-left sm:text-right">
                       <p className="font-serif text-xl text-charcoal">
                         {formatEuroCents(b.totalCents)}
                       </p>
@@ -364,7 +366,7 @@ export function AccountDashboard({
                       <p className="font-medium text-charcoal">
                         Deel je ervaring bij {b.locationName} ({b.suiteName})
                       </p>
-                      <div className="grid gap-3 sm:grid-cols-5">
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                         {(
                           [
                             ["Algemeen", ratingOverall, setRatingOverall],
@@ -374,12 +376,12 @@ export function AccountDashboard({
                             ["Prijs-kwaliteit", ratingValue, setRatingValue],
                           ] as const
                         ).map(([label, val, setter]) => (
-                          <div key={label} className="space-y-1">
+                          <div key={label} className="min-w-0 space-y-1">
                             <Label className="text-xs">{label}</Label>
                             <select
                               value={val}
                               onChange={(e) => setter(Number(e.target.value))}
-                              className="h-9 w-full rounded-md border border-border-strong bg-surface-elevated px-2 text-xs"
+                              className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-2 text-xs"
                             >
                               {[5, 4, 3, 2, 1].map((n) => (
                                 <option key={n} value={n}>
@@ -403,7 +405,7 @@ export function AccountDashboard({
                           className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal"
                         />
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         <Button type="submit" size="sm" disabled={busyId === b.id}>
                           {busyId === b.id ? "Opslaan..." : "Beoordeling publiceren"}
                         </Button>
@@ -425,7 +427,7 @@ export function AccountDashboard({
         )
       ) : (
         <div className="grid gap-6 md:grid-cols-2">
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Gegevens exporteren (AVG / GDPR)</CardTitle>
               <CardDescription>
@@ -434,7 +436,11 @@ export function AccountDashboard({
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <Button asChild variant="outline">
+              <Button
+                asChild
+                variant="outline"
+                className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
+              >
                 <a href="/api/v1/me/export" download>
                   Download mijn gegevens (.json)
                 </a>
@@ -442,7 +448,7 @@ export function AccountDashboard({
             </CardContent>
           </Card>
 
-          <Card className="border-terracotta/40">
+          <Card className="min-w-0 border-terracotta/40">
             <CardHeader>
               <CardTitle>Account verwijderen / anonimiseren</CardTitle>
               <CardDescription>
@@ -467,6 +473,7 @@ export function AccountDashboard({
                 <Button
                   type="submit"
                   variant="charcoal"
+                  className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
                   disabled={deletingAccount || confirmPhrase !== "VERWIJDER MIJN ACCOUNT"}
                 >
                   {deletingAccount ? "Anonimiseren..." : "Account definitief verwijderen"}

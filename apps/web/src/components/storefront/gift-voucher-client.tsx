@@ -258,10 +258,10 @@ export function GiftVoucherClient() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-10 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-8 px-4 py-8 sm:space-y-10 sm:px-6 sm:py-12">
       <div className="max-w-2xl space-y-3">
         <Badge tone="bronze">EigenSauna Cadeaubon</Badge>
-        <h1 className="font-serif text-4xl text-charcoal">
+        <h1 className="font-serif text-3xl text-charcoal sm:text-4xl">
           Geef totale ontspanning cadeau
         </h1>
         <p className="text-base text-ink-muted">
@@ -270,8 +270,8 @@ export function GiftVoucherClient() {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
-        <div ref={purchaseSectionRef}>
-          <Card>
+        <div ref={purchaseSectionRef} className="min-w-0">
+          <Card className="min-w-0">
           <CardHeader>
             <CardTitle>Stel jouw cadeaubon samen</CardTitle>
             <CardDescription>
@@ -280,9 +280,11 @@ export function GiftVoucherClient() {
           </CardHeader>
           <CardContent>
             {issued ? (
-              <div className="space-y-4 rounded-xl border border-sage/40 bg-sage/10 p-6">
+              <div className="space-y-4 rounded-xl border border-sage/40 bg-sage/10 p-5 sm:p-6">
                 <Badge tone="sage">Cadeaubon aangemaakt</Badge>
-                <p className="font-serif text-2xl text-charcoal">{issued.code}</p>
+                <p className="break-all font-serif text-xl text-charcoal sm:text-2xl">
+                  {issued.code}
+                </p>
                 <p className="text-sm text-charcoal">
                   Waarde: <strong>{formatEuroCents(issued.amountCents)}</strong> · Voor{" "}
                   <strong>{issued.recipientName}</strong> · Geldig t/m {issued.expiresAt.slice(0, 10)}
@@ -314,41 +316,41 @@ export function GiftVoucherClient() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-ink-muted">Jouw naam *</label>
                     <input
                       required
                       value={purchaserName}
                       onChange={(e) => setPurchaserName(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-ink-muted">Jouw e-mail *</label>
                     <input
                       required
                       type="email"
                       value={purchaserEmail}
                       onChange={(e) => setPurchaserEmail(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-ink-muted">Naam ontvanger *</label>
                     <input
                       required
                       value={recipientName}
                       onChange={(e) => setRecipientName(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                     />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <label className="block text-xs font-medium text-ink-muted">E-mail ontvanger (optioneel)</label>
                     <input
                       type="email"
                       value={recipientEmail}
                       onChange={(e) => setRecipientEmail(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                     />
                   </div>
                 </div>
@@ -360,7 +362,7 @@ export function GiftVoucherClient() {
                     value={personalMessage}
                     onChange={(e) => setPersonalMessage(e.target.value)}
                     placeholder="Geniet van een heerlijk ontspannen middag!"
-                    className="mt-1 w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    className="mt-1 w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                   />
                 </div>
 
@@ -374,7 +376,11 @@ export function GiftVoucherClient() {
                   )
                 ) : null}
 
-                <Button type="submit" disabled={submitting} className="w-full">
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug"
+                >
                   {submitting
                     ? "Aanmaken..."
                     : `Cadeaubon aanmaken (${formatEuroCents(amountCents)})`}
@@ -453,7 +459,7 @@ export function GiftVoucherClient() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Vrienden uitnodigen (€15 / €15)</CardTitle>
               <CardDescription>
@@ -464,8 +470,8 @@ export function GiftVoucherClient() {
             <CardContent className="space-y-3">
               {referralCodeResult ? (
                 <div className="space-y-2 rounded-lg border border-sage/40 bg-sage/10 p-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-sm font-semibold text-charcoal">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-all font-mono text-sm font-semibold text-charcoal">
                       {referralCodeResult.code}
                     </span>
                     <Badge tone="sage">{referralCodeResult.referralCount} uitgenodigd</Badge>
@@ -483,18 +489,24 @@ export function GiftVoucherClient() {
                     placeholder="Jouw naam"
                     value={referralName}
                     onChange={(e) => setReferralName(e.target.value)}
-                    className="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm"
                   />
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <input
                       required
                       type="email"
                       placeholder="naam@voorbeeld.nl"
                       value={referralEmail}
                       onChange={(e) => setReferralEmail(e.target.value)}
-                      className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm sm:flex-1"
                     />
-                    <Button type="submit" variant="outline" size="sm" disabled={referralLoading}>
+                    <Button
+                      type="submit"
+                      variant="outline"
+                      size="sm"
+                      disabled={referralLoading}
+                      className="w-full shrink-0 sm:w-auto"
+                    >
                       {referralLoading ? "..." : "Maak code"}
                     </Button>
                   </div>
@@ -504,7 +516,7 @@ export function GiftVoucherClient() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle>Nieuwe locaties & aanbiedingen</CardTitle>
               <CardDescription>
@@ -516,16 +528,16 @@ export function GiftVoucherClient() {
                 <p className="text-sm text-sage">Je bent aangemeld voor de EigenSauna nieuwsbrief!</p>
               ) : (
                 <form onSubmit={handleNewsletter} className="space-y-2">
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <input
                       required
                       type="email"
                       placeholder="naam@voorbeeld.nl"
                       value={newsletterEmail}
                       onChange={(e) => setNewsletterEmail(e.target.value)}
-                      className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                      className="w-full min-w-0 rounded-lg border border-border bg-white px-3 py-2 text-sm sm:flex-1"
                     />
-                    <Button type="submit" size="sm">
+                    <Button type="submit" size="sm" className="w-full shrink-0 sm:w-auto">
                       Aanmelden
                     </Button>
                   </div>

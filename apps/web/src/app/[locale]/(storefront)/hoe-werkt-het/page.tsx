@@ -82,7 +82,7 @@ export default async function HowItWorksPage({
   const faqJsonLd = buildFaqJsonLd(FAQS);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
+    <div className="mx-auto max-w-5xl space-y-10 px-4 py-8 sm:space-y-12 sm:px-6 sm:py-12">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
@@ -94,7 +94,7 @@ export default async function HowItWorksPage({
 
       <section className="ps-reveal max-w-3xl space-y-4">
         <Badge tone="bronze" className="type-kicker">Hoe werkt EigenSauna</Badge>
-        <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">
+        <h1 className="type-display text-3xl font-normal text-charcoal sm:text-5xl">
           Privé wellness boeken zonder gedoe, wachttijden of verborgen toeslagen.
         </h1>
         <p className="type-lead text-base text-ink-muted">

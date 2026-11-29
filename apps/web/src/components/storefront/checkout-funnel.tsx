@@ -476,8 +476,8 @@ export function CheckoutFunnel({
       />
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-        <div className="space-y-5">
-          <Card>
+        <div className="min-w-0 space-y-5">
+          <Card className="min-w-0">
             <CardHeader>
               <CardTitle className="text-2xl">{t("form.title")}</CardTitle>
               <CardDescription>{t("form.subtitle")}</CardDescription>
@@ -549,7 +549,7 @@ export function CheckoutFunnel({
                       setAcceptedTerms(e.target.checked);
                       if (e.target.checked) setTermsValidationError(false);
                     }}
-                    className="mt-0.5 h-4 w-4 accent-[var(--ps-bronze)]"
+                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)]"
                   />
                   <span>
                     {t("form.termsPrefix")}{" "}
@@ -581,7 +581,12 @@ export function CheckoutFunnel({
                 ) : null}
 
                 <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-                  <Button type="submit" size="lg" className="flex-1" disabled={submitting}>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    className="h-auto min-h-12 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:flex-1"
+                    disabled={submitting}
+                  >
                     {submitting
                       ? t("form.submitLoading")
                       : pricingSummary.depositDueCents > 0
@@ -596,6 +601,7 @@ export function CheckoutFunnel({
                     type="button"
                     variant="outline"
                     size="lg"
+                    className="h-auto min-h-12 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto sm:shrink-0"
                     disabled={releasing || submitting}
                     onClick={handleReleaseHold}
                   >
@@ -609,7 +615,7 @@ export function CheckoutFunnel({
           <PaymentTrustReassurance />
         </div>
 
-        <Card className="bg-surface/60 lg:sticky lg:top-24">
+        <Card className="min-w-0 bg-surface/60 lg:sticky lg:top-24">
           <CardHeader>
             <Badge tone="bronze" className="w-fit">
               {t("summary.badge")}
@@ -621,21 +627,21 @@ export function CheckoutFunnel({
           </CardHeader>
           <CardContent className="space-y-5 text-sm">
             <dl className="space-y-2 border-b border-border pb-4 text-xs">
-              <div className="flex justify-between gap-4">
-                <dt className="text-ink-muted">{t("summary.arrival")}</dt>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">{t("summary.arrival")}</dt>
                 <dd className="text-right font-medium text-charcoal">
                   {formatAmsterdamDateTime(new Date(hold.guestStartUtc))}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-ink-muted">{t("summary.duration")}</dt>
-                <dd className="font-medium text-charcoal">
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">{t("summary.duration")}</dt>
+                <dd className="text-right font-medium text-charcoal">
                   {t("summary.hoursUnit", { hours: hoursFormatted })}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4">
-                <dt className="text-ink-muted">{t("summary.guests")}</dt>
-                <dd className="font-medium text-charcoal">
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">{t("summary.guests")}</dt>
+                <dd className="text-right font-medium text-charcoal">
                   {hold.guestCount === 1
                     ? t("summary.guestSingular")
                     : t("summary.guestPlural", { count: hold.guestCount })}
