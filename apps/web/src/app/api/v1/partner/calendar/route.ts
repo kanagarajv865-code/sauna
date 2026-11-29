@@ -46,6 +46,7 @@ export async function GET(request: Request) {
 
     const suiteIds = suites.map((s) => s.id);
 
+    const now = new Date();
     const [bookings, allocations, conflicts] = await Promise.all([
       prisma.booking.findMany({
         where: {
@@ -61,6 +62,7 @@ export async function GET(request: Request) {
           suiteId: { in: suiteIds },
           status: "ACTIVE",
           kind: { in: ["MANUAL_BLOCK", "EXTERNAL_BUSY", "HOLD"] },
+          OR: [{ kind: { not: "HOLD" } }, { expiresAtUtc: { gt: now } }],
           guestStartUtc: { lt: endUtc },
           guestEndUtc: { gt: startUtc },
         },

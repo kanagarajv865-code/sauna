@@ -1,6 +1,10 @@
 import { DateTime } from "luxon";
 import { generateOpaqueSecret, timingSafeEqualString } from "../crypto";
 import {
+  extractEigenSaunaBookingIdFromUid,
+  resolveCalendarTimezone,
+} from "../timezones";
+import {
   CalendarProviderError,
   type CalendarProviderAdapter,
   type DecryptedCalendarConnection,
@@ -57,12 +61,15 @@ export const MS_SUBSCRIPTION_TTL_MINS = 4200;
 
 interface MsGraphEvent {
   id?: string;
+  iCalUId?: string;
   "@odata.etag"?: string;
   "@removed"?: { reason?: string };
   subject?: string;
   showAs?: string;
+  isAllDay?: boolean;
   isCancelled?: boolean;
   transactionId?: string;
+  responseStatus?: { response?: string };
   start?: { dateTime?: string; timeZone?: string };
   end?: { dateTime?: string; timeZone?: string };
   singleValueExtendedProperties?: Array<{ id?: string; value?: string }>;
@@ -83,31 +90,73 @@ export interface MicrosoftGraphAdapterOptions {
   timeoutMs?: number;
 }
 
-function classifyMicrosoftError(status: number, bodyText: string): CalendarProviderError {
+function classifyMicrosoftError(
+  status: number,
+  bodyText: string,
+  context: "default" | "oauth" | "event_update" = "default",
+): CalendarProviderError {
+  const lower = bodyText.toLowerCase();
+
   if (
-    status === 401 ||
-    status === 403 ||
-    (status === 400 &&
-      (bodyText.includes("invalid_grant") || bodyText.includes("unauthorized_client")))
+    context === "oauth" &&
+    status === 400 &&
+    (lower.includes("invalid_grant") ||
+      lower.includes("interaction_required") ||
+      lower.includes("consent_required") ||
+      lower.includes("unauthorized_client") ||
+      lower.includes("invalid_client") ||
+      lower.includes("aadsts70008") ||
+      lower.includes("aadsts50173") ||
+      lower.includes("aadsts65001"))
   ) {
+    return new CalendarProviderError({
+      code: "AUTH_REVOKED",
+      httpStatus: status,
+      message: `Microsoft OAuth token revoked or expired (400): ${bodyText.slice(0, 200)}`,
+    });
+  }
+
+  if (status === 401 || status === 403) {
     return new CalendarProviderError({
       code: "AUTH_REVOKED",
       httpStatus: status,
       message: `Microsoft Graph OAuth authorization failed (${status}): ${bodyText.slice(0, 200)}`,
     });
   }
+
+  if (
+    status === 410 ||
+    lower.includes("syncstatenotfound") ||
+    lower.includes("syncstateinvalid") ||
+    lower.includes("resyncrequired")
+  ) {
+    if (context === "event_update" && status === 410) {
+      return new CalendarProviderError({
+        code: "EVENT_NOT_FOUND",
+        httpStatus: status,
+        message: `Microsoft calendar event gone (410): ${bodyText.slice(0, 200)}`,
+      });
+    }
+    return new CalendarProviderError({
+      code: "SYNC_TOKEN_EXPIRED",
+      httpStatus: status,
+      message: "Microsoft Graph deltaLink expired; full reconcile required.",
+    });
+  }
+
+  if (context === "event_update" && status === 404) {
+    return new CalendarProviderError({
+      code: "EVENT_NOT_FOUND",
+      httpStatus: status,
+      message: `Microsoft calendar event not found (404): ${bodyText.slice(0, 200)}`,
+    });
+  }
+
   if (status === 404) {
     return new CalendarProviderError({
       code: "CALENDAR_NOT_FOUND",
       httpStatus: status,
       message: `Microsoft calendar or subscription not found (404): ${bodyText.slice(0, 200)}`,
-    });
-  }
-  if (status === 410 || bodyText.includes("syncStateNotFound") || bodyText.includes("SyncStateInvalid")) {
-    return new CalendarProviderError({
-      code: "SYNC_TOKEN_EXPIRED",
-      httpStatus: status,
-      message: "Microsoft Graph deltaLink expired; full reconcile required.",
     });
   }
   if (status === 429) {
@@ -129,12 +178,12 @@ function parseMsDateTime(
   fallbackZone: string,
 ): Date | null {
   if (!dt?.dateTime) return null;
-  const zone = dt.timeZone === "UTC" || dt.timeZone === "Etc/UTC" ? "utc" : dt.timeZone ?? fallbackZone;
-  const parsed = DateTime.fromISO(dt.dateTime, { zone });
+  const zone = resolveCalendarTimezone(dt.timeZone, fallbackZone);
+  const parsed = DateTime.fromISO(dt.dateTime, { zone, setZone: true });
   if (parsed.isValid) {
     return parsed.toUTC().toJSDate();
   }
-  const fallback = DateTime.fromISO(dt.dateTime, { zone: "utc" });
+  const fallback = DateTime.fromISO(dt.dateTime, { zone: fallbackZone, setZone: true });
   return fallback.isValid ? fallback.toUTC().toJSDate() : null;
 }
 
@@ -144,9 +193,12 @@ function extractMsLinkedBookingId(item: MsGraphEvent): string | null {
     if (match?.[1]) return match[1];
   }
   const ext = item.singleValueExtendedProperties?.find(
-    (p) => p.id?.toLowerCase().includes("eigensaunabookingid") || p.id?.toLowerCase().includes("privesaunabookingid"),
+    (p) =>
+      p.id?.toLowerCase().includes("eigensaunabookingid") ||
+      p.id?.toLowerCase().includes("privesaunabookingid"),
   );
-  return ext?.value ?? null;
+  if (ext?.value) return ext.value;
+  return extractEigenSaunaBookingIdFromUid(item.iCalUId);
 }
 
 function normalizeMsEvent(
@@ -180,7 +232,8 @@ function normalizeMsEvent(
   }
 
   const showAs = (item.showAs ?? "busy").toLowerCase();
-  const isBusy = showAs !== "free";
+  const isDeclined = item.responseStatus?.response?.toLowerCase() === "declined";
+  const isBusy = !isDeclined && showAs !== "free";
 
   return {
     externalEventId: item.id,
@@ -195,7 +248,10 @@ function normalizeMsEvent(
   };
 }
 
-function buildMsEventPayload(booking: OutboundBookingPayload) {
+function buildMsEventPayload(
+  booking: OutboundBookingPayload,
+  options: { includeTransactionId: boolean },
+) {
   return {
     subject: `EigenSauna ${booking.bookingNumber} — ${booking.customerFirstName} (${booking.guestCount}p)`,
     body: {
@@ -216,7 +272,9 @@ function buildMsEventPayload(booking: OutboundBookingPayload) {
       timeZone: "UTC",
     },
     showAs: "busy",
-    transactionId: `eigensauna:${booking.bookingId}`,
+    ...(options.includeTransactionId
+      ? { transactionId: `eigensauna:${booking.bookingId}` }
+      : {}),
     singleValueExtendedProperties: [
       {
         id: MS_EXTENDED_PROP_ID,
@@ -290,7 +348,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     });
 
     if (!response.ok) {
-      throw classifyMicrosoftError(response.status, await response.text());
+      throw classifyMicrosoftError(response.status, await response.text(), "oauth");
     }
 
     const data = (await response.json()) as {
@@ -324,7 +382,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     });
 
     if (!response.ok) {
-      throw classifyMicrosoftError(response.status, await response.text());
+      throw classifyMicrosoftError(response.status, await response.text(), "oauth");
     }
 
     const data = (await response.json()) as {
@@ -493,7 +551,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
         Authorization: `Bearer ${connection.accessToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(buildMsEventPayload(booking)),
+      body: JSON.stringify(buildMsEventPayload(booking, { includeTransactionId: true })),
     });
 
     if (!response.ok) {
@@ -516,20 +574,24 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       });
     }
 
+    const eventPath = connection.externalCalendarId
+      ? `/me/calendars/${encodeURIComponent(connection.externalCalendarId)}/events/${encodeURIComponent(externalEventId)}`
+      : `/me/events/${encodeURIComponent(externalEventId)}`;
+
     const response = await this.request(
-      `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
+      `${MS_GRAPH_BASE}${eventPath}`,
       {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${connection.accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify(buildMsEventPayload(booking)),
+        body: JSON.stringify(buildMsEventPayload(booking, { includeTransactionId: false })),
       },
     );
 
     if (!response.ok) {
-      throw classifyMicrosoftError(response.status, await response.text());
+      throw classifyMicrosoftError(response.status, await response.text(), "event_update");
     }
 
     const data = (await response.json()) as { "@odata.etag"?: string };
@@ -547,8 +609,12 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       });
     }
 
+    const eventPath = connection.externalCalendarId
+      ? `/me/calendars/${encodeURIComponent(connection.externalCalendarId)}/events/${encodeURIComponent(externalEventId)}`
+      : `/me/events/${encodeURIComponent(externalEventId)}`;
+
     const response = await this.request(
-      `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
+      `${MS_GRAPH_BASE}${eventPath}`,
       {
         method: "DELETE",
         headers: { Authorization: `Bearer ${connection.accessToken}` },
@@ -649,13 +715,20 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       },
     );
 
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 410) {
       // Subscription already expired on Microsoft side — re-create cleanly
       return this.registerWebhook(connection, webhookUrl, options);
     }
 
     if (!response.ok) {
-      throw classifyMicrosoftError(response.status, await response.text());
+      const errText = await response.text();
+      if (
+        response.status === 400 &&
+        errText.toLowerCase().includes("subscriptionnotfound")
+      ) {
+        return this.registerWebhook(connection, webhookUrl, options);
+      }
+      throw classifyMicrosoftError(response.status, errText);
     }
 
     const data = (await response.json()) as { expirationDateTime?: string };
@@ -688,11 +761,16 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     const items = parsed.value ?? [];
     if (items.length === 0) return false;
 
-    return items.some(
+    const matching = items.filter(
       (item) =>
         typeof item.subscriptionId === "string" &&
+        timingSafeEqualString(item.subscriptionId, connection.webhookChannelId!),
+    );
+    if (matching.length === 0) return false;
+
+    return matching.every(
+      (item) =>
         typeof item.clientState === "string" &&
-        timingSafeEqualString(item.subscriptionId, connection.webhookChannelId!) &&
         timingSafeEqualString(item.clientState, connection.webhookSecret!),
     );
   }

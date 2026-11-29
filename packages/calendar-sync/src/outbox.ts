@@ -8,7 +8,11 @@ import {
   refreshSuiteCachedDailyAvailability,
   type AdapterFactory,
 } from "./sync-engine";
-import { CalendarProviderError, type OutboundBookingPayload } from "./types";
+import {
+  CalendarProviderError,
+  type DecryptedCalendarConnection,
+  type OutboundBookingPayload,
+} from "./types";
 
 // Exponential retry backoff schedule (8 attempts: 10s, 30s, 2m, 5m, 15m, 30m, 1h, 2h)
 export const OUTBOX_BACKOFF_SECONDS = [
@@ -203,6 +207,7 @@ export async function processCalendarOutboxJob(input: {
     let syncedConnections = 0;
     let failedConnections = 0;
     let lastError: string | null = null;
+    let disconnectedAny = false;
 
     for (const conn of connections) {
       const startedAtMs = Date.now();
@@ -217,18 +222,79 @@ export async function processCalendarOutboxJob(input: {
 
       try {
         const adapter = adapterFactory(conn.provider);
-        let decrypted = decryptCalendarConnection(conn, timezone);
-        decrypted = await ensureFreshAccessToken({
-          client,
-          connection: decrypted,
-          adapter,
-          now,
-        });
+        let decrypted: DecryptedCalendarConnection = decryptCalendarConnection(conn, timezone);
+
+        const executeWithTokenRetry = async <T>(
+          fn: (freshConn: DecryptedCalendarConnection) => Promise<T>,
+        ): Promise<T> => {
+          decrypted = await ensureFreshAccessToken({
+            client,
+            connection: decrypted,
+            adapter,
+            now,
+          });
+          try {
+            return await fn(decrypted);
+          } catch (err) {
+            if (
+              err instanceof CalendarProviderError &&
+              err.httpStatus === 401 &&
+              decrypted.refreshToken &&
+              adapter.refreshAccessToken
+            ) {
+              decrypted = await ensureFreshAccessToken({
+                client,
+                connection: decrypted,
+                adapter,
+                now,
+                forceRefresh: true,
+              });
+              return fn(decrypted);
+            }
+            throw err;
+          }
+        };
+
+        const upsertSyncedOutbound = async (res: {
+          externalEventId: string;
+          etag?: string | null;
+        }) => {
+          await client.outboundCalendarEvent.upsert({
+            where: {
+              connectionId_bookingId: {
+                connectionId: conn.id,
+                bookingId: booking.id,
+              },
+            },
+            create: {
+              connectionId: conn.id,
+              bookingId: booking.id,
+              externalEventId: res.externalEventId,
+              etag: res.etag ?? null,
+              lastSyncedHash: payloadHash,
+              status: "SYNCED",
+              attempts: 1,
+              createdAt: now,
+              updatedAt: now,
+            },
+            update: {
+              externalEventId: res.externalEventId,
+              etag: res.etag ?? null,
+              lastSyncedHash: payloadHash,
+              status: "SYNCED",
+              attempts: (existingOutbound?.attempts ?? 0) + 1,
+              lastError: null,
+              updatedAt: now,
+            },
+          });
+        };
 
         if (job.operation === "DELETE") {
           if (existingOutbound?.externalEventId && existingOutbound.status !== "DELETED") {
             if (adapter.deleteEvent) {
-              await adapter.deleteEvent(decrypted, existingOutbound.externalEventId);
+              await executeWithTokenRetry((fresh) =>
+                adapter.deleteEvent!(fresh, existingOutbound.externalEventId!),
+              );
             }
             await client.outboundCalendarEvent.update({
               where: { id: existingOutbound.id },
@@ -246,53 +312,43 @@ export async function processCalendarOutboxJob(input: {
                 existingOutbound.status !== "SYNCED") &&
               adapter.updateEvent
             ) {
-              const res = await adapter.updateEvent(
-                decrypted,
-                existingOutbound.externalEventId,
-                outboundPayload,
-              );
-              await client.outboundCalendarEvent.update({
-                where: { id: existingOutbound.id },
-                data: {
-                  etag: res.etag ?? existingOutbound.etag,
-                  lastSyncedHash: payloadHash,
-                  status: "SYNCED",
-                  attempts: existingOutbound.attempts + 1,
-                  lastError: null,
-                  updatedAt: now,
-                },
-              });
+              try {
+                const res = await executeWithTokenRetry((fresh) =>
+                  adapter.updateEvent!(fresh, existingOutbound.externalEventId!, outboundPayload),
+                );
+                await client.outboundCalendarEvent.update({
+                  where: { id: existingOutbound.id },
+                  data: {
+                    etag: res.etag ?? existingOutbound.etag,
+                    lastSyncedHash: payloadHash,
+                    status: "SYNCED",
+                    attempts: existingOutbound.attempts + 1,
+                    lastError: null,
+                    updatedAt: now,
+                  },
+                });
+              } catch (err) {
+                // If only the individual event was deleted externally (404/410), recreate it
+                // instead of disconnecting the entire calendar connection.
+                if (
+                  err instanceof CalendarProviderError &&
+                  err.code === "EVENT_NOT_FOUND" &&
+                  adapter.createEvent
+                ) {
+                  const recreated = await executeWithTokenRetry((fresh) =>
+                    adapter.createEvent!(fresh, outboundPayload),
+                  );
+                  await upsertSyncedOutbound(recreated);
+                } else {
+                  throw err;
+                }
+              }
             }
           } else if (adapter.createEvent) {
-            const res = await adapter.createEvent(decrypted, outboundPayload);
-            await client.outboundCalendarEvent.upsert({
-              where: {
-                connectionId_bookingId: {
-                  connectionId: conn.id,
-                  bookingId: booking.id,
-                },
-              },
-              create: {
-                connectionId: conn.id,
-                bookingId: booking.id,
-                externalEventId: res.externalEventId,
-                etag: res.etag ?? null,
-                lastSyncedHash: payloadHash,
-                status: "SYNCED",
-                attempts: 1,
-                createdAt: now,
-                updatedAt: now,
-              },
-              update: {
-                externalEventId: res.externalEventId,
-                etag: res.etag ?? null,
-                lastSyncedHash: payloadHash,
-                status: "SYNCED",
-                attempts: (existingOutbound?.attempts ?? 0) + 1,
-                lastError: null,
-                updatedAt: now,
-              },
-            });
+            const res = await executeWithTokenRetry((fresh) =>
+              adapter.createEvent!(fresh, outboundPayload),
+            );
+            await upsertSyncedOutbound(res);
           }
         } else {
           // CREATE (idempotent: reuse existing externalEventId if not DELETED to prevent duplicates)
@@ -302,52 +358,40 @@ export async function processCalendarOutboxJob(input: {
                 existingOutbound.status !== "SYNCED") &&
               adapter.updateEvent
             ) {
-              const res = await adapter.updateEvent(
-                decrypted,
-                existingOutbound.externalEventId,
-                outboundPayload,
-              );
-              await client.outboundCalendarEvent.update({
-                where: { id: existingOutbound.id },
-                data: {
-                  etag: res.etag ?? existingOutbound.etag,
-                  lastSyncedHash: payloadHash,
-                  status: "SYNCED",
-                  lastError: null,
-                  updatedAt: now,
-                },
-              });
+              try {
+                const res = await executeWithTokenRetry((fresh) =>
+                  adapter.updateEvent!(fresh, existingOutbound.externalEventId!, outboundPayload),
+                );
+                await client.outboundCalendarEvent.update({
+                  where: { id: existingOutbound.id },
+                  data: {
+                    etag: res.etag ?? existingOutbound.etag,
+                    lastSyncedHash: payloadHash,
+                    status: "SYNCED",
+                    lastError: null,
+                    updatedAt: now,
+                  },
+                });
+              } catch (err) {
+                if (
+                  err instanceof CalendarProviderError &&
+                  err.code === "EVENT_NOT_FOUND" &&
+                  adapter.createEvent
+                ) {
+                  const recreated = await executeWithTokenRetry((fresh) =>
+                    adapter.createEvent!(fresh, outboundPayload),
+                  );
+                  await upsertSyncedOutbound(recreated);
+                } else {
+                  throw err;
+                }
+              }
             }
           } else if (adapter.createEvent) {
-            const res = await adapter.createEvent(decrypted, outboundPayload);
-            await client.outboundCalendarEvent.upsert({
-              where: {
-                connectionId_bookingId: {
-                  connectionId: conn.id,
-                  bookingId: booking.id,
-                },
-              },
-              create: {
-                connectionId: conn.id,
-                bookingId: booking.id,
-                externalEventId: res.externalEventId,
-                etag: res.etag ?? null,
-                lastSyncedHash: payloadHash,
-                status: "SYNCED",
-                attempts: 1,
-                createdAt: now,
-                updatedAt: now,
-              },
-              update: {
-                externalEventId: res.externalEventId,
-                etag: res.etag ?? null,
-                lastSyncedHash: payloadHash,
-                status: "SYNCED",
-                attempts: (existingOutbound?.attempts ?? 0) + 1,
-                lastError: null,
-                updatedAt: now,
-              },
-            });
+            const res = await executeWithTokenRetry((fresh) =>
+              adapter.createEvent!(fresh, outboundPayload),
+            );
+            await upsertSyncedOutbound(res);
           }
         }
 
@@ -427,14 +471,18 @@ export async function processCalendarOutboxJob(input: {
               updatedAt: now,
             },
           });
-          await refreshSuiteCachedDailyAvailability({
-            client,
-            suiteId: conn.suiteId,
-            timezone,
-            now,
-          });
+          disconnectedAny = true;
         }
       }
+    }
+
+    if (disconnectedAny) {
+      await refreshSuiteCachedDailyAvailability({
+        suiteId: job.suiteId,
+        timezone,
+        now,
+        client,
+      });
     }
 
     if (failedConnections === 0) {

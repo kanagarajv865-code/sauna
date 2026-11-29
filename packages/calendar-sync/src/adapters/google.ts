@@ -1,6 +1,10 @@
 import { DateTime } from "luxon";
 import { generateOpaqueSecret, timingSafeEqualString } from "../crypto";
 import {
+  extractEigenSaunaBookingIdFromUid,
+  resolveCalendarTimezone,
+} from "../timezones";
+import {
   CalendarProviderError,
   type CalendarProviderAdapter,
   type DecryptedCalendarConnection,
@@ -30,12 +34,17 @@ interface GoogleEventDateTime {
 
 interface GoogleEventItem {
   id?: string;
+  iCalUID?: string;
   etag?: string;
   status?: string;
   summary?: string;
   transparency?: string;
   start?: GoogleEventDateTime;
   end?: GoogleEventDateTime;
+  attendees?: Array<{
+    self?: boolean;
+    responseStatus?: string;
+  }>;
   extendedProperties?: {
     private?: Record<string, string>;
   };
@@ -56,19 +65,57 @@ export interface GoogleCalendarAdapterOptions {
   timeoutMs?: number;
 }
 
-function classifyGoogleError(status: number, bodyText: string): CalendarProviderError {
+function classifyGoogleError(
+  status: number,
+  bodyText: string,
+  context: "default" | "oauth" | "event_update" = "default",
+): CalendarProviderError {
+  const lower = bodyText.toLowerCase();
+
   if (
-    status === 401 ||
-    status === 403 ||
-    (status === 400 &&
-      (bodyText.includes("invalid_grant") || bodyText.includes("unauthorized_client")))
+    context === "oauth" &&
+    status === 400 &&
+    (lower.includes("invalid_grant") ||
+      lower.includes("unauthorized_client") ||
+      lower.includes("invalid_client"))
   ) {
+    return new CalendarProviderError({
+      code: "AUTH_REVOKED",
+      httpStatus: status,
+      message: `Google OAuth token revoked or invalid (400): ${bodyText.slice(0, 200)}`,
+    });
+  }
+
+  if (
+    status === 403 &&
+    (lower.includes("ratelimitexceeded") ||
+      lower.includes("userratelimitexceeded") ||
+      lower.includes("quotaexceeded") ||
+      lower.includes("dailylimitexceeded"))
+  ) {
+    return new CalendarProviderError({
+      code: "RATE_LIMITED",
+      httpStatus: status,
+      message: `Google Calendar API rate limit exceeded (403): ${bodyText.slice(0, 200)}`,
+    });
+  }
+
+  if (status === 401 || status === 403) {
     return new CalendarProviderError({
       code: "AUTH_REVOKED",
       httpStatus: status,
       message: `Google Calendar OAuth authorization failed (${status}): ${bodyText.slice(0, 200)}`,
     });
   }
+
+  if (context === "event_update" && (status === 404 || status === 410)) {
+    return new CalendarProviderError({
+      code: "EVENT_NOT_FOUND",
+      httpStatus: status,
+      message: `Google Calendar event not found or deleted (${status}): ${bodyText.slice(0, 200)}`,
+    });
+  }
+
   if (status === 404) {
     return new CalendarProviderError({
       code: "CALENDAR_NOT_FOUND",
@@ -102,12 +149,13 @@ function parseGoogleDateTime(
   fallbackZone: string,
 ): Date | null {
   if (!dt) return null;
+  const resolvedZone = resolveCalendarTimezone(dt.timeZone, fallbackZone);
   if (dt.dateTime) {
-    const parsed = DateTime.fromISO(dt.dateTime, { setZone: true });
+    const parsed = DateTime.fromISO(dt.dateTime, { zone: resolvedZone, setZone: true });
     return parsed.isValid ? parsed.toUTC().toJSDate() : null;
   }
   if (dt.date) {
-    const parsed = DateTime.fromISO(dt.date, { zone: dt.timeZone ?? fallbackZone });
+    const parsed = DateTime.fromISO(dt.date, { zone: resolvedZone });
     return parsed.isValid ? parsed.toUTC().toJSDate() : null;
   }
   return null;
@@ -123,6 +171,7 @@ function normalizeGoogleEvent(
   const linkedBookingId =
     item.extendedProperties?.private?.eigensaunaBookingId ??
     item.extendedProperties?.private?.privesaunaBookingId ??
+    extractEigenSaunaBookingIdFromUid(item.iCalUID) ??
     null;
 
   if (isDeleted) {
@@ -147,7 +196,10 @@ function normalizeGoogleEvent(
     return null;
   }
 
-  const isBusy = item.transparency !== "transparent";
+  const selfDeclined = Boolean(
+    item.attendees?.some((a) => a.self && a.responseStatus === "declined"),
+  );
+  const isBusy = !selfDeclined && item.transparency !== "transparent";
   return {
     externalEventId: item.id,
     etag: item.etag ?? null,
@@ -253,7 +305,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     });
 
     if (!response.ok) {
-      throw classifyGoogleError(response.status, await response.text());
+      throw classifyGoogleError(response.status, await response.text(), "oauth");
     }
 
     const data = (await response.json()) as {
@@ -286,17 +338,18 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     });
 
     if (!response.ok) {
-      throw classifyGoogleError(response.status, await response.text());
+      throw classifyGoogleError(response.status, await response.text(), "oauth");
     }
 
     const data = (await response.json()) as {
       access_token: string;
+      refresh_token?: string;
       expires_in?: number;
     };
 
     return {
       accessToken: data.access_token,
-      refreshToken,
+      refreshToken: data.refresh_token ?? refreshToken,
       expiresAt: data.expires_in
         ? new Date(Date.now() + data.expires_in * 1000)
         : null,
@@ -544,7 +597,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     );
 
     if (!response.ok) {
-      throw classifyGoogleError(response.status, await response.text());
+      throw classifyGoogleError(response.status, await response.text(), "event_update");
     }
 
     const data = (await response.json()) as { etag?: string };
@@ -654,6 +707,12 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     const token = headers.get("x-goog-channel-token");
     if (!channelId || !token || !connection.webhookChannelId || !connection.webhookSecret) {
       return false;
+    }
+    const resourceId = headers.get("x-goog-resource-id");
+    if (resourceId && connection.webhookResourceId) {
+      if (!timingSafeEqualString(resourceId, connection.webhookResourceId)) {
+        return false;
+      }
     }
     return (
       timingSafeEqualString(channelId, connection.webhookChannelId) &&

@@ -29,8 +29,9 @@ export interface CalendarHealthEvaluation {
 
 /**
  * Fail-closed calendar freshness gate.
- * If a suite has external calendar connections, every connection must be HEALTHY
- * and synced within `stalenessThresholdMins` (default 30 min) before live slots
+ * If a suite has external calendar connections, no connection may be STALE or DISCONNECTED,
+ * and every connection (including DEGRADED connections undergoing transient retry backoff)
+ * must have synced within `stalenessThresholdMins` (default 30 min) before live slots
  * can be exposed or held.
  */
 export function evaluateCalendarHealth(
@@ -45,7 +46,7 @@ export function evaluateCalendarHealth(
   const thresholdMs = stalenessThresholdMins * 60_000;
 
   for (const conn of connections) {
-    if (conn.healthStatus !== "HEALTHY") {
+    if (conn.healthStatus === "STALE" || conn.healthStatus === "DISCONNECTED") {
       return {
         healthy: false,
         reason: `Calendar connection ${conn.id} status is ${conn.healthStatus}`,

@@ -174,12 +174,20 @@ export function PartnerCalendarClient() {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ action: "rotate_outbound_ical_token" }),
     });
-    const json = (await res.json()) as { feedUrl?: string; error?: { message?: string } };
-    if (!res.ok || !json.feedUrl) {
+    const json = (await res.json()) as {
+      feedUrl?: string;
+      outboundIcalFeed?: { feedPath?: string };
+      error?: { message?: string };
+    };
+    const resolvedFeedPath = json.outboundIcalFeed?.feedPath ?? json.feedUrl;
+    if (!res.ok || !resolvedFeedPath) {
       setError(json.error?.message ?? "Uitgaande iCal-URL genereren mislukt.");
       return;
     }
-    setOutboundUrl(json.feedUrl);
+    const fullUrl = resolvedFeedPath.startsWith("http")
+      ? resolvedFeedPath
+      : `${window.location.origin}${resolvedFeedPath}`;
+    setOutboundUrl(fullUrl);
     setNotice("Nieuwe geheime uitgaande iCal-feed aangemaakt.");
     await loadCalendar();
   }

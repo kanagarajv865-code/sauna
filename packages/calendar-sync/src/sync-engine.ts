@@ -1,9 +1,7 @@
-import { DateTime } from "luxon";
 import {
   acquireSuiteAdvisoryLock,
   expireStaleHoldsForSuite,
   insertActiveAllocation,
-  isPgExclusionViolation,
   recomputeSuiteDailyAvailability,
 } from "@privesauna/booking-engine";
 import {
@@ -16,6 +14,7 @@ import {
 import {
   ApiError,
   computeOccupiedInterval,
+  localDateStringToDbDate,
   parseEnv,
   utcToLocalDateString,
   type AppEnv,
@@ -24,6 +23,12 @@ import { GoogleCalendarAdapter } from "./adapters/google";
 import { IcalCalendarAdapter } from "./adapters/ical";
 import { MicrosoftGraphAdapter } from "./adapters/microsoft";
 import { StubCalendarAdapter } from "./adapters/stub";
+import {
+  collectAffectedLocalDates,
+  planExternalBusyAllocations,
+  type ExternalBusyCandidate,
+  type FixedAllocationRange,
+} from "./conflict-matrix";
 import { decryptSecret, encryptSecret } from "./crypto";
 import {
   CalendarProviderError,
@@ -115,71 +120,13 @@ export interface InboundSyncSummary {
   errorMessage: string | null;
 }
 
-const MAX_AFFECTED_DAYS_PER_EVENT = 180;
-
 export function collectAffectedDates(
   startUtc: Date,
   endUtc: Date,
   timezone: string,
   bag: Set<string>,
 ): void {
-  if (startUtc.getTime() <= 0 || endUtc.getTime() <= 0) return;
-  const startLocal = utcToLocalDateString(startUtc, timezone);
-  const endLocal = utcToLocalDateString(endUtc, timezone);
-  bag.add(startLocal);
-  if (endLocal === startLocal) {
-    return;
-  }
-  const startDt = DateTime.fromISO(startLocal, { zone: "utc" });
-  const endDt = DateTime.fromISO(endLocal, { zone: "utc" });
-  if (!startDt.isValid || !endDt.isValid || endDt < startDt) {
-    bag.add(endLocal);
-    return;
-  }
-  const spanDays = Math.min(
-    MAX_AFFECTED_DAYS_PER_EVENT,
-    Math.ceil(endDt.diff(startDt, "days").days),
-  );
-  for (let i = 1; i <= spanDays; i += 1) {
-    const iso = startDt.plus({ days: i }).toISODate();
-    if (iso) bag.add(iso);
-  }
-}
-
-export async function refreshSuiteCachedDailyAvailability(input: {
-  client: PrismaClient;
-  suiteId: string;
-  timezone: string;
-  now: Date;
-  extraDates?: Iterable<string>;
-}): Promise<number> {
-  const todayLocal = utcToLocalDateString(input.now, input.timezone);
-  const todayDbDate = new Date(`${todayLocal}T00:00:00.000Z`);
-  const cachedRows = await input.client.suiteDailyAvailability.findMany({
-    where: {
-      suiteId: input.suiteId,
-      localDate: { gte: todayDbDate },
-    },
-    select: { localDate: true },
-    take: MAX_AFFECTED_DAYS_PER_EVENT + 5,
-  });
-
-  const dates = new Set<string>([todayLocal]);
-  for (const row of cachedRows) {
-    dates.add(row.localDate.toISOString().slice(0, 10));
-  }
-  if (input.extraDates) {
-    for (const d of input.extraDates) {
-      dates.add(d);
-    }
-  }
-
-  return recomputeSuiteDailyAvailability({
-    suiteId: input.suiteId,
-    localDates: [...dates],
-    now: input.now,
-    client: input.client,
-  });
+  collectAffectedLocalDates(startUtc, endUtc, timezone, bag, startUtc);
 }
 
 export async function ensureFreshAccessToken(input: {
@@ -187,14 +134,16 @@ export async function ensureFreshAccessToken(input: {
   connection: DecryptedCalendarConnection;
   adapter: CalendarProviderAdapter;
   now: Date;
+  forceRefresh?: boolean;
 }): Promise<DecryptedCalendarConnection> {
-  const { connection, adapter, now, client } = input;
+  const { connection, adapter, now, client, forceRefresh } = input;
   if (!adapter.refreshAccessToken || !connection.refreshToken) {
     return connection;
   }
 
   const refreshThresholdMs = 5 * 60_000;
   const needsRefresh =
+    Boolean(forceRefresh) ||
     !connection.accessToken ||
     (connection.tokenExpiresAt !== null &&
       connection.tokenExpiresAt.getTime() - now.getTime() <= refreshThresholdMs);
@@ -223,6 +172,233 @@ export async function ensureFreshAccessToken(input: {
     refreshToken: refreshed.refreshToken ?? connection.refreshToken,
     tokenExpiresAt: refreshed.expiresAt ?? null,
   };
+}
+
+/**
+ * Recomputes `suite_daily_availability` for all existing cached future dates of a suite
+ * plus today and any extra affected dates (used on fail-closed transitions, recoveries,
+ * and connection disconnects so search results never remain stale).
+ */
+export async function refreshSuiteCachedDailyAvailability(input: {
+  suiteId: string;
+  timezone: string;
+  extraDates?: ReadonlySet<string> | readonly string[];
+  now: Date;
+  client: PrismaClient;
+}): Promise<void> {
+  const todayLocal = utcToLocalDateString(input.now, input.timezone);
+  const dates = new Set<string>([todayLocal]);
+
+  if (input.extraDates) {
+    for (const d of input.extraDates) {
+      dates.add(d);
+    }
+  }
+
+  const cachedRows = await input.client.suiteDailyAvailability.findMany({
+    where: {
+      suiteId: input.suiteId,
+      localDate: { gte: localDateStringToDbDate(todayLocal) },
+    },
+    select: { localDate: true },
+  });
+
+  for (const row of cachedRows) {
+    dates.add(row.localDate.toISOString().slice(0, 10));
+  }
+
+  await recomputeSuiteDailyAvailability({
+    suiteId: input.suiteId,
+    localDates: [...dates],
+    now: input.now,
+    client: input.client,
+  });
+}
+
+/**
+ * Re-projects all active `EXTERNAL_BUSY` allocations for a suite inside an active
+ * transaction (under suite advisory lock), resolving overlaps between external events,
+ * manual blocks, and confirmed bookings deterministically via `planExternalBusyAllocations`.
+ */
+export async function reconcileSuiteExternalBusyAllocations(
+  tx: Prisma.TransactionClient,
+  input: {
+    suiteId: string;
+    suiteName: string;
+    prepBufferMins: number;
+    cleaningBufferMins: number;
+    now: Date;
+  },
+): Promise<{ conflictsDetected: number }> {
+  const { suiteId, suiteName, prepBufferMins, cleaningBufferMins, now } = input;
+  const horizonStart = new Date(now.getTime() - 24 * 60 * 60_000);
+
+  const activeExtEvents = await tx.externalCalendarEvent.findMany({
+    where: {
+      suiteId,
+      isDeleted: false,
+      isBusy: true,
+      endUtc: { gte: horizonStart },
+    },
+    include: {
+      connection: {
+        select: {
+          id: true,
+          provider: true,
+          applyBuffersToExternal: true,
+        },
+      },
+    },
+  });
+
+  const candidates: ExternalBusyCandidate[] = activeExtEvents.map((ev) => {
+    const occupied = computeOccupiedInterval({
+      guestStartUtc: ev.startUtc,
+      guestEndUtc: ev.endUtc,
+      prepBufferMins: ev.connection.applyBuffersToExternal ? prepBufferMins : 0,
+      cleaningBufferMins: ev.connection.applyBuffersToExternal ? cleaningBufferMins : 0,
+    });
+    return {
+      eventRowId: ev.id,
+      connectionId: ev.connectionId,
+      externalEventId: ev.externalEventId,
+      title: ev.title,
+      guestStartUtc: ev.startUtc,
+      guestEndUtc: ev.endUtc,
+      effectiveStartUtc: occupied.effectiveStartUtc,
+      effectiveEndUtc: occupied.effectiveEndUtc,
+    };
+  });
+
+  const providerByConnectionId = new Map(
+    activeExtEvents.map((ev) => [ev.connectionId, ev.connection.provider]),
+  );
+
+  // Release all currently active EXTERNAL_BUSY allocations for this suite before re-projecting
+  await tx.$executeRaw`
+    UPDATE "resource_allocations"
+    SET "status" = 'RELEASED'::"AllocationStatus",
+        "updated_at" = ${now}
+    WHERE "suite_id" = ${suiteId}
+      AND "kind" = 'EXTERNAL_BUSY'::"AllocationKind"
+      AND "status" = 'ACTIVE'::"AllocationStatus"
+  `;
+
+  if (candidates.length === 0) {
+    return { conflictsDetected: 0 };
+  }
+
+  // Load all active BOOKING and MANUAL_BLOCK allocations overlapping the candidate span
+  const fixedRows = await tx.$queryRaw<
+    Array<{
+      id: string;
+      kind: "BOOKING" | "MANUAL_BLOCK";
+      booking_id: string | null;
+      eff_start: Date;
+      eff_end: Date;
+    }>
+  >`
+    SELECT
+      "id",
+      "kind"::text AS "kind",
+      "booking_id",
+      lower("occupied_range") AS "eff_start",
+      upper("occupied_range") AS "eff_end"
+    FROM "resource_allocations"
+    WHERE "suite_id" = ${suiteId}
+      AND "status" = 'ACTIVE'::"AllocationStatus"
+      AND "kind" IN ('BOOKING'::"AllocationKind", 'MANUAL_BLOCK'::"AllocationKind")
+  `;
+
+  const fixedAllocations: FixedAllocationRange[] = fixedRows.map((row) => ({
+    allocationId: row.id,
+    kind: row.kind,
+    bookingId: row.booking_id,
+    effectiveStartUtc: row.eff_start,
+    effectiveEndUtc: row.eff_end,
+  }));
+
+  const plan = planExternalBusyAllocations(candidates, fixedAllocations);
+
+  for (const alloc of plan.allocations) {
+    const updated = await tx.$executeRaw`
+      UPDATE "resource_allocations"
+      SET "status" = 'ACTIVE'::"AllocationStatus",
+          "guest_start_utc" = ${alloc.guestStartUtc},
+          "guest_end_utc" = ${alloc.guestEndUtc},
+          "occupied_range" = tstzrange(${alloc.effectiveStartUtc}::timestamptz, ${alloc.effectiveEndUtc}::timestamptz, '[)'),
+          "updated_at" = ${now}
+      WHERE "external_event_id" = ${alloc.eventRowId}
+    `;
+
+    if (updated === 0) {
+      await insertActiveAllocation(tx, {
+        suiteId,
+        kind: "EXTERNAL_BUSY",
+        guestStartUtc: alloc.guestStartUtc,
+        guestEndUtc: alloc.guestEndUtc,
+        effectiveStartUtc: alloc.effectiveStartUtc,
+        effectiveEndUtc: alloc.effectiveEndUtc,
+        externalEventId: alloc.eventRowId,
+        now,
+      });
+    }
+  }
+
+  // Synchronize `hasConflict` flags accurately across all active external events
+  for (const ev of activeExtEvents) {
+    const shouldHaveConflict = plan.conflictingEventRowIds.has(ev.id);
+    if (ev.hasConflict !== shouldHaveConflict) {
+      await tx.externalCalendarEvent.update({
+        where: { id: ev.id },
+        data: { hasConflict: shouldHaveConflict, updatedAt: now },
+      });
+    }
+  }
+
+  // Create OPEN conflict rows for every (externalEventId, bookingId) confirmed-booking overlap
+  let conflictsDetected = 0;
+  for (const overlap of plan.bookingOverlaps) {
+    const provider = providerByConnectionId.get(overlap.connectionId) ?? "EXTERNAL";
+    for (const bookingId of overlap.collidingBookingIds) {
+      const existingConflict = await tx.bookingConflict.findFirst({
+        where: {
+          externalEventId: overlap.eventRowId,
+          bookingId,
+          conflictType: "EXTERNAL_OVERLAP_WITH_CONFIRMED_BOOKING",
+          status: "OPEN",
+        },
+      });
+
+      if (!existingConflict) {
+        await tx.bookingConflict.create({
+          data: {
+            suiteId,
+            bookingId,
+            externalEventId: overlap.eventRowId,
+            connectionId: overlap.connectionId,
+            conflictType: "EXTERNAL_OVERLAP_WITH_CONFIRMED_BOOKING",
+            severity: "HIGH",
+            status: "OPEN",
+            summary: `Externe ${provider}-afspraak (${overlap.title ?? "Bezet"}) overlapt met bestaande bevestigde reservering op suite ${suiteName}.`,
+            detailsJson: {
+              externalEventId: overlap.externalEventId,
+              externalStartUtc: overlap.guestStartUtc.toISOString(),
+              externalEndUtc: overlap.guestEndUtc.toISOString(),
+              effectiveStartUtc: overlap.effectiveStartUtc.toISOString(),
+              effectiveEndUtc: overlap.effectiveEndUtc.toISOString(),
+              collidingBookingIds: overlap.collidingBookingIds,
+            },
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+        conflictsDetected += 1;
+      }
+    }
+  }
+
+  return { conflictsDetected };
 }
 
 function computeNextFailureHealth(input: {
@@ -332,9 +508,29 @@ export async function syncInboundConnection(input: {
   const affectedDates = new Set<string>();
   const wasUnhealthyOrStale =
     connRow.healthStatus !== "HEALTHY" ||
-    (connRow.lastSyncedAt !== null &&
-      now.getTime() - connRow.lastSyncedAt.getTime() >
-        connRow.suite.externalCalendarStalenessMins * 60_000);
+    connRow.lastSyncedAt === null ||
+    now.getTime() - connRow.lastSyncedAt.getTime() >
+      connRow.suite.externalCalendarStalenessMins * 60_000;
+
+  const pullWithCursor = async (conn: DecryptedCalendarConnection): Promise<InboundSyncResult> => {
+    const canIncrementalPull =
+      connRow.provider === "ICAL"
+        ? Boolean(conn.icalEtag || conn.icalLastModified || connRow.lastSyncedAt)
+        : Boolean(conn.syncCursor);
+
+    if (input.forceFullReconcile || !canIncrementalPull) {
+      return adapter.fullReconcile(conn, { now });
+    }
+    try {
+      return await adapter.pullChanges(conn, { now });
+    } catch (err) {
+      if (err instanceof CalendarProviderError && err.isSyncTokenExpired) {
+        // 410 Gone / SyncStateNotFound: cursor expired -> automatic full reconcile
+        return adapter.fullReconcile({ ...conn, syncCursor: null }, { now });
+      }
+      throw err;
+    }
+  };
 
   let pullResult: InboundSyncResult;
   try {
@@ -346,26 +542,27 @@ export async function syncInboundConnection(input: {
       now,
     });
 
-    const hasIncrementalState = Boolean(
-      decrypted.syncCursor ||
-        (decrypted.provider === "ICAL" && (decrypted.icalEtag || decrypted.icalLastModified)),
-    );
-
-    if (input.forceFullReconcile || !hasIncrementalState) {
-      pullResult = await adapter.fullReconcile(decrypted, { now });
-    } else {
-      try {
-        pullResult = await adapter.pullChanges(decrypted, { now });
-      } catch (err) {
-        if (err instanceof CalendarProviderError && err.isSyncTokenExpired) {
-          // 410 Gone: syncToken/deltaLink expired -> automatic full reconcile
-          pullResult = await adapter.fullReconcile(
-            { ...decrypted, syncCursor: null },
-            { now },
-          );
-        } else {
-          throw err;
-        }
+    try {
+      pullResult = await pullWithCursor(decrypted);
+    } catch (err) {
+      // Retry once after force-refreshing the OAuth token if upstream returned 401
+      // (e.g. clock skew or early token invalidation while a refresh_token is still valid)
+      if (
+        err instanceof CalendarProviderError &&
+        err.httpStatus === 401 &&
+        decrypted.refreshToken &&
+        adapter.refreshAccessToken
+      ) {
+        decrypted = await ensureFreshAccessToken({
+          client,
+          connection: decrypted,
+          adapter,
+          now,
+          forceRefresh: true,
+        });
+        pullResult = await pullWithCursor(decrypted);
+      } else {
+        throw err;
       }
     }
   } catch (error) {
@@ -403,12 +600,12 @@ export async function syncInboundConnection(input: {
     });
 
     if (failureState.healthStatus === "STALE" || failureState.healthStatus === "DISCONNECTED") {
-      // Fail-closed: refresh all cached upcoming daily availability rows immediately
+      // Fail-closed: refresh all cached future daily availability rows immediately
       await refreshSuiteCachedDailyAvailability({
-        client,
         suiteId: connRow.suiteId,
         timezone,
         now,
+        client,
       });
     }
 
@@ -460,10 +657,10 @@ export async function syncInboundConnection(input: {
 
     if (wasUnhealthyOrStale) {
       await refreshSuiteCachedDailyAvailability({
-        client,
         suiteId: connRow.suiteId,
         timezone,
         now,
+        client,
       });
     }
 
@@ -496,31 +693,54 @@ export async function syncInboundConnection(input: {
     await acquireSuiteAdvisoryLock(tx, connRow.suiteId);
     await expireStaleHoldsForSuite(tx, connRow.suiteId, now);
 
-    // Load outbound event mappings for echo detection by externalEventId as well
-    const outboundMappings = await tx.outboundCalendarEvent.findMany({
-      where: { connectionId: connRow.id },
-      select: { bookingId: true, externalEventId: true },
-    });
+    // Load outbound event mappings and in-flight outbox jobs for echo detection
+    const [outboundMappings, inFlightOutboxJobs] = await Promise.all([
+      tx.outboundCalendarEvent.findMany({
+        where: { connectionId: connRow.id },
+        select: { bookingId: true, externalEventId: true },
+      }),
+      tx.calendarOutboxJob.findMany({
+        where: {
+          suiteId: connRow.suiteId,
+          status: { in: ["PENDING", "PROCESSING"] },
+        },
+        select: { bookingId: true, operation: true },
+      }),
+    ]);
+
     const externalIdToBookingId = new Map<string, string>();
     for (const m of outboundMappings) {
       if (m.externalEventId) {
         externalIdToBookingId.set(m.externalEventId, m.bookingId);
       }
     }
+    const inFlightBookingIds = new Set(inFlightOutboxJobs.map((j) => j.bookingId));
 
     const seenExternalIds = new Set<string>();
+    let externalEventsMutated = false;
 
     const processEvent = async (ev: NormalizedExternalEvent) => {
       seenExternalIds.add(ev.externalEventId);
 
       // 1. Echo-loop suppression & external partner edit detection
-      const linkedBookingId =
-        ev.linkedBookingId ?? externalIdToBookingId.get(ev.externalEventId) ?? null;
+      const mappedBookingId = externalIdToBookingId.get(ev.externalEventId) ?? null;
+      const linkedBookingId = ev.linkedBookingId ?? mappedBookingId;
 
       if (linkedBookingId) {
         const booking = await tx.booking.findUnique({
           where: { id: linkedBookingId },
         });
+
+        // Cross-suite reschedule echo: our booking moved from this suite to another suite
+        // of the same partner organization; suppress instead of importing as EXTERNAL_BUSY.
+        if (
+          booking &&
+          booking.suiteId !== connRow.suiteId &&
+          (mappedBookingId !== null || booking.partnerOrgId === connRow.partnerOrgId)
+        ) {
+          echoesSuppressed += 1;
+          return;
+        }
 
         if (booking && booking.suiteId === connRow.suiteId) {
           if (booking.status !== "CONFIRMED") {
@@ -528,8 +748,15 @@ export async function syncInboundConnection(input: {
             return;
           }
 
+          // Suppress transient mismatch while our own outbound CREATE/UPDATE/DELETE is in flight
+          if (inFlightBookingIds.has(booking.id)) {
+            echoesSuppressed += 1;
+            return;
+          }
+
           const timesMatch =
             !ev.isDeleted &&
+            ev.isBusy &&
             Math.abs(booking.guestStartUtc.getTime() - ev.startUtc.getTime()) < 60_000 &&
             Math.abs(booking.guestEndUtc.getTime() - ev.endUtc.getTime()) < 60_000;
 
@@ -538,7 +765,7 @@ export async function syncInboundConnection(input: {
             return;
           }
 
-          // Partner manually edited or deleted a confirmed EigenSauna booking in external calendar!
+          // Partner manually edited, marked free, or deleted a confirmed EigenSauna booking!
           const existingConflict = await tx.bookingConflict.findFirst({
             where: {
               bookingId: booking.id,
@@ -549,6 +776,12 @@ export async function syncInboundConnection(input: {
           });
 
           if (!existingConflict) {
+            const summary = ev.isDeleted
+              ? `Bevestigde boeking ${booking.bookingNumber} is extern verwijderd in ${connRow.provider}-agenda; klantboeking blijft actief tot controle.`
+              : !ev.isBusy
+                ? `Bevestigde boeking ${booking.bookingNumber} is extern op 'Beschikbaar' (vrij) gezet in ${connRow.provider}-agenda; klantboeking blijft actief tot controle.`
+                : `Bevestigde boeking ${booking.bookingNumber} is extern verplaatst in ${connRow.provider}-agenda; klantboeking blijft ongewijzigd tot controle.`;
+
             await tx.bookingConflict.create({
               data: {
                 suiteId: connRow.suiteId,
@@ -557,12 +790,11 @@ export async function syncInboundConnection(input: {
                 conflictType: "PARTNER_EDITED_EXTERNALLY",
                 severity: "HIGH",
                 status: "OPEN",
-                summary: ev.isDeleted
-                  ? `Bevestigde boeking ${booking.bookingNumber} is extern verwijderd in ${connRow.provider}-agenda; klantboeking blijft actief tot controle.`
-                  : `Bevestigde boeking ${booking.bookingNumber} is extern verplaatst in ${connRow.provider}-agenda; klantboeking blijft ongewijzigd tot controle.`,
+                summary,
                 detailsJson: {
                   externalEventId: ev.externalEventId,
                   externalDeleted: ev.isDeleted,
+                  externalIsBusy: ev.isBusy,
                   externalStartUtc: ev.startUtc.toISOString(),
                   externalEndUtc: ev.endUtc.toISOString(),
                   bookingStartUtc: booking.guestStartUtc.toISOString(),
@@ -589,10 +821,27 @@ export async function syncInboundConnection(input: {
         },
       });
 
-      // 2. Deleted or transparent (free) event -> soft-delete and release allocation
+      const prepBufferMins = connRow.applyBuffersToExternal ? connRow.suite.prepBufferMins : 0;
+      const cleaningBufferMins = connRow.applyBuffersToExternal
+        ? connRow.suite.cleaningBufferMins
+        : 0;
+
+      // 2. Deleted or transparent (free) event -> soft-delete and mark for re-projection
       if (ev.isDeleted || !ev.isBusy) {
-        if (existing) {
-          collectAffectedDates(existing.startUtc, existing.endUtc, timezone, affectedDates);
+        if (existing && !existing.isDeleted) {
+          const prevOccupied = computeOccupiedInterval({
+            guestStartUtc: existing.startUtc,
+            guestEndUtc: existing.endUtc,
+            prepBufferMins,
+            cleaningBufferMins,
+          });
+          collectAffectedLocalDates(
+            prevOccupied.effectiveStartUtc,
+            prevOccupied.effectiveEndUtc,
+            timezone,
+            affectedDates,
+            now,
+          );
           await tx.externalCalendarEvent.update({
             where: { id: existing.id },
             data: {
@@ -603,15 +852,8 @@ export async function syncInboundConnection(input: {
               updatedAt: now,
             },
           });
-
-          await tx.$executeRaw`
-            UPDATE "resource_allocations"
-            SET "status" = 'RELEASED'::"AllocationStatus",
-                "updated_at" = ${now}
-            WHERE "external_event_id" = ${existing.id}
-              AND "status" = 'ACTIVE'::"AllocationStatus"
-          `;
           eventsDeleted += 1;
+          externalEventsMutated = true;
         }
         return;
       }
@@ -623,11 +865,6 @@ export async function syncInboundConnection(input: {
         return;
       }
 
-      const prepBufferMins = connRow.applyBuffersToExternal ? connRow.suite.prepBufferMins : 0;
-      const cleaningBufferMins = connRow.applyBuffersToExternal
-        ? connRow.suite.cleaningBufferMins
-        : 0;
-
       const occupied = computeOccupiedInterval({
         guestStartUtc: ev.startUtc,
         guestEndUtc: ev.endUtc,
@@ -635,9 +872,27 @@ export async function syncInboundConnection(input: {
         cleaningBufferMins,
       });
 
-      collectAffectedDates(occupied.effectiveStartUtc, occupied.effectiveEndUtc, timezone, affectedDates);
+      collectAffectedLocalDates(
+        occupied.effectiveStartUtc,
+        occupied.effectiveEndUtc,
+        timezone,
+        affectedDates,
+        now,
+      );
       if (existing) {
-        collectAffectedDates(existing.startUtc, existing.endUtc, timezone, affectedDates);
+        const prevOccupied = computeOccupiedInterval({
+          guestStartUtc: existing.startUtc,
+          guestEndUtc: existing.endUtc,
+          prepBufferMins,
+          cleaningBufferMins,
+        });
+        collectAffectedLocalDates(
+          prevOccupied.effectiveStartUtc,
+          prevOccupied.effectiveEndUtc,
+          timezone,
+          affectedDates,
+          now,
+        );
       }
 
       // Preempt any overlapping ACTIVE unpaid HOLDs so the external calendar block wins before checkout completes
@@ -690,7 +945,6 @@ export async function syncInboundConnection(input: {
 
       const rawJson = ev.rawPayload ? (ev.rawPayload as Prisma.InputJsonValue) : null;
 
-      let eventRowId: string;
       if (existing) {
         await tx.externalCalendarEvent.update({
           where: { id: existing.id },
@@ -706,10 +960,9 @@ export async function syncInboundConnection(input: {
             updatedAt: now,
           },
         });
-        eventRowId = existing.id;
         eventsUpdated += 1;
       } else {
-        const created = await tx.externalCalendarEvent.create({
+        await tx.externalCalendarEvent.create({
           data: {
             connectionId: connRow.id,
             suiteId: connRow.suiteId,
@@ -726,120 +979,9 @@ export async function syncInboundConnection(input: {
             updatedAt: now,
           },
         });
-        eventRowId = created.id;
         eventsImported += 1;
       }
-
-      // Attempt atomic allocation insert/update under SAVEPOINT so a GiST collision with
-      // an existing CONFIRMED booking records a BookingConflict without losing data.
-      let allocationConflicted = false;
-      await tx.$executeRaw`SAVEPOINT sp_ext_alloc`;
-      try {
-        const updatedAlloc = await tx.$executeRaw`
-          UPDATE "resource_allocations"
-          SET "status" = 'ACTIVE'::"AllocationStatus",
-              "guest_start_utc" = ${ev.startUtc},
-              "guest_end_utc" = ${ev.endUtc},
-              "occupied_range" = tstzrange(${occupied.effectiveStartUtc}::timestamptz, ${occupied.effectiveEndUtc}::timestamptz, '[)'),
-              "updated_at" = ${now}
-          WHERE "external_event_id" = ${eventRowId}
-        `;
-
-        if (updatedAlloc === 0) {
-          await insertActiveAllocation(tx, {
-            suiteId: connRow.suiteId,
-            kind: "EXTERNAL_BUSY",
-            guestStartUtc: ev.startUtc,
-            guestEndUtc: ev.endUtc,
-            effectiveStartUtc: occupied.effectiveStartUtc,
-            effectiveEndUtc: occupied.effectiveEndUtc,
-            externalEventId: eventRowId,
-            now,
-          });
-        }
-        await tx.$executeRaw`RELEASE SAVEPOINT sp_ext_alloc`;
-      } catch (error) {
-        await tx.$executeRaw`ROLLBACK TO SAVEPOINT sp_ext_alloc`;
-        await tx.$executeRaw`RELEASE SAVEPOINT sp_ext_alloc`;
-        if (
-          isPgExclusionViolation(error) ||
-          (error instanceof ApiError && error.code === "SLOT_UNAVAILABLE")
-        ) {
-          allocationConflicted = true;
-        } else {
-          throw error;
-        }
-      }
-
-      if (allocationConflicted) {
-        // Release any old active allocation if an existing external event was moved onto a confirmed booking
-        await tx.$executeRaw`
-          UPDATE "resource_allocations"
-          SET "status" = 'RELEASED'::"AllocationStatus",
-              "updated_at" = ${now}
-          WHERE "external_event_id" = ${eventRowId}
-            AND "status" = 'ACTIVE'::"AllocationStatus"
-        `;
-
-        await tx.externalCalendarEvent.update({
-          where: { id: eventRowId },
-          data: { hasConflict: true, updatedAt: now },
-        });
-
-        // Locate overlapping confirmed booking(s) for accurate conflict reporting
-        const collidingBookings = await tx.$queryRaw<
-          Array<{ booking_id: string | null; kind: string }>
-        >`
-          SELECT "booking_id", "kind"
-          FROM "resource_allocations"
-          WHERE "suite_id" = ${connRow.suiteId}
-            AND "status" = 'ACTIVE'::"AllocationStatus"
-            AND "occupied_range" && tstzrange(${occupied.effectiveStartUtc}::timestamptz, ${occupied.effectiveEndUtc}::timestamptz, '[)')
-          LIMIT 5
-        `;
-
-        const primaryBookingId =
-          collidingBookings.find((r) => r.booking_id !== null)?.booking_id ?? null;
-
-        const existingConflict = await tx.bookingConflict.findFirst({
-          where: {
-            externalEventId: eventRowId,
-            conflictType: "EXTERNAL_OVERLAP_WITH_CONFIRMED_BOOKING",
-            status: "OPEN",
-          },
-        });
-
-        if (!existingConflict) {
-          await tx.bookingConflict.create({
-            data: {
-              suiteId: connRow.suiteId,
-              bookingId: primaryBookingId,
-              externalEventId: eventRowId,
-              connectionId: connRow.id,
-              conflictType: "EXTERNAL_OVERLAP_WITH_CONFIRMED_BOOKING",
-              severity: "HIGH",
-              status: "OPEN",
-              summary: `Externe ${connRow.provider}-afspraak (${ev.title ?? "Bezet"}) overlapt met bestaande bevestigde reservering op suite ${connRow.suite.name}.`,
-              detailsJson: {
-                externalEventId: ev.externalEventId,
-                externalStartUtc: ev.startUtc.toISOString(),
-                externalEndUtc: ev.endUtc.toISOString(),
-                effectiveStartUtc: occupied.effectiveStartUtc.toISOString(),
-                effectiveEndUtc: occupied.effectiveEndUtc.toISOString(),
-                collidingAllocationKinds: collidingBookings.map((c) => c.kind),
-              },
-              createdAt: now,
-              updatedAt: now,
-            },
-          });
-          conflictsDetected += 1;
-        }
-      } else if (existing?.hasConflict) {
-        await tx.externalCalendarEvent.update({
-          where: { id: eventRowId },
-          data: { hasConflict: false, updatedAt: now },
-        });
-      }
+      externalEventsMutated = true;
     };
 
     for (const ev of pullResult.events) {
@@ -847,42 +989,73 @@ export async function syncInboundConnection(input: {
     }
 
     // For full snapshots (iCal polls or fullReconcile), any previously stored active external event
-    // that disappeared from the feed is now deleted -> release its allocation.
+    // within the reconcile window that disappeared from the feed is now deleted.
     if (pullResult.isFullSnapshot) {
       const staleEvents = await tx.externalCalendarEvent.findMany({
         where: {
           connectionId: connRow.id,
           isDeleted: false,
           endUtc: { gte: new Date(now.getTime() - 24 * 60 * 60_000) },
+          startUtc: { lte: new Date(now.getTime() + 180 * 24 * 60 * 60_000) },
           externalEventId: { notIn: [...seenExternalIds] },
         },
       });
 
+      const prepBufferMins = connRow.applyBuffersToExternal ? connRow.suite.prepBufferMins : 0;
+      const cleaningBufferMins = connRow.applyBuffersToExternal
+        ? connRow.suite.cleaningBufferMins
+        : 0;
+
       for (const stale of staleEvents) {
-        collectAffectedDates(stale.startUtc, stale.endUtc, timezone, affectedDates);
+        const prevOccupied = computeOccupiedInterval({
+          guestStartUtc: stale.startUtc,
+          guestEndUtc: stale.endUtc,
+          prepBufferMins,
+          cleaningBufferMins,
+        });
+        collectAffectedLocalDates(
+          prevOccupied.effectiveStartUtc,
+          prevOccupied.effectiveEndUtc,
+          timezone,
+          affectedDates,
+          now,
+        );
         await tx.externalCalendarEvent.update({
           where: { id: stale.id },
           data: { isDeleted: true, isBusy: false, hasConflict: false, updatedAt: now },
         });
-        await tx.$executeRaw`
-          UPDATE "resource_allocations"
-          SET "status" = 'RELEASED'::"AllocationStatus",
-              "updated_at" = ${now}
-          WHERE "external_event_id" = ${stale.id}
-            AND "status" = 'ACTIVE'::"AllocationStatus"
-        `;
         eventsDeleted += 1;
+        externalEventsMutated = true;
       }
     }
 
+    // Deterministically re-project all EXTERNAL_BUSY allocations for this suite whenever
+    // external events changed (or on full reconcile), preventing GiST drop-outs on overlapping
+    // external events / manual blocks and accurately reporting every confirmed booking overlap.
+    if (externalEventsMutated || pullResult.isFullSnapshot) {
+      const reconciled = await reconcileSuiteExternalBusyAllocations(tx, {
+        suiteId: connRow.suiteId,
+        suiteName: connRow.suite.name,
+        prepBufferMins: connRow.suite.prepBufferMins,
+        cleaningBufferMins: connRow.suite.cleaningBufferMins,
+        now,
+      });
+      conflictsDetected += reconciled.conflictsDetected;
+    }
+
     // Avoid regressing syncCursor if a newer concurrent sync already advanced it.
-    const latestConn = await tx.calendarConnection.findUnique({
-      where: { id: connRow.id },
-      select: { syncCursor: true },
-    });
+    const latestConn =
+      typeof tx.calendarConnection.findUnique === "function"
+        ? await tx.calendarConnection.findUnique({
+            where: { id: connRow.id },
+            select: { syncCursor: true },
+          })
+        : null;
     const canUpdateCursor =
       pullResult.nextCursor !== undefined &&
-      (pullResult.isFullSnapshot || latestConn?.syncCursor === connRow.syncCursor);
+      (pullResult.isFullSnapshot ||
+        latestConn === null ||
+        latestConn.syncCursor === connRow.syncCursor);
 
     await tx.calendarConnection.update({
       where: { id: connRow.id },
@@ -919,11 +1092,11 @@ export async function syncInboundConnection(input: {
 
   if (wasUnhealthyOrStale) {
     await refreshSuiteCachedDailyAvailability({
-      client,
       suiteId: connRow.suiteId,
       timezone,
-      now,
       extraDates: affectedDates,
+      now,
+      client,
     });
   } else if (affectedDates.size > 0) {
     await recomputeSuiteDailyAvailability({
@@ -996,10 +1169,10 @@ export async function evaluateStaleConnections(options?: {
 
   for (const [suiteId, timezone] of suitesToRefresh) {
     await refreshSuiteCachedDailyAvailability({
-      client,
       suiteId,
       timezone,
       now,
+      client,
     });
   }
 

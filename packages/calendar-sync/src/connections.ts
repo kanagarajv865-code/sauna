@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
 import { acquireSuiteAdvisoryLock } from "@privesauna/booking-engine";
 import { prisma, type CalendarProvider, type PrismaClient } from "@privesauna/db";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, computeOccupiedInterval } from "@privesauna/shared";
+import { collectAffectedLocalDates } from "./conflict-matrix";
 import { encryptSecret, generateOpaqueSecret, hashOpaqueToken } from "./crypto";
 import { validateExternalCalendarUrl, type DnsLookupFn } from "./ssrf";
-import { collectAffectedDates, refreshSuiteCachedDailyAvailability } from "./sync-engine";
+import {
+  reconcileSuiteExternalBusyAllocations,
+  refreshSuiteCachedDailyAvailability,
+} from "./sync-engine";
 import type { OAuthTokenSet } from "./types";
 
 /**
@@ -85,6 +89,45 @@ export async function connectOAuthCalendar(input: {
     throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden voor deze partnerorganisatie.");
   }
 
+  // If this exact suite+provider+externalCalendarId is already connected (e.g. reconnecting
+  // after DISCONNECTED / AUTH_REVOKED), update it in place so no zombie DISCONNECTED row
+  // remains behind to fail-close the suite.
+  const existing = await client.calendarConnection.findFirst({
+    where: {
+      suiteId: suite.id,
+      provider: input.provider,
+      externalCalendarId: input.externalCalendarId,
+    },
+  });
+
+  if (existing) {
+    const aad = `calconn:${existing.id}`;
+    return client.calendarConnection.update({
+      where: { id: existing.id },
+      data: {
+        externalCalendarName:
+          input.externalCalendarName?.trim() ||
+          existing.externalCalendarName ||
+          input.externalCalendarId,
+        externalAccountEmail: input.tokens.accountEmail ?? existing.externalAccountEmail,
+        accessTokenEnc: encryptSecret(input.tokens.accessToken, { aad }),
+        ...(input.tokens.refreshToken
+          ? { refreshTokenEnc: encryptSecret(input.tokens.refreshToken, { aad }) }
+          : {}),
+        tokenExpiresAt: input.tokens.expiresAt ?? null,
+        ...(input.applyBuffersToExternal !== undefined
+          ? { applyBuffersToExternal: input.applyBuffersToExternal }
+          : {}),
+        syncCursor: null,
+        healthStatus: "HEALTHY",
+        consecutiveFailures: 0,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+        updatedAt: now,
+      },
+    });
+  }
+
   const connectionId = `cal_${crypto.randomUUID().replace(/-/g, "")}`;
   const aad = `calconn:${connectionId}`;
 
@@ -113,8 +156,107 @@ export async function connectOAuthCalendar(input: {
 }
 
 /**
- * Disconnects a calendar connection and releases all of its active EXTERNAL_BUSY allocations,
- * recomputing daily availability for the suite.
+ * Updates connection settings (e.g. `applyBuffersToExternal`) and immediately re-projects
+ * active `EXTERNAL_BUSY` allocations + daily availability cache when buffer rules change.
+ */
+export async function updateCalendarConnectionSettings(input: {
+  connectionId: string;
+  partnerOrgId?: string | null;
+  externalCalendarName?: string;
+  applyBuffersToExternal?: boolean;
+  now?: Date;
+  client?: PrismaClient;
+}) {
+  const client = input.client ?? prisma;
+  const now = input.now ?? new Date();
+
+  const conn = await client.calendarConnection.findUnique({
+    where: { id: input.connectionId },
+    include: { suite: { include: { location: true } } },
+  });
+
+  if (!conn) {
+    throw new ApiError(404, "NOT_FOUND", "Agenda-koppeling niet gevonden.");
+  }
+
+  if (input.partnerOrgId && conn.partnerOrgId !== input.partnerOrgId) {
+    throw new ApiError(403, "FORBIDDEN", "Deze agenda-koppeling hoort niet bij jouw organisatie.");
+  }
+
+  const buffersChanged =
+    input.applyBuffersToExternal !== undefined &&
+    input.applyBuffersToExternal !== conn.applyBuffersToExternal;
+
+  const affectedDates = new Set<string>();
+  const timezone = conn.suite.location.timezone;
+
+  const updated = await client.$transaction(async (tx) => {
+    if (buffersChanged) {
+      await acquireSuiteAdvisoryLock(tx, conn.suiteId);
+    }
+
+    const row = await tx.calendarConnection.update({
+      where: { id: conn.id },
+      data: {
+        ...(input.externalCalendarName !== undefined
+          ? { externalCalendarName: input.externalCalendarName }
+          : {}),
+        ...(input.applyBuffersToExternal !== undefined
+          ? { applyBuffersToExternal: input.applyBuffersToExternal }
+          : {}),
+        updatedAt: now,
+      },
+    });
+
+    if (buffersChanged) {
+      const extEvents = await tx.externalCalendarEvent.findMany({
+        where: { connectionId: conn.id, isDeleted: false, isBusy: true },
+        select: { startUtc: true, endUtc: true },
+      });
+      for (const ev of extEvents) {
+        const maxOccupied = computeOccupiedInterval({
+          guestStartUtc: ev.startUtc,
+          guestEndUtc: ev.endUtc,
+          prepBufferMins: conn.suite.prepBufferMins,
+          cleaningBufferMins: conn.suite.cleaningBufferMins,
+        });
+        collectAffectedLocalDates(
+          maxOccupied.effectiveStartUtc,
+          maxOccupied.effectiveEndUtc,
+          timezone,
+          affectedDates,
+          now,
+        );
+      }
+
+      await reconcileSuiteExternalBusyAllocations(tx, {
+        suiteId: conn.suiteId,
+        suiteName: conn.suite.name,
+        prepBufferMins: conn.suite.prepBufferMins,
+        cleaningBufferMins: conn.suite.cleaningBufferMins,
+        now,
+      });
+    }
+
+    return row;
+  });
+
+  if (buffersChanged) {
+    await refreshSuiteCachedDailyAvailability({
+      suiteId: conn.suiteId,
+      timezone,
+      extraDates: affectedDates,
+      now,
+      client,
+    });
+  }
+
+  return updated;
+}
+
+/**
+ * Disconnects a calendar connection, releases all of its active EXTERNAL_BUSY allocations,
+ * re-projects any remaining calendar connections on the suite, and refreshes daily availability.
  */
 export async function disconnectCalendarConnection(input: {
   connectionId: string;
@@ -148,10 +290,26 @@ export async function disconnectCalendarConnection(input: {
       where: { connectionId: conn.id },
       select: { id: true, startUtc: true, endUtc: true },
     });
-    const extIds = extEvents.map((e) => e.id);
+    const prepBufferMins = conn.applyBuffersToExternal ? conn.suite.prepBufferMins : 0;
+    const cleaningBufferMins = conn.applyBuffersToExternal ? conn.suite.cleaningBufferMins : 0;
+
     for (const ev of extEvents) {
-      collectAffectedDates(ev.startUtc, ev.endUtc, timezone, affectedDates);
+      const occupied = computeOccupiedInterval({
+        guestStartUtc: ev.startUtc,
+        guestEndUtc: ev.endUtc,
+        prepBufferMins,
+        cleaningBufferMins,
+      });
+      collectAffectedLocalDates(
+        occupied.effectiveStartUtc,
+        occupied.effectiveEndUtc,
+        timezone,
+        affectedDates,
+        now,
+      );
     }
+
+    const extIds = extEvents.map((e) => e.id);
     if (extIds.length > 0) {
       await tx.$executeRaw`
         UPDATE "resource_allocations"
@@ -163,14 +321,24 @@ export async function disconnectCalendarConnection(input: {
     }
 
     await tx.calendarConnection.delete({ where: { id: conn.id } });
+
+    // Re-project remaining external calendars on this suite so previously shadowed
+    // intervals from another connection immediately re-expand cleanly.
+    await reconcileSuiteExternalBusyAllocations(tx, {
+      suiteId: conn.suiteId,
+      suiteName: conn.suite.name,
+      prepBufferMins: conn.suite.prepBufferMins,
+      cleaningBufferMins: conn.suite.cleaningBufferMins,
+      now,
+    });
   });
 
   await refreshSuiteCachedDailyAvailability({
-    client,
     suiteId: conn.suiteId,
     timezone,
-    now,
     extraDates: affectedDates,
+    now,
+    client,
   });
 
   return { deleted: true, connectionId: conn.id, suiteId: conn.suiteId };
