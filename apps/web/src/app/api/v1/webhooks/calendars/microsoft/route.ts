@@ -7,14 +7,35 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import {
+  buildRateLimitNextResponse,
+  checkRequestRateLimit,
+} from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
+const MAX_VALIDATION_TOKEN_LENGTH = 256;
+const MAX_MICROSOFT_BODY_BYTES = 100_000;
+const MAX_MICROSOFT_NOTIFICATIONS = 50;
+
 export async function POST(request: Request) {
+  const rateDecision = await checkRequestRateLimit({
+    request,
+    scope: "webhook-microsoft-cal-ip",
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!rateDecision.allowed) {
+    return buildRateLimitNextResponse(rateDecision);
+  }
+
   // Microsoft Graph subscription handshake sends `?validationToken=...` and expects plain-text echo
   const url = new URL(request.url);
   const validationToken = url.searchParams.get("validationToken");
-  if (validationToken) {
+  if (validationToken !== null) {
+    if (validationToken.length === 0 || validationToken.length > MAX_VALIDATION_TOKEN_LENGTH) {
+      return new NextResponse("Invalid validationToken", { status: 400 });
+    }
     return new NextResponse(validationToken, {
       status: 200,
       headers: {
@@ -27,6 +48,10 @@ export async function POST(request: Request) {
 
   return runApiHandler(async () => {
     const rawBody = await request.text();
+    if (rawBody.length > MAX_MICROSOFT_BODY_BYTES) {
+      throw new ApiError(413, "VALIDATION_ERROR", "Webhook-payload te groot.");
+    }
+
     let payload: { value?: Array<{ subscriptionId?: string; clientState?: string }> };
     try {
       payload = JSON.parse(rawBody) as {
@@ -36,7 +61,14 @@ export async function POST(request: Request) {
       throw new ApiError(400, "INVALID_WEBHOOK", "Ongeldige Microsoft Graph webhook JSON.");
     }
 
-    const notifications = payload.value ?? [];
+    const notifications = Array.isArray(payload.value) ? payload.value : [];
+    if (notifications.length > MAX_MICROSOFT_NOTIFICATIONS) {
+      throw new ApiError(
+        400,
+        "INVALID_WEBHOOK",
+        `Maximaal ${MAX_MICROSOFT_NOTIFICATIONS} notificaties per webhook-aanroep toegestaan.`,
+      );
+    }
     if (notifications.length === 0) {
       return { acknowledged: true, syncedConnectionIds: [] };
     }

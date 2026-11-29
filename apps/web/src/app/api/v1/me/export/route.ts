@@ -7,6 +7,7 @@ import {
   toErrorEnvelope,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,22 @@ export async function GET(request: Request) {
   try {
     const principal = await getServerAuthPrincipal(request.headers);
     assertAuthenticated(principal);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "gdpr-export-ip",
+        limit: 10,
+        windowMs: 15 * 60_000,
+      },
+      {
+        request,
+        scope: "gdpr-export-user",
+        limit: 5,
+        windowMs: 15 * 60_000,
+        subjectKey: principal.userId,
+      },
+    ]);
 
     const [user, bookings, reviews] = await Promise.all([
       prisma.user.findUniqueOrThrow({
@@ -96,6 +113,21 @@ export async function GET(request: Request) {
   } catch (error) {
     const requestId = crypto.randomUUID();
     const { statusCode, body } = toErrorEnvelope(error, requestId);
-    return NextResponse.json(body, { status: statusCode, headers: { "x-request-id": requestId } });
+    const responseHeaders: Record<string, string> = { "x-request-id": requestId };
+    if (
+      body.error.code === "RATE_LIMITED" &&
+      body.error.details &&
+      typeof body.error.details.headers === "object" &&
+      body.error.details.headers !== null
+    ) {
+      const { headers: rateHeaders, ...restDetails } = body.error.details;
+      for (const [k, v] of Object.entries(rateHeaders as Record<string, unknown>)) {
+        if (typeof v === "string") {
+          responseHeaders[k] = v;
+        }
+      }
+      body.error.details = restDetails;
+    }
+    return NextResponse.json(body, { status: statusCode, headers: responseHeaders });
   }
 }

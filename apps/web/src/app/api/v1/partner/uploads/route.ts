@@ -10,7 +10,7 @@ import {
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -28,12 +28,14 @@ const MAX_MULTIPART_CONTENT_LENGTH = MAX_BYTES + 256 * 1024; // 5 MB + multipart
  */
 export async function POST(request: Request) {
   return runApiHandler(async () => {
-    await enforceRateLimit({
-      request,
-      scope: "partner-uploads",
-      limit: 25,
-      windowMs: 60_000,
-    });
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-uploads-ip",
+        limit: 25,
+        windowMs: 60_000,
+      },
+    ]);
 
     // Authenticate and verify partner access BEFORE parsing multipart body into memory
     const principal = await getServerAuthPrincipal(request.headers);
@@ -65,6 +67,23 @@ export async function POST(request: Request) {
       typeof orgIdRaw === "string" ? orgIdRaw : null,
       ["OWNER", "MANAGER"],
     );
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-uploads-user",
+        limit: 20,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+      {
+        request,
+        scope: "partner-uploads-org",
+        limit: 40,
+        windowMs: 15 * 60_000,
+        subjectKey: membership.partnerOrgId,
+      },
+    ]);
 
     const file = formData.get("file");
     if (!(file instanceof File)) {

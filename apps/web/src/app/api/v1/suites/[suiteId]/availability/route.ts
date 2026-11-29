@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getSuiteAvailability } from "@privesauna/booking-engine";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,13 @@ export async function GET(
   context: { params: Promise<{ suiteId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "suites-availability",
+      limit: 60,
+      windowMs: 60_000,
+    });
+
     const { suiteId } = await context.params;
     const url = new URL(request.url);
     const parsed = querySchema.safeParse({

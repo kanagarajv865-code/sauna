@@ -1,5 +1,5 @@
-import crypto from "node:crypto";
 import { z } from "zod";
+import { verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
   createObjectStorageWriter,
@@ -9,6 +9,7 @@ import {
 import { ApiError, canAccessPartnerOrg, isAdminRole, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { notifyBookingConfirmed } from "@/lib/booking-notifications";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -42,17 +43,19 @@ const PROVIDER_REFUND_STATUS = {
 } as const;
 
 const TERMINAL_LOCAL_STATUSES = new Set(["PAID", "FAILED", "CANCELED", "EXPIRED"]);
-
-function hashSessionToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
-
 /**
  * Local sandbox-only payment completion simulator. Strictly disabled whenever
  * PAYMENTS_PROVIDER !== "stub" so it can never be invoked in real/Mollie mode.
  */
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "payments-stub-simulate",
+      limit: 20,
+      windowMs: 60_000,
+    });
+
     const env = parseEnv();
     if (env.PAYMENTS_PROVIDER !== "stub") {
       throw new ApiError(404, "NOT_FOUND", "Sandbox-simulator is alleen beschikbaar in stub-modus.");
@@ -88,11 +91,10 @@ export async function POST(request: Request) {
       principal !== null &&
       (canAccessPartnerOrg(principal, payment.booking.suite.location.partnerOrgId) ||
         isAdminRole(principal.platformRole));
-    const guestHash = payment.booking.hold?.sessionTokenHash ?? null;
-    const isGuest =
-      guestHash !== null &&
-      parsed.data.sessionToken !== undefined &&
-      hashSessionToken(parsed.data.sessionToken) === guestHash;
+    const isGuest = verifySessionTokenHash(
+      parsed.data.sessionToken,
+      payment.booking.hold?.sessionTokenHash,
+    );
 
     if (!isOwner && !isStaff && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze sandbox-betaling.");

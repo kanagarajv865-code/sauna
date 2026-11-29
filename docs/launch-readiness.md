@@ -27,11 +27,13 @@ All external providers are controlled exclusively via environment variables (`pa
 
 - [ ] **HTTP Security Headers (`apps/web/next.config.ts` & `apps/web/src/middleware.ts`)**: Verified per-request cryptographic nonce `Content-Security-Policy` (`script-src 'self' 'nonce-...' 'strict-dynamic'`, `script-src-attr 'none'`, `frame-src 'none'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, tight `img-src`/`connect-src`, `upgrade-insecure-requests` in HTTPS production only), runtime-gated `Strict-Transport-Security` (2-year HSTS + `includeSubDomains; preload`, disabled in `DEMO_MODE` / HTTP localhost), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Origin-Agent-Cluster: ?1`, `poweredByHeader: false`, plus strict `default-src 'none'` CSP on `/api/*`, `/uploads/*`, `/robots.txt`, and `/sitemap.xml`.
 - [ ] **API Cache Hygiene**: All `/api/*` responses include `Cache-Control: no-store, max-age=0`, `Pragma: no-cache`, and strict non-HTML `Content-Security-Policy`.
-- [ ] **Rate Limiting (`apps/web/src/lib/rate-limit.ts`)**: Redis-backed atomic Lua sliding-window rate limiter with automatic in-memory fallback protecting:
-  - `POST /api/auth/*` (30 req/min/IP)
-  - `POST /api/v1/holds` (40 req/min/IP)
-  - `POST /api/v1/bookings` (25 req/min/IP)
-  - `POST /api/v1/partner/uploads` (25 req/min/IP)
+- [ ] **Rate Limiting & Abuse Hardening (`apps/web/src/lib/rate-limit.ts`, `packages/booking-engine/src/redis-lock.ts`)**: Redis-backed atomic ZSET sliding-window rate limiter with scope-partitioned eviction-resistant in-memory fallback and anti-spoofing `extractClientIp()` protecting:
+  - `GET/POST /api/auth/*` (120 req/min/IP on GET; 10 req/min/IP + 10 req/15min per hashed email on credential POST paths; 30 req/min/IP on other auth POST)
+  - `POST /api/v1/holds` (15 req/min/IP + 10 req/min/actor + 6 req/min/IP+suite + max 3 concurrent active holds per actor)
+  - `POST /api/v1/bookings` (15 req/min/IP + 10 req/min/actor) & booking payment/cancel/reschedule/lookup routes
+  - `GET/POST /api/v1/vouchers`, `POST /api/v1/promos/validate`, `GET/POST /api/v1/referrals`, `POST /api/v1/newsletter`, `POST /api/v1/reviews`
+  - Public search/availability/quote/iCal/health routes, inbound webhooks (Mollie, Google, Microsoft with payload & validationToken bounds), GDPR export/delete, and partner/admin side-effect endpoints
+  - Direct sandbox voucher issuance (`POST /api/v1/vouchers`) and payment simulation (`/api/v1/payments/stub/simulate`) are both gated strictly to `PAYMENTS_PROVIDER=stub`.
 - [ ] **Upload Validation**: Partner photo uploads verify authentic binary magic bytes (`JPEG`, `PNG`, `WebP`) in `detectImageMagicMime()` in addition to size limits (5 MB) and MIME matching.
 - [ ] **RBAC & Multi-Tenant Isolation**:
   - Every `/api/v1/admin/*` route enforces `assertAdminAccess` (platform role + MFA in production).

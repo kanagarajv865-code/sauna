@@ -8,6 +8,7 @@ import {
 import { ApiError, parseEnv } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
 import { notifyBookingConfirmed } from "@/lib/booking-notifications";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -21,11 +22,26 @@ const webhookSchema = z.object({
  */
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "webhook-mollie-ip",
+      limit: 120,
+      windowMs: 60_000,
+    });
+
     const form = await request.formData().catch(() => null);
     const parsed = webhookSchema.safeParse({ id: form?.get("id") ?? undefined });
     if (!parsed.success) {
       throw new ApiError(400, "VALIDATION_ERROR", "Ongeldige webhook-aanvraag.");
     }
+
+    await enforceRateLimit({
+      request,
+      scope: "webhook-mollie-payment",
+      limit: 20,
+      windowMs: 60_000,
+      subjectKey: parsed.data.id,
+    });
 
     const env = parseEnv();
     const result = await reconcileProviderPayment({

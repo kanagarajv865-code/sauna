@@ -803,8 +803,149 @@ export function isSafeMediaImageUrl(rawUrl: string): boolean {
   return true;
 }
 
+function isValidIpv4(ip: string): boolean {
+  const parts = ip.split(".");
+  if (parts.length !== 4) {
+    return false;
+  }
+  for (const part of parts) {
+    if (!/^(0|[1-9][0-9]{0,2})$/.test(part)) {
+      return false;
+    }
+    const num = Number(part);
+    if (num < 0 || num > 255) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isValidIpv6(ip: string): boolean {
+  if (!ip || ip.length > 45 || ip.includes("%")) {
+    return false;
+  }
+  const doubleColonParts = ip.split("::");
+  if (doubleColonParts.length > 2) {
+    return false;
+  }
+
+  const expandSide = (side: string, allowTrailingIpv4: boolean): number | null => {
+    if (!side) {
+      return 0;
+    }
+    const groups = side.split(":");
+    let count = 0;
+    for (let i = 0; i < groups.length; i += 1) {
+      const group = groups[i]!;
+      if (allowTrailingIpv4 && i === groups.length - 1 && group.includes(".")) {
+        if (!isValidIpv4(group)) {
+          return null;
+        }
+        count += 2;
+      } else if (/^[0-9a-fA-F]{1,4}$/.test(group)) {
+        count += 1;
+      } else {
+        return null;
+      }
+    }
+    return count;
+  };
+
+  if (doubleColonParts.length === 1) {
+    return expandSide(doubleColonParts[0]!, true) === 8;
+  }
+
+  const leftCount = expandSide(doubleColonParts[0]!, false);
+  const rightCount = expandSide(doubleColonParts[1]!, true);
+  if (leftCount === null || rightCount === null) {
+    return false;
+  }
+  return leftCount + rightCount < 8;
+}
+
+function normalizeIp(raw: string): string | null {
+  let value = raw.trim();
+  if (!value) {
+    return null;
+  }
+
+  // Strip optional brackets around IPv6 (with optional :port)
+  if (value.startsWith("[")) {
+    const closeIdx = value.indexOf("]");
+    if (closeIdx === -1) {
+      return null;
+    }
+    const after = value.slice(closeIdx + 1);
+    if (after && !/^:[0-9]{1,5}$/.test(after)) {
+      return null;
+    }
+    value = value.slice(1, closeIdx);
+  } else {
+    // Strip optional :port on IPv4 (single colon)
+    const firstColon = value.indexOf(":");
+    if (firstColon !== -1 && value.indexOf(":", firstColon + 1) === -1) {
+      const maybeIp = value.slice(0, firstColon);
+      const maybePort = value.slice(firstColon + 1);
+      if (/^[0-9]{1,5}$/.test(maybePort) && isValidIpv4(maybeIp)) {
+        value = maybeIp;
+      }
+    }
+  }
+
+  if (isValidIpv4(value)) {
+    return value;
+  }
+
+  const lower = value.toLowerCase();
+  if (isValidIpv6(lower)) {
+    // Normalize IPv4-mapped IPv6 (::ffff:a.b.c.d) to canonical IPv4 so callers
+    // cannot double rate-limit quota by alternating representations.
+    if (lower.startsWith("::ffff:")) {
+      const mapped = lower.slice(7);
+      if (isValidIpv4(mapped)) {
+        return mapped;
+      }
+    }
+    return lower;
+  }
+
+  return null;
+}
+
+function isPrivateOrReservedIp(ip: string): boolean {
+  if (isValidIpv4(ip)) {
+    const [a, b] = ip.split(".").map(Number) as [number, number, number, number];
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+
+  const lower = ip.toLowerCase();
+  return (
+    lower === "::1" ||
+    lower === "::" ||
+    lower.startsWith("fc") ||
+    lower.startsWith("fd") ||
+    lower.startsWith("fe8") ||
+    lower.startsWith("fe9") ||
+    lower.startsWith("fea") ||
+    lower.startsWith("feb")
+  );
+}
+
+/**
+ * Extracts a normalized client IP while resisting X-Forwarded-For spoofing:
+ * 1. Prefers edge-overwritten single-IP headers (Cloudflare / Vercel / reverse proxy).
+ * 2. When falling back to X-Forwarded-For, walks right-to-left skipping private
+ *    internal proxy hops so a client-forged leftmost IP cannot bypass rate limits.
+ * 3. Rejects non-IP / injected strings as "unknown".
+ */
 export function extractClientIp(
   headers: Headers | Record<string, string | string[] | undefined>,
+  options?: { trustedProxyHops?: number },
 ): string {
   const readHeader = (name: string): string | null => {
     if (typeof (headers as Headers).get === "function") {
@@ -813,20 +954,61 @@ export function extractClientIp(
     const record = headers as Record<string, string | string[] | undefined>;
     const raw = record[name] ?? record[name.toLowerCase()];
     if (Array.isArray(raw)) {
-      return raw[0] ?? null;
+      return raw.join(", ");
     }
     return raw ?? null;
   };
 
-  const forwarded = readHeader("x-forwarded-for");
-  const candidate =
-    forwarded?.split(",")[0]?.trim() ||
-    readHeader("x-real-ip")?.trim() ||
-    readHeader("cf-connecting-ip")?.trim() ||
-    "unknown";
+  const singleEdgeHeaders = [
+    "cf-connecting-ip",
+    "true-client-ip",
+    "x-vercel-forwarded-for",
+    "x-real-ip",
+  ];
+  for (const headerName of singleEdgeHeaders) {
+    const raw = readHeader(headerName);
+    if (!raw) {
+      continue;
+    }
+    const parts = raw
+      .split(",")
+      .map((entry) => normalizeIp(entry))
+      .filter((entry): entry is string => entry !== null);
+    if (parts.length > 0) {
+      for (let i = parts.length - 1; i >= 0; i -= 1) {
+        if (!isPrivateOrReservedIp(parts[i]!)) {
+          return parts[i]!;
+        }
+      }
+      return parts[parts.length - 1]!;
+    }
+  }
 
-  const sanitized = candidate.replace(/[^a-fA-F0-9:.]/g, "").slice(0, 64);
-  return sanitized.length > 0 ? sanitized : "unknown";
+  const forwarded = readHeader("x-forwarded-for");
+  if (forwarded) {
+    const validIps = forwarded
+      .split(",")
+      .map((entry) => normalizeIp(entry))
+      .filter((entry): entry is string => entry !== null);
+
+    if (validIps.length > 0) {
+      if (options?.trustedProxyHops && options.trustedProxyHops >= 1) {
+        const idx = Math.max(0, validIps.length - options.trustedProxyHops);
+        return validIps[idx]!;
+      }
+
+      // Walk right-to-left: skip internal/private proxy hops to find the
+      // nearest proxy-appended public client IP, ignoring spoofed leftmost entries.
+      for (let i = validIps.length - 1; i >= 0; i -= 1) {
+        if (!isPrivateOrReservedIp(validIps[i]!)) {
+          return validIps[i]!;
+        }
+      }
+      return validIps[validIps.length - 1]!;
+    }
+  }
+
+  return "unknown";
 }
 
 export interface RateLimitCounterResult {
@@ -835,7 +1017,12 @@ export interface RateLimitCounterResult {
 }
 
 export interface RateLimitStore {
-  increment(key: string, windowMs: number, nowMs: number): Promise<RateLimitCounterResult>;
+  increment(
+    key: string,
+    windowMs: number,
+    nowMs: number,
+    limit?: number,
+  ): Promise<RateLimitCounterResult>;
 }
 
 export interface RateLimitDecision {
@@ -847,32 +1034,77 @@ export interface RateLimitDecision {
 }
 
 export function createMemoryRateLimitStore(maxEntries = 10_000): RateLimitStore {
-  const buckets = new Map<string, { count: number; resetAtMs: number }>();
+  const buckets = new Map<string, { timestamps: number[]; windowMs: number }>();
+
+  const pruneBucket = (timestamps: number[], cutoffMs: number): number[] => {
+    let firstValid = 0;
+    while (firstValid < timestamps.length && timestamps[firstValid]! <= cutoffMs) {
+      firstValid += 1;
+    }
+    return firstValid === 0 ? timestamps : timestamps.slice(firstValid);
+  };
 
   return {
-    async increment(key: string, windowMs: number, nowMs: number): Promise<RateLimitCounterResult> {
+    async increment(
+      key: string,
+      windowMs: number,
+      nowMs: number,
+      limit?: number,
+    ): Promise<RateLimitCounterResult> {
+      const cutoffMs = nowMs - windowMs;
       const existing = buckets.get(key);
-      if (!existing || existing.resetAtMs <= nowMs) {
+      const active = existing ? pruneBucket(existing.timestamps, cutoffMs) : [];
+
+      if (active.length === 0) {
         if (buckets.size >= maxEntries) {
           for (const [entryKey, entry] of buckets.entries()) {
-            if (entry.resetAtMs <= nowMs) {
+            const lastTs = entry.timestamps[entry.timestamps.length - 1];
+            if (lastTs === undefined || lastTs <= nowMs - entry.windowMs) {
               buckets.delete(entryKey);
             }
           }
+          // If still at capacity, evict the lowest-count (tie-break earliest expiry)
+          // entry so a flood of single-hit keys cannot evict actively blocked buckets.
           if (buckets.size >= maxEntries) {
-            const oldestKey = buckets.keys().next().value;
-            if (oldestKey !== undefined) {
-              buckets.delete(oldestKey);
+            let victimKey: string | undefined;
+            let victimCount = Number.POSITIVE_INFINITY;
+            let victimReset = Number.POSITIVE_INFINITY;
+            for (const [entryKey, entry] of buckets.entries()) {
+              const entryCutoff = nowMs - entry.windowMs;
+              const activeCount = pruneBucket(entry.timestamps, entryCutoff).length;
+              const entryReset = (entry.timestamps[0] ?? nowMs) + entry.windowMs;
+              if (
+                activeCount < victimCount ||
+                (activeCount === victimCount && entryReset < victimReset)
+              ) {
+                victimCount = activeCount;
+                victimReset = entryReset;
+                victimKey = entryKey;
+              }
+            }
+            if (victimKey !== undefined) {
+              buckets.delete(victimKey);
             }
           }
         }
-        const resetAtMs = nowMs + windowMs;
-        buckets.set(key, { count: 1, resetAtMs });
-        return { count: 1, resetAtMs };
+        buckets.set(key, { timestamps: [nowMs], windowMs });
+        return { count: 1, resetAtMs: nowMs + windowMs };
       }
 
-      existing.count += 1;
-      return { count: existing.count, resetAtMs: existing.resetAtMs };
+      if (limit !== undefined && limit > 0 && active.length >= limit) {
+        buckets.set(key, { timestamps: active, windowMs });
+        return {
+          count: active.length + 1,
+          resetAtMs: active[0]! + windowMs,
+        };
+      }
+
+      active.push(nowMs);
+      buckets.set(key, { timestamps: active, windowMs });
+      return {
+        count: active.length,
+        resetAtMs: active[0]! + windowMs,
+      };
     },
   };
 }
@@ -885,7 +1117,12 @@ export async function evaluateRateLimit(input: {
   nowMs?: number;
 }): Promise<RateLimitDecision> {
   const nowMs = input.nowMs ?? Date.now();
-  const { count, resetAtMs } = await input.store.increment(input.key, input.windowMs, nowMs);
+  const { count, resetAtMs } = await input.store.increment(
+    input.key,
+    input.windowMs,
+    nowMs,
+    input.limit,
+  );
   const allowed = count <= input.limit;
   const remaining = Math.max(0, input.limit - count);
   const retryAfterSec = Math.max(1, Math.ceil((resetAtMs - nowMs) / 1000));

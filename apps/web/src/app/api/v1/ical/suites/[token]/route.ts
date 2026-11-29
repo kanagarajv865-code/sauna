@@ -5,17 +5,43 @@ import {
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
 import { sanitizeContentDispositionFilename } from "@privesauna/shared";
+import {
+  buildRateLimitNextResponse,
+  checkRequestRateLimit,
+  hashRateLimitSubject,
+} from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ token: string }> },
 ) {
+  const ipDecision = await checkRequestRateLimit({
+    request,
+    scope: "ical-feed-ip",
+    limit: 30,
+    windowMs: 60_000,
+  });
+  if (!ipDecision.allowed) {
+    return buildRateLimitNextResponse(ipDecision);
+  }
+
   const { token: rawParam } = await context.params;
   const rawToken = rawParam.replace(/\.ics$/i, "").trim();
   if (!rawToken || rawToken.length < 16) {
     return new NextResponse("Not Found", { status: 404 });
+  }
+
+  const tokenDecision = await checkRequestRateLimit({
+    request,
+    scope: "ical-feed-token",
+    limit: 20,
+    windowMs: 60_000,
+    subjectKey: hashRateLimitSubject(rawToken),
+  });
+  if (!tokenDecision.allowed) {
+    return buildRateLimitNextResponse(tokenDecision);
   }
 
   const tokenHash = hashOpaqueToken(rawToken);

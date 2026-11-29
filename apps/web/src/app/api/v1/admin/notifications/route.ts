@@ -3,6 +3,7 @@ import { prisma } from "@privesauna/db";
 import { resendNotificationLog, sweepDueNotifications } from "@privesauna/notifications";
 import { ApiError, assertAdminAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +60,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return runApiHandler(async () => {
     const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+
+    await enforceRateLimit({
+      request,
+      scope: "admin-notifications-post",
+      limit: 15,
+      windowMs: 60_000,
+      subjectKey: principal.userId,
+    });
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = actionSchema.safeParse(body);

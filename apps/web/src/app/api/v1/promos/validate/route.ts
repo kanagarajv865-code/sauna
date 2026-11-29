@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 import { computePromoDiscountCents } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -14,6 +15,21 @@ const validateSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimits([
+      {
+        request,
+        scope: "promos-validate-min",
+        limit: 15,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "promos-validate-hour",
+        limit: 60,
+        windowMs: 60 * 60_000,
+      },
+    ]);
+
     const body: unknown = await request.json().catch(() => null);
     const parsed = validateSchema.safeParse(body);
     if (!parsed.success) {

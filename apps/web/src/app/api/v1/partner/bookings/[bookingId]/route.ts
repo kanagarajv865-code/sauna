@@ -9,6 +9,7 @@ import {
 import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { notifyBookingCancelled } from "@/lib/booking-notifications";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,22 @@ export async function PATCH(
     }
 
     assertPartnerOrgAccess(principal, booking.partnerOrgId);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-booking-action-ip",
+        limit: 30,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-booking-action-user",
+        limit: 20,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+    ]);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = partnerBookingActionSchema.safeParse(body);

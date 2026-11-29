@@ -3,10 +3,21 @@ import { NextResponse } from "next/server";
 import { checkRedisHealth } from "@privesauna/booking-engine";
 import { checkDatabaseHealth } from "@privesauna/db";
 import { auditProductionReadiness, getSwitchoverStatus, parseEnv } from "@privesauna/shared";
+import { buildRateLimitNextResponse, checkRequestRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
+  const decision = await checkRequestRateLimit({
+    request,
+    scope: "health-check",
+    limit: 120,
+    windowMs: 60_000,
+  });
+  if (!decision.allowed) {
+    return buildRateLimitNextResponse(decision);
+  }
+
   const requestId = crypto.randomUUID();
   const env = parseEnv();
   const [db, redis] = await Promise.all([

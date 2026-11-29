@@ -6,6 +6,7 @@ import {
 } from "@privesauna/payments";
 import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,14 @@ export async function POST(
   return runApiHandler(async () => {
     const { bookingId } = await context.params;
     const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+
+    await enforceRateLimit({
+      request,
+      scope: "admin-refunds-post",
+      limit: 20,
+      windowMs: 60_000,
+      subjectKey: principal.userId,
+    });
 
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey) {

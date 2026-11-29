@@ -4,6 +4,7 @@ import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertAuthenticated } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,22 @@ export async function POST(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
     assertAuthenticated(principal);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "gdpr-delete-ip",
+        limit: 10,
+        windowMs: 60 * 60_000,
+      },
+      {
+        request,
+        scope: "gdpr-delete-user",
+        limit: 5,
+        windowMs: 60 * 60_000,
+        subjectKey: principal.userId,
+      },
+    ]);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = deleteSchema.safeParse(body);

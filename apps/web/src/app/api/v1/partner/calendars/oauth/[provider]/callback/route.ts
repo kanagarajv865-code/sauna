@@ -9,6 +9,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +52,25 @@ export async function GET(
     }
 
     assertPartnerOrgAccess(principal, state.partnerOrgId);
+    if (state.userId !== principal!.userId) {
+      throw new ApiError(403, "FORBIDDEN", "OAuth-state behoort tot een andere sessie.");
+    }
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-oauth-callback-ip",
+        limit: 15,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-oauth-callback-user",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+    ]);
 
     const env = parseEnv();
     const adapter = createCalendarAdapter(provider, env);

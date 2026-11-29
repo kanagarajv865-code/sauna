@@ -2,7 +2,7 @@ import { syncInboundConnection } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +29,23 @@ export async function POST(
     }
 
     assertPartnerOrgAccess(principal, conn.partnerOrgId);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-calendar-sync-user",
+        limit: 15,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+      {
+        request,
+        scope: "partner-calendar-sync-conn",
+        limit: 6,
+        windowMs: 60_000,
+        subjectKey: conn.id,
+      },
+    ]);
 
     const url = new URL(request.url);
     const forceFullReconcile = url.searchParams.get("full") === "true";

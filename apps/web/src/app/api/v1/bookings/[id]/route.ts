@@ -1,4 +1,4 @@
-import crypto from "node:crypto";
+import { verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
   ApiError,
@@ -7,18 +7,22 @@ import {
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
-
-function hashSessionToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "bookings-get",
+      limit: 60,
+      windowMs: 60_000,
+    });
+
     const { id } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     const url = new URL(request.url);
@@ -48,11 +52,7 @@ export async function GET(
     const isPartner =
       principal !== null && canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId);
     const isAdmin = principal !== null && isAdminRole(principal.platformRole);
-    const isGuest =
-      booking.hold?.sessionTokenHash !== null &&
-      booking.hold?.sessionTokenHash !== undefined &&
-      sessionToken !== null &&
-      hashSessionToken(sessionToken) === booking.hold.sessionTokenHash;
+    const isGuest = verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
 
     if (!isOwner && !isPartner && !isAdmin && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze boeking.");
