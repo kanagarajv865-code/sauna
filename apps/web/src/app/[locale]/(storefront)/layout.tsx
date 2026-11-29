@@ -2,6 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { Button } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import { CookiePreferencesTrigger } from "@/components/consent/consent-banner";
 import { getServerAuthPrincipal } from "@/lib/rbac";
 
 export default async function StorefrontLayout({
@@ -33,6 +34,15 @@ export default async function StorefrontLayout({
             </Link>
             <Link href="/zoeken" className="transition-colors hover:text-charcoal">
               {nav("search")}
+            </Link>
+            <Link href="/cadeaubon" className="transition-colors hover:text-charcoal">
+              {nav("giftVoucher")}
+            </Link>
+            <Link href="/hoe-werkt-het" className="transition-colors hover:text-charcoal">
+              {nav("howItWorks")}
+            </Link>
+            <Link href="/partner-worden" className="transition-colors hover:text-charcoal">
+              {nav("becomePartner")}
             </Link>
             {principal ? (
               <Link href="/account" className="transition-colors hover:text-charcoal">
@@ -72,15 +82,30 @@ export default async function StorefrontLayout({
             <p className="font-serif text-lg text-charcoal">{brand("name")}</p>
             <p className="mt-1 text-xs">{home("footerNote")}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-6 text-xs">
+          <div className="flex flex-wrap items-center gap-5 text-xs">
             <Link href="/zoeken" className="hover:text-charcoal">
               {nav("search")}
             </Link>
+            <Link href="/cadeaubon" className="hover:text-charcoal">
+              {nav("giftVoucher")}
+            </Link>
+            <Link href="/hoe-werkt-het" className="hover:text-charcoal">
+              {nav("howItWorks")}
+            </Link>
+            <Link href="/partner-worden" className="hover:text-charcoal">
+              {nav("becomePartner")}
+            </Link>
+            <Link href="/regio/amsterdam" className="hover:text-charcoal">
+              Amsterdam
+            </Link>
+            <Link href="/regio/utrecht" className="hover:text-charcoal">
+              Utrecht
+            </Link>
+            <Link href="/regio/veluwe" className="hover:text-charcoal">
+              Veluwe
+            </Link>
             <Link href="/account" className="hover:text-charcoal">
               {nav("account")}
-            </Link>
-            <Link href="/inloggen" className="hover:text-charcoal">
-              {nav("signIn")}
             </Link>
             <Link href="/partner" className="hover:text-charcoal">
               {nav("partnerPortal")}
@@ -88,6 +113,7 @@ export default async function StorefrontLayout({
             <Link href="/admin" className="hover:text-charcoal">
               {nav("adminConsole")}
             </Link>
+            <CookiePreferencesTrigger label={nav("cookiePreferences")} />
           </div>
         </div>
       </footer>

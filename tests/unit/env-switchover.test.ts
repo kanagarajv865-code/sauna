@@ -18,6 +18,7 @@ describe("Env-driven switchover adapters", () => {
     expect(status.storageProvider).toBe("local");
     expect(status.mapsProvider).toBe("stub");
     expect(status.calendarProviderMode).toBe("stub");
+    expect(status.analyticsProvider).toBe("stub");
 
     const policy = resolveBookingPolicy(env);
     expect(policy).toEqual({

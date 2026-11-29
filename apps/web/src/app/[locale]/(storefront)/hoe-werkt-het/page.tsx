@@ -1,0 +1,143 @@
+import type { Metadata } from "next";
+import { parseEnv } from "@privesauna/shared";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
+import { Link } from "@/i18n/navigation";
+import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@/lib/seo";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  return {
+    title: "Hoe werkt EigenSauna? — Privé sauna boeken met live beschikbaarheid",
+    description:
+      "In 3 stappen een volledig besloten privé sauna in Nederland boeken. Gegarandeerde 30-minuten schoonmaakbuffer, transparante all-in prijzen en directe bevestiging.",
+    alternates: {
+      canonical: `${baseUrl}/${locale}/hoe-werkt-het`,
+      languages: {
+        nl: `${baseUrl}/nl/hoe-werkt-het`,
+        en: `${baseUrl}/en/hoe-werkt-het`,
+        de: `${baseUrl}/de/hoe-werkt-het`,
+      },
+    },
+  };
+}
+
+const STEPS = [
+  {
+    step: "01",
+    title: "Kies locatie, faciliteiten en live tijdslot",
+    body: "Filter op plaats, straal, Finse sauna, jacuzzi, zwembad of infrarood. Elk getoond tijdslot komt rechtstreeks uit onze live suite-agenda zonder vertraagde aanvragen.",
+  },
+  {
+    step: "02",
+    title: "Directe reservering zonder dubbele boekingen",
+    body: "Tijdens het afrekenen houden we jouw suite 12 minuten exclusief voor je vast. Tussen twee gasten rekenen we standaard minimaal 30 minuten schoonmaaktijd.",
+  },
+  {
+    step: "03",
+    title: "Transparante all-in prijs & directe bevestiging",
+    body: "Je ziet vooraf exact het totaalbedrag inclusief extra gasten, gekozen duur en 21% btw. Na betaling ontvang je direct je bevestiging, aankomstinstructies en btw-factuur.",
+  },
+];
+
+const FAQS = [
+  {
+    question: "Is een suite op EigenSauna echt 100% privé?",
+    answer:
+      "Ja. Elke boeking reserveert de volledige wellness suite exclusief voor jouw gezelschap. Er zijn geen andere gasten aanwezig tijdens jouw sessie.",
+  },
+  {
+    question: "Hoe voorkomt EigenSauna dubbele boekingen?",
+    answer:
+      "Onze boekingsengine blokkeert tijdslots op suite-niveau direct in PostgreSQL met automatische schoonmaakbuffers en tweerichtings-synchronisatie met partneragenda's.",
+  },
+  {
+    question: "Zijn alle prijzen inclusief btw en schoonmaak?",
+    answer:
+      "Ja, elke getoonde prijs is een transparante all-in prijs inclusief 21% btw. Eventuele optionele extra's zoals badjassen of arrangementen kies je zelf tijdens het boeken.",
+  },
+  {
+    question: "Kan ik een cadeaubon of vriendencode gebruiken?",
+    answer:
+      "Zeker. EigenSauna cadeaubonnen (2 jaar geldig) en vriendencodes (€15 voordeel) kunnen direct worden gevalideerd en toegepast bij het afrekenen.",
+  },
+];
+
+export default async function HowItWorksPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
+    { name: "Hoe werkt het", url: `${baseUrl}/${locale}/hoe-werkt-het` },
+  ]);
+  const faqJsonLd = buildFaqJsonLd(FAQS);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+      />
+
+      <section className="max-w-3xl space-y-4">
+        <Badge tone="bronze">Hoe werkt EigenSauna</Badge>
+        <h1 className="font-serif text-4xl leading-tight text-charcoal sm:text-5xl">
+          Privé wellness boeken zonder gedoe, wachttijden of verborgen toeslagen.
+        </h1>
+        <p className="text-base leading-relaxed text-ink-muted">
+          EigenSauna verbindt je rechtstreeks met de live beschikbaarheid van geselecteerde privé
+          sauna suites door heel Nederland.
+        </p>
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Button asChild>
+            <Link href="/zoeken">Bekijk live beschikbaarheid</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/cadeaubon">Geef een cadeaubon cadeau</Link>
+          </Button>
+        </div>
+      </section>
+
+      <section className="grid gap-6 md:grid-cols-3">
+        {STEPS.map((item) => (
+          <Card key={item.step}>
+            <CardHeader>
+              <span className="font-serif text-3xl text-bronze">{item.step}</span>
+              <CardTitle className="mt-2">{item.title}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm leading-relaxed text-ink-muted">{item.body}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="font-serif text-3xl text-charcoal">Veelgestelde vragen</h2>
+        <div className="grid gap-4 md:grid-cols-2">
+          {FAQS.map((faq) => (
+            <Card key={faq.question}>
+              <CardHeader>
+                <CardTitle className="text-base">{faq.question}</CardTitle>
+                <CardDescription className="pt-1 leading-relaxed">{faq.answer}</CardDescription>
+              </CardHeader>
+            </Card>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

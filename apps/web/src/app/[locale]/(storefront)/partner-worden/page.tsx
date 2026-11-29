@@ -1,0 +1,121 @@
+import type { Metadata } from "next";
+import { parseEnv } from "@privesauna/shared";
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@privesauna/ui";
+import { Link } from "@/i18n/navigation";
+import { buildBreadcrumbJsonLd } from "@/lib/seo";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale } = await params;
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  return {
+    title: "Partner worden bij EigenSauna — Meer bezetting, nul dubbele boekingen",
+    description:
+      "Sluit jouw privé sauna of wellness suite aan op EigenSauna. Tweerichtings-kalendersynchronisatie, automatische btw-facturatie, SEPA-uitbetalingen en volledige controle over tarieven.",
+    alternates: {
+      canonical: `${baseUrl}/${locale}/partner-worden`,
+      languages: {
+        nl: `${baseUrl}/nl/partner-worden`,
+        en: `${baseUrl}/en/partner-worden`,
+        de: `${baseUrl}/de/partner-worden`,
+      },
+    },
+  };
+}
+
+const BENEFITS = [
+  {
+    title: "Gegarandeerde dubbele-boeking bescherming",
+    body: "Suite-tijdslots worden atomisch vergrendeld in PostgreSQL inclusief jouw ingestelde schoonmaakbuffer (standaard 30 minuten).",
+  },
+  {
+    title: "Tweerichtings Google, Microsoft & iCal sync",
+    body: "Koppel je bestaande agenda binnen twee minuten. Eigen boekingen blokkeren direct op EigenSauna en nieuwe EigenSauna-reserveringen verschijnen automatisch in jouw agenda.",
+  },
+  {
+    title: "Geautomatiseerde Nederlandse btw-facturen & SEPA",
+    body: "Heldere commissieafrekeningen per periode, automatische btw-specificatie voor gasten en overzichtelijke SEPA-uitbetalingen vanuit het partnerportaal.",
+  },
+  {
+    title: "Eigen huisregels, staffelprijzen & add-ons",
+    body: "Bepaal zelf piek- en daltarieven, extra gast-toeslagen, arrangementen (badjassen, fruit, massage-opties) en jouw gewenste annuleringsprofiel.",
+  },
+];
+
+export default async function BecomePartnerPage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
+    { name: "Partner worden", url: `${baseUrl}/${locale}/partner-worden` },
+  ]);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+      />
+
+      <section className="rounded-3xl border border-border bg-surface p-8 sm:p-12">
+        <div className="max-w-3xl space-y-4">
+          <Badge tone="sage">Voor privé sauna ondernemers</Badge>
+          <h1 className="font-serif text-4xl leading-tight text-charcoal sm:text-5xl">
+            Vul rustige uren met directe, betrouwbare online reserveringen.
+          </h1>
+          <p className="text-base leading-relaxed text-ink-muted">
+            EigenSauna is gebouwd rond de praktijk van Nederlandse privé sauna locaties: geen
+            handmatige bevestigingsmails, geen dubbele boekingen en volledige transparantie over
+            uitbetalingen en reviews.
+          </p>
+          <div className="flex flex-wrap gap-3 pt-2">
+            <Button asChild>
+              <Link href="/partner/onboarding">Start locatie-aanmelding</Link>
+            </Button>
+            <Button asChild variant="outline">
+              <Link href="/partner">Naar partnerportaal</Link>
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      <section className="grid gap-6 md:grid-cols-2">
+        {BENEFITS.map((item) => (
+          <Card key={item.title}>
+            <CardHeader>
+              <CardTitle>{item.title}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm leading-relaxed text-ink-muted">{item.body}</p>
+            </CardContent>
+          </Card>
+        ))}
+      </section>
+
+      <section className="rounded-2xl border border-border bg-surface/60 p-6 sm:p-8">
+        <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-serif text-2xl text-charcoal">
+              Klaar om jouw wellness suites live te zetten?
+            </h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Doorloop onze 5-staps onboarding met KvK-, IBAN- en agendakoppeling in minder dan 10
+              minuten.
+            </p>
+          </div>
+          <Button asChild variant="charcoal">
+            <Link href="/partner/onboarding">Locatie aanmelden</Link>
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
+}
