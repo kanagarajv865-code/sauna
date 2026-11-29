@@ -1,6 +1,9 @@
+import { isSafeMediaImageUrl } from "@privesauna/shared";
 import type { PublicLocationDetail } from "./storefront-shared";
 
 export type VenueVisualVariant = "sanctuary" | "timber" | "thermal" | "courtyard";
+
+export const MAX_GALLERY_SLIDES = 24;
 
 export interface GallerySlide {
   id: string;
@@ -39,45 +42,111 @@ export interface QuickDateOption {
   sublabel: string;
 }
 
-const FALLBACK_ARCHITECTURAL_FRAMES: ReadonlyArray<{
-  variant: VenueVisualVariant;
-  eyebrow: string;
-  caption: string;
-}> = [
-  {
-    variant: "sanctuary",
-    eyebrow: "Architectuur",
-    caption: "Volledig besloten wellness-architectuur met gedempt daglicht",
+export interface GallerySlideLabels {
+  coverEyebrow: string;
+  coverAlt: (location: string, city: string) => string;
+  impressionEyebrow: string;
+  impressionAlt: (location: string, index: number) => string;
+  impressionCaption: (location: string) => string;
+  suiteEyebrow: string;
+  suiteCaption: (suite: string, min: number, max: number) => string;
+  frames: Record<VenueVisualVariant, { eyebrow: string; caption: string }>;
+}
+
+const DEFAULT_NL_GALLERY_SLIDE_LABELS: GallerySlideLabels = {
+  coverEyebrow: "Hoofdimpressie",
+  coverAlt: (location, city) => `${location} in ${city} — privé sauna`,
+  impressionEyebrow: "Impressie",
+  impressionAlt: (location, index) => `${location} impressie ${index}`,
+  impressionCaption: (location) => `${location} — detailweergave`,
+  suiteEyebrow: "Privé suite",
+  suiteCaption: (suite, min, max) => `${suite} (${min}–${max} gasten)`,
+  frames: {
+    sanctuary: {
+      eyebrow: "Architectuur",
+      caption: "Volledig besloten wellness-architectuur met gedempt daglicht",
+    },
+    timber: {
+      eyebrow: "Finse warmte",
+      caption: "Natuurlijk cederhout en droge saunawarmte op privé-niveau",
+    },
+    thermal: {
+      eyebrow: "Water & rust",
+      caption: "Verwarmd bad en verstilde overgang tussen warm en koud",
+    },
+    courtyard: {
+      eyebrow: "Privacy & ritueel",
+      caption: "Ongestoord ontspannen met gegarandeerde schoonmaaktijd tussen sessies",
+    },
   },
-  {
-    variant: "timber",
-    eyebrow: "Finse warmte",
-    caption: "Natuurlijk cederhout en droge saunawarmte op privé-niveau",
-  },
-  {
-    variant: "thermal",
-    eyebrow: "Water & rust",
-    caption: "Verwarmd bad en verstilde overgang tussen warm en koud",
-  },
-  {
-    variant: "courtyard",
-    eyebrow: "Privacy & ritueel",
-    caption: "Ongestoord ontspannen met gegarandeerde schoonmaaktijd tussen sessies",
-  },
+};
+
+export type LightboxKeyAction =
+  | { type: "goto"; index: number }
+  | { type: "close" }
+  | { type: "noop" };
+
+export function resolveGalleryLightboxKey(
+  key: string,
+  index: number,
+  total: number,
+): LightboxKeyAction {
+  if (total <= 0) return { type: "noop" };
+  switch (key) {
+    case "Escape":
+      return { type: "close" };
+    case "ArrowLeft":
+      return { type: "goto", index: (index - 1 + total) % total };
+    case "ArrowRight":
+      return { type: "goto", index: (index + 1) % total };
+    case "Home":
+      return { type: "goto", index: 0 };
+    case "End":
+      return { type: "goto", index: total - 1 };
+    default:
+      return { type: "noop" };
+  }
+}
+
+const FALLBACK_VARIANTS: readonly VenueVisualVariant[] = [
+  "sanctuary",
+  "timber",
+  "thermal",
+  "courtyard",
 ];
 
-export function buildGallerySlides(location: PublicLocationDetail): GallerySlide[] {
+function cleanAltText(raw: string | null | undefined, fallback: string): string {
+  const trimmed = raw?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed.slice(0, 180) : fallback;
+}
+
+export function buildGallerySlides(
+  location: PublicLocationDetail,
+  labels: GallerySlideLabels = DEFAULT_NL_GALLERY_SLIDE_LABELS,
+): GallerySlide[] {
   const slides: GallerySlide[] = [];
   const seenUrls = new Set<string>();
 
-  if (location.coverImageUrl) {
-    seenUrls.add(location.coverImageUrl);
+  const tryAddUrl = (rawUrl: string | null | undefined): string | null => {
+    const trimmed = rawUrl?.trim() ?? "";
+    if (!trimmed || seenUrls.has(trimmed) || !isSafeMediaImageUrl(trimmed)) {
+      return null;
+    }
+    if (slides.length >= MAX_GALLERY_SLIDES) {
+      return null;
+    }
+    seenUrls.add(trimmed);
+    return trimmed;
+  };
+
+  const coverUrl = tryAddUrl(location.coverImageUrl);
+  if (coverUrl) {
     slides.push({
       id: "cover",
-      imageUrl: location.coverImageUrl,
-      alt: `${location.name} — hoofdfoto`,
-      caption: `${location.name} in ${location.city}`,
-      eyebrow: "Hoofdimpressie",
+      imageUrl: coverUrl,
+      alt: labels.coverAlt(location.name, location.city),
+      caption: `${location.name} · ${location.city}`,
+      eyebrow: labels.coverEyebrow,
       slugSeed: `${location.slug}-cover`,
       variant: "sanctuary",
     });
@@ -85,58 +154,58 @@ export function buildGallerySlides(location: PublicLocationDetail): GallerySlide
 
   for (let i = 0; i < location.gallery.length; i++) {
     const item = location.gallery[i]!;
-    if (!item.url || seenUrls.has(item.url)) continue;
-    seenUrls.add(item.url);
+    const safeUrl = tryAddUrl(item.url);
+    if (!safeUrl) continue;
+    const alt = cleanAltText(item.alt, labels.impressionAlt(location.name, slides.length + 1));
     slides.push({
       id: `gallery-${i}`,
-      imageUrl: item.url,
-      alt: item.alt || `${location.name} impressie ${i + 1}`,
-      caption: item.alt || `${location.name} — detailweergave`,
-      eyebrow: "Impressie",
+      imageUrl: safeUrl,
+      alt,
+      caption: item.alt?.trim() ? alt : labels.impressionCaption(location.name),
+      eyebrow: labels.impressionEyebrow,
       slugSeed: `${location.slug}-g-${i}`,
-      variant: FALLBACK_ARCHITECTURAL_FRAMES[i % FALLBACK_ARCHITECTURAL_FRAMES.length]!.variant,
+      variant: FALLBACK_VARIANTS[i % FALLBACK_VARIANTS.length]!,
     });
   }
 
   for (let i = 0; i < location.suites.length; i++) {
     const suite = location.suites[i]!;
-    if (suite.coverImageUrl && !seenUrls.has(suite.coverImageUrl)) {
-      seenUrls.add(suite.coverImageUrl);
-      slides.push({
-        id: `suite-photo-${suite.id}`,
-        imageUrl: suite.coverImageUrl,
-        alt: `${suite.name} — ${location.name}`,
-        caption: `${suite.name} (${suite.minGuests}–${suite.maxGuests} gasten)`,
-        eyebrow: "Privé suite",
-        slugSeed: `${location.slug}-${suite.slug}`,
-        variant: FALLBACK_ARCHITECTURAL_FRAMES[(i + 1) % FALLBACK_ARCHITECTURAL_FRAMES.length]!.variant,
-      });
-    }
+    const safeUrl = tryAddUrl(suite.coverImageUrl);
+    if (!safeUrl) continue;
+    slides.push({
+      id: `suite-photo-${suite.id}`,
+      imageUrl: safeUrl,
+      alt: `${suite.name} — ${location.name}`,
+      caption: labels.suiteCaption(suite.name, suite.minGuests, suite.maxGuests),
+      eyebrow: labels.suiteEyebrow,
+      slugSeed: `${location.slug}-${suite.slug}`,
+      variant: FALLBACK_VARIANTS[(i + 1) % FALLBACK_VARIANTS.length]!,
+    });
   }
 
-  // Ensure a cohesive 5-frame quiet-luxury editorial grid even when a partner hasn't uploaded photos yet.
+  // Ensure a cohesive 5-frame quiet-luxury editorial grid with zero blank gaps for 0–4 photos.
   let frameIdx = 0;
   while (slides.length < 5) {
     const suiteRef = location.suites[frameIdx % Math.max(1, location.suites.length)];
-    const spec =
-      FALLBACK_ARCHITECTURAL_FRAMES[frameIdx % FALLBACK_ARCHITECTURAL_FRAMES.length]!;
+    const variant = FALLBACK_VARIANTS[frameIdx % FALLBACK_VARIANTS.length]!;
+    const spec = labels.frames[variant];
     const isHero = slides.length === 0;
     slides.push({
       id: `architectural-${frameIdx}`,
       imageUrl: null,
       alt: isHero
-        ? `${location.name} in ${location.city}`
+        ? labels.coverAlt(location.name, location.city)
         : suiteRef
           ? `${suiteRef.name} — ${spec.eyebrow}`
           : `${location.name} — ${spec.eyebrow}`,
       caption: isHero
         ? `${location.name} · ${location.city}`
         : suiteRef && frameIdx > 0 && frameIdx <= location.suites.length
-          ? `${suiteRef.name} · ${suiteRef.minGuests}–${suiteRef.maxGuests} gasten`
+          ? labels.suiteCaption(suiteRef.name, suiteRef.minGuests, suiteRef.maxGuests)
           : spec.caption,
       eyebrow: isHero ? location.city : spec.eyebrow,
       slugSeed: `${location.slug}-frame-${frameIdx}`,
-      variant: spec.variant,
+      variant,
     });
     frameIdx++;
   }

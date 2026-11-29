@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import { Badge } from "@privesauna/ui";
 import {
   EUROPE_AMSTERDAM_TZ,
@@ -119,7 +120,34 @@ export default async function LocationDetailPage({
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
 
-  const gallerySlides = buildGallerySlides(location);
+  const tGallery = await getTranslations("gallery");
+  const gallerySlides = buildGallerySlides(location, {
+    coverEyebrow: tGallery("coverEyebrow"),
+    coverAlt: (name, city) => tGallery("coverAlt", { location: name, city }),
+    impressionEyebrow: tGallery("impressionEyebrow"),
+    impressionAlt: (name, index) => tGallery("impressionAlt", { location: name, index }),
+    impressionCaption: (name) => tGallery("impressionCaption", { location: name }),
+    suiteEyebrow: tGallery("suiteEyebrow"),
+    suiteCaption: (suite, min, max) => tGallery("suiteCaption", { suite, min, max }),
+    frames: {
+      sanctuary: {
+        eyebrow: tGallery("frameSanctuaryEyebrow"),
+        caption: tGallery("frameSanctuaryCaption"),
+      },
+      timber: {
+        eyebrow: tGallery("frameTimberEyebrow"),
+        caption: tGallery("frameTimberCaption"),
+      },
+      thermal: {
+        eyebrow: tGallery("frameThermalEyebrow"),
+        caption: tGallery("frameThermalCaption"),
+      },
+      courtyard: {
+        eyebrow: tGallery("frameCourtyardEyebrow"),
+        caption: tGallery("frameCourtyardCaption"),
+      },
+    },
+  });
 
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:py-10">

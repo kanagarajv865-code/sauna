@@ -388,5 +388,38 @@
         "body": "Er ging iets onverwachts mis tijdens het verwerken. Probeer het gerust nog eens."
       }
     }
+  },
+  "gallery": {
+    "sectionAria": "Impressies van {location}",
+    "dialogAria": "Fotogalerij van {location}",
+    "allPhotos": "Alle {count} foto's",
+    "allImpressions": "Alle {count} impressies",
+    "morePhotos": "+{count}",
+    "suiteSingular": "privé suite",
+    "suitePlural": "privé suites",
+    "openPhotoAria": "Open foto {index} van {total}: {alt}",
+    "showSlideAria": "Toon impressie {index}: {alt}",
+    "goToSlideAria": "Ga naar impressie {index}: {alt}",
+    "counter": "Foto {index} van {total}",
+    "previous": "Vorige foto",
+    "next": "Volgende foto",
+    "close": "Sluiten",
+    "closeHint": "Esc",
+    "placeholderNote": "Sfeerimpressie — foto's volgen binnenkort",
+    "coverEyebrow": "Hoofdimpressie",
+    "coverAlt": "{location} in {city} — privé sauna",
+    "impressionEyebrow": "Impressie",
+    "impressionAlt": "{location} impressie {index}",
+    "impressionCaption": "{location} — detailweergave",
+    "suiteEyebrow": "Privé suite",
+    "suiteCaption": "{suite} ({min}–{max} gasten)",
+    "frameSanctuaryEyebrow": "Architectuur",
+    "frameSanctuaryCaption": "Volledig besloten wellness-architectuur met gedempt daglicht",
+    "frameTimberEyebrow": "Finse warmte",
+    "frameTimberCaption": "Natuurlijk cederhout en droge saunawarmte op privé-niveau",
+    "frameThermalEyebrow": "Water & rust",
+    "frameThermalCaption": "Verwarmd bad en verstilde overgang tussen warm en koud",
+    "frameCourtyardEyebrow": "Privacy & ritueel",
+    "frameCourtyardCaption": "Ongestoord ontspannen met gegarandeerde schoonmaaktijd tussen sessies"
   }
 }
