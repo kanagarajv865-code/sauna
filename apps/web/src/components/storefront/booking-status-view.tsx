@@ -143,18 +143,16 @@ interface BookingDetailPayload {
   };
 }
 
-const STATUS_BADGE: Record<
-  string,
-  { label: string; tone: "sage" | "bronze" | "ochre" | "terracotta" | "sand" }
-> = {
-  CONFIRMED: { label: "Bevestigd", tone: "sage" },
-  COMPLETED: { label: "Afgerond", tone: "sage" },
-  PENDING_PAYMENT: { label: "Wacht op betaling", tone: "ochre" },
-  CANCELLED_BY_CUSTOMER: { label: "Geannuleerd door jou", tone: "sand" },
-  CANCELLED_BY_PARTNER: { label: "Geannuleerd door locatie", tone: "terracotta" },
-  CANCELLED_BY_ADMIN: { label: "Geannuleerd", tone: "terracotta" },
-  EXPIRED: { label: "Verlopen", tone: "terracotta" },
-  REFUNDED: { label: "Terugbetaald", tone: "bronze" },
+const STATUS_TONE: Record<string, "sage" | "bronze" | "ochre" | "terracotta" | "sand"> = {
+  CONFIRMED: "sage",
+  COMPLETED: "sage",
+  PENDING_PAYMENT: "ochre",
+  CANCELLED_BY_CUSTOMER: "sand",
+  CANCELLED_BY_PARTNER: "terracotta",
+  CANCELLED_BY_ADMIN: "terracotta",
+  EXPIRED: "terracotta",
+  NO_SHOW: "terracotta",
+  REFUNDED: "bronze",
 };
 
 const SANDBOX_METHODS = [
@@ -201,6 +199,7 @@ export function BookingStatusView({
   const locale = useLocale();
   const tLoading = useTranslations("states.loading");
   const tApiError = useTranslations("states.apiError");
+  const t = useTranslations("booking");
   const [data, setData] = React.useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
@@ -330,7 +329,7 @@ export function BookingStatusView({
         }
         setActionMessage({
           tone: "error",
-          text: json.error?.message ?? "Sandbox-simulatie mislukt.",
+          text: json.error?.message ?? t("simError"),
         });
         return;
       }
@@ -338,17 +337,17 @@ export function BookingStatusView({
       if (reconciledOutcome === "AUTO_REFUNDED") {
         setActionMessage({
           tone: "warning",
-          text: "Je betaling kwam binnen nadat het tijdslot was vergeven en is automatisch terugbetaald.",
+          text: t("simAutoRefundedMessage"),
         });
       } else if (reconciledOutcome === "LATE_PAYMENT_REACQUIRED") {
         setActionMessage({
           tone: "success",
-          text: "Sandbox-betaling geslaagd. Het tijdslot was nog vrij en je boeking is alsnog bevestigd.",
+          text: t("simLateReacquiredMessage"),
         });
       } else if (reconciledOutcome === "BOOKING_CONFIRMED" || outcome === "paid") {
         setActionMessage({
           tone: "success",
-          text: "Sandbox-betaling geslaagd. Je boeking is direct bevestigd.",
+          text: t("simPaidMessage"),
         });
       } else if (outcome === "canceled") {
         setActionMessage({
@@ -372,7 +371,7 @@ export function BookingStatusView({
       setFailedAction({ type: "stub_simulate", externalPaymentId, outcome });
       setActionMessage({
         tone: "error",
-        text: err instanceof Error ? err.message : "Simulatie mislukt.",
+        text: err instanceof Error ? err.message : t("simError"),
       });
     } finally {
       setBusyAction(null);
@@ -426,7 +425,7 @@ export function BookingStatusView({
         }
         setActionMessage({
           tone: "error",
-          text: json.error?.message ?? "Nieuwe betaling starten mislukt.",
+          text: json.error?.message ?? t("paymentStartError"),
         });
         return;
       }
@@ -445,7 +444,7 @@ export function BookingStatusView({
       setFailedAction({ type: "start_payment" });
       setActionMessage({
         tone: "error",
-        text: err instanceof Error ? err.message : "Betaling starten mislukt.",
+        text: err instanceof Error ? err.message : t("paymentStartError"),
       });
     } finally {
       setBusyAction(null);
@@ -493,7 +492,9 @@ export function BookingStatusView({
   }
 
   const { booking, paymentsProvider } = data;
-  const badge = STATUS_BADGE[booking.status] ?? { label: booking.status, tone: "sand" as const };
+  const statusKey = `status_${booking.status}`;
+  const statusLabel = t.has(statusKey) ? t(statusKey) : t("statusUnknown");
+  const statusTone = STATUS_TONE[booking.status] ?? ("sand" as const);
   const isConfirmed = booking.status === "CONFIRMED" || booking.status === "COMPLETED";
   const isPending = booking.status === "PENDING_PAYMENT";
   const isCancelledOrExpired =
@@ -587,11 +588,11 @@ export function BookingStatusView({
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={badge.tone}>{badge.label}</Badge>
+              <Badge tone={statusTone}>{statusLabel}</Badge>
               <button
                 type="button"
                 onClick={() => void handleCopyBookingNumber(booking.bookingNumber)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1 font-mono text-xs font-medium text-charcoal transition-colors hover:border-bronze"
+                className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1 font-mono text-xs font-medium text-charcoal transition-colors hover:border-bronze focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 title="Kopieer boekingsnummer"
               >
                 <span>{booking.bookingNumber}</span>
@@ -611,7 +612,7 @@ export function BookingStatusView({
                 ? "Je privé sauna is gereserveerd"
                 : isPending
                   ? "Rond je betaling af"
-                  : `Boeking ${booking.bookingNumber}`}
+                  : t("heading", { number: booking.bookingNumber })}
             </h1>
 
             <p className="flex flex-wrap items-center gap-1.5 text-sm text-charcoal-soft">
@@ -651,7 +652,7 @@ export function BookingStatusView({
               </>
             ) : null}
             <Button asChild variant="outline" size="sm">
-              <Link href="/account">Mijn boekingen</Link>
+              <Link href="/account">{t("myBookings")}</Link>
             </Button>
             {isCancelledOrExpired ? (
               <Button asChild size="sm">
@@ -662,7 +663,7 @@ export function BookingStatusView({
               </Button>
             ) : (
               <Button asChild variant="outline" size="sm">
-                <Link href={`/sauna/${booking.locationSlug}`}>Bekijk locatie</Link>
+                <Link href={`/sauna/${booking.locationSlug}`}>{t("viewLocation")}</Link>
               </Button>
             )}
           </div>
@@ -838,7 +839,7 @@ export function BookingStatusView({
         {/* Left: Reservation details & arrival checklist */}
         <Card className="min-w-0">
           <CardHeader className="border-b border-border/70 pb-4">
-            <CardTitle className="text-xl">Reserveringsdetails</CardTitle>
+            <CardTitle className="text-xl">{t("detailsTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5 pt-5">
             <dl className="space-y-3 text-sm">
@@ -922,7 +923,7 @@ export function BookingStatusView({
         {/* Right: Mathematically Consistent VAT-Inclusive Receipt, Payments & Invoices */}
         <Card className="min-w-0">
           <CardHeader className="border-b border-border/70 pb-4">
-            <CardTitle className="text-xl">Betaling &amp; factuur</CardTitle>
+            <CardTitle className="text-xl">{t("paymentTitle")}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4 pt-5 text-sm">
             <dl className="type-numeric space-y-2 text-xs">

@@ -58,17 +58,6 @@ import {
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
-const BOOKING_STATUS_LABEL: Record<string, string> = {
-  PENDING_PAYMENT: "Wacht op betaling",
-  CONFIRMED: "Bevestigd",
-  COMPLETED: "Afgerond",
-  CANCELLED_BY_CUSTOMER: "Geannuleerd",
-  CANCELLED_BY_PARTNER: "Geannuleerd door locatie",
-  CANCELLED_BY_ADMIN: "Geannuleerd",
-  EXPIRED: "Verlopen",
-  REFUNDED: "Terugbetaald",
-};
-
 interface HoldPayload {
   id: string;
   status: string;
@@ -163,6 +152,7 @@ export function CheckoutFunnel({
   const tLoading = useTranslations("states.loading");
   const tApiError = useTranslations("states.apiError");
   const tHoldAccess = useTranslations("states.holdAccess");
+  const bookingT = useTranslations("booking");
   const [hold, setHold] = React.useState<HoldPayload | null>(null);
   const [holdTotalSeconds, setHoldTotalSeconds] = React.useState<number>(720);
   const [loading, setLoading] = React.useState<boolean>(true);
@@ -588,8 +578,10 @@ export function CheckoutFunnel({
   }
 
   if (hold.booking) {
-    const bookingStatusLabel =
-      BOOKING_STATUS_LABEL[hold.booking.status] ?? hold.booking.status;
+    const statusKey = `status_${hold.booking.status}`;
+    const bookingStatusLabel = bookingT.has(statusKey)
+      ? bookingT(statusKey)
+      : bookingT("statusUnknown");
     const isTerminalUnavailable =
       hold.booking.status === "EXPIRED" ||
       hold.booking.status.startsWith("CANCELLED") ||

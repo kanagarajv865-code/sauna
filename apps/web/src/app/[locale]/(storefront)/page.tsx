@@ -105,15 +105,19 @@ export default async function StorefrontHomePage({
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);
   }
-  const [brand, home, searchResult] = await Promise.all([
+  const [brand, home, facilitiesT, searchResult] = await Promise.all([
     getTranslations("brand"),
     getTranslations("home"),
+    getTranslations("facilities"),
     searchPublicLocations({ sort: "recommended" }),
   ]);
 
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL;
   const orgJsonLd = buildOrganizationJsonLd(baseUrl);
   const webSiteJsonLd = buildWebSiteJsonLd(baseUrl, locale);
+
+  const getLocalizedFacility = (slug: string) =>
+    facilitiesT.has(slug) ? facilitiesT(slug) : getFacilityLabel(slug);
 
   const todayAmsterdam = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const featured = searchResult.locations.slice(0, 6);
@@ -484,7 +488,7 @@ export default async function StorefrontHomePage({
                               key={slug}
                               className="rounded-full border border-border/70 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft"
                             >
-                              {getFacilityLabel(slug)}
+                              {getLocalizedFacility(slug)}
                             </span>
                           ))}
                         </div>
@@ -572,7 +576,7 @@ export default async function StorefrontHomePage({
                               key={slug}
                               className="rounded-full border border-border/70 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft"
                             >
-                              {getFacilityLabel(slug)}
+                              {getLocalizedFacility(slug)}
                             </span>
                           ))}
                         </div>

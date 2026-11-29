@@ -45,4 +45,47 @@ describe("next-intl translation catalogs (nl, en, de)", () => {
       }
     }
   });
+
+  it("keeps customer-facing namespaces free of developer jargon and provides distinct error fallbacks", () => {
+    const customerNamespaces = [
+      "brand",
+      "nav",
+      "footer",
+      "home",
+      "facilities",
+      "policies",
+      "search",
+      "venue",
+      "checkout",
+      "booking",
+      "voucher",
+      "howItWorks",
+      "becomePartner",
+      "account",
+      "region",
+      "consent",
+      "auth",
+    ] as const;
+    const forbidden = /\b(PostgreSQL|RBAC|Consent Mode v2|analytics_storage|ad_storage|CSRF|stub-modus|sandbox|Hosted Checkout)\b|\/api\/v1\//i;
+
+    for (const [locale, bundle] of [
+      ["nl", nlMessages],
+      ["en", enMessages],
+      ["de", deMessages],
+    ] as const) {
+      for (const ns of customerNamespaces) {
+        const text = JSON.stringify(bundle[ns]);
+        expect(text, `Unexpected developer jargon in ${locale}.${ns}`).not.toMatch(forbidden);
+      }
+
+      // Dedicated error fallbacks must not reuse loading/action/success labels
+      expect(bundle.account.loadError).not.toBe(bundle.account.loading);
+      expect(bundle.account.cancelError).not.toBe(bundle.account.cancelling);
+      expect(bundle.account.reviewError).not.toBe(bundle.account.saving);
+      expect(bundle.account.deleteError).not.toBe(bundle.account.deleting);
+      expect(bundle.booking.loadError).not.toBe(bundle.booking.loading);
+      expect(bundle.booking.simError).not.toBe(bundle.booking.simUpdatedMessage);
+      expect(bundle.booking.paymentStartError).not.toBe(bundle.booking.startPayment);
+    }
+  });
 });

@@ -4,7 +4,7 @@ import { Suspense, useRef, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
-import { type AppLocale } from "@/i18n/routing";
+import { LOCALE_COOKIE_NAME, type AppLocale } from "@/i18n/routing";
 import { buildLocaleSwitchHref } from "@/i18n/urls";
 import { getNextRovingIndex } from "@/lib/a11y";
 import { LOCALE_OPTIONS } from "@/lib/nav-utils";
@@ -49,6 +49,10 @@ function LocaleSwitcherInner({
   function handleSelect(nextLocale: AppLocale) {
     if (nextLocale === currentLocale || isPending) {
       return;
+    }
+    if (typeof document !== "undefined") {
+      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${LOCALE_COOKIE_NAME}=${nextLocale}; Path=/; Max-Age=31536000; SameSite=Lax${secureAttr}`;
     }
     const search =
       typeof window !== "undefined" && window.location.search

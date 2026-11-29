@@ -23,7 +23,6 @@ import {
   isOfflineOrServerError,
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
-import { formatDurationNl } from "@/lib/storefront-shared";
 import {
   AccountBookingsSkeleton,
   ApiErrorState,
@@ -50,11 +49,28 @@ interface CustomerBookingItem {
   invoices: Array<{ id: string; invoiceNumber: string; invoiceType: string; totalCents: number }>;
 }
 
+const STATUS_TONE: Record<string, "sage" | "bronze" | "ochre" | "terracotta" | "sand"> = {
+  CONFIRMED: "sage",
+  COMPLETED: "sage",
+  PENDING_PAYMENT: "ochre",
+  CANCELLED_BY_CUSTOMER: "sand",
+  CANCELLED_BY_PARTNER: "terracotta",
+  CANCELLED_BY_ADMIN: "terracotta",
+  EXPIRED: "terracotta",
+  NO_SHOW: "terracotta",
+  REFUNDED: "bronze",
+};
+
 export function AccountDashboard({
   user,
 }: {
   user: { name: string; email: string; platformRole: string };
 }) {
+  const t = useTranslations("account");
+  const bookingT = useTranslations("booking");
+  const navT = useTranslations("nav");
+  const searchT = useTranslations("search");
+  const homeT = useTranslations("home");
   const router = useRouter();
   const tLoading = useTranslations("states.loading");
   const [tab, setTab] = React.useState<"bookings" | "privacy">("bookings");
@@ -86,13 +102,13 @@ export function AccountDashboard({
     try {
       const res = await authClient.signOut();
       if (res?.error) {
-        setError(res.error.message ?? "Uitloggen mislukt.");
+        setError(res.error.message ?? t("signOutError"));
         return;
       }
       router.push("/");
       router.refresh();
     } catch {
-      setError("Uitloggen mislukt.");
+      setError(t("signOutError"));
     } finally {
       setSigningOut(false);
     }
@@ -115,7 +131,7 @@ export function AccountDashboard({
         });
         setLoadErrorKind(kind);
         if (!isOfflineOrServerError(kind)) {
-          setError(json.error?.message ?? "Boekingen laden mislukt.");
+          setError(json.error?.message ?? t("loadError"));
         }
         return;
       }
@@ -130,7 +146,7 @@ export function AccountDashboard({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   React.useEffect(() => {
     void loadBookings();
@@ -153,18 +169,18 @@ export function AccountDashboard({
         error?: { message?: string };
       };
       if (!res.ok) {
-        throw new Error(json.error?.message ?? "Annuleren mislukt.");
+        throw new Error(json.error?.message ?? t("cancelError"));
       }
       let refundText = "";
       if (json.refundPending) {
-        refundText = " Je terugbetaling wordt handmatig verwerkt.";
+        refundText = t("refundPendingPart");
       } else if (json.refund && json.refund.refundedCents > 0) {
-        refundText = ` Terugbetaling: ${formatEuroCents(json.refund.refundedCents)}.`;
+        refundText = t("refundPart", { amount: formatEuroCents(json.refund.refundedCents) });
       }
-      setFeedback(`Boeking is geannuleerd.${refundText}`);
+      setFeedback(`${t("cancelledFeedback")}${refundText}`);
       await loadBookings();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Annuleren mislukt.");
+      setError(err instanceof Error ? err.message : t("cancelError"));
     } finally {
       setBusyId(null);
     }
@@ -193,14 +209,14 @@ export function AccountDashboard({
       });
       const json = (await res.json()) as { error?: { message?: string } };
       if (!res.ok) {
-        throw new Error(json.error?.message ?? "Beoordeling opslaan mislukt.");
+        throw new Error(json.error?.message ?? t("reviewError"));
       }
-      setFeedback("Dank voor je geverifieerde beoordeling! Deze staat nu op de locatiepagina.");
+      setFeedback(t("reviewSuccess"));
       setReviewBookingId(null);
       setReviewComment("");
       await loadBookings();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Beoordeling opslaan mislukt.");
+      setError(err instanceof Error ? err.message : t("reviewError"));
     } finally {
       setBusyId(null);
     }
@@ -219,13 +235,13 @@ export function AccountDashboard({
       });
       const json = (await res.json()) as { error?: { message?: string } };
       if (!res.ok) {
-        throw new Error(json.error?.message ?? "Account verwijderen mislukt.");
+        throw new Error(json.error?.message ?? t("deleteError"));
       }
       await authClient.signOut().catch(() => undefined);
       router.push("/");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Account verwijderen mislukt.");
+      setError(err instanceof Error ? err.message : t("deleteError"));
     } finally {
       setDeletingAccount(false);
     }
@@ -235,9 +251,9 @@ export function AccountDashboard({
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
       <div className="flex flex-col gap-3 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <Badge tone="bronze">Mijn account</Badge>
+          <Badge tone="bronze">{t("eyebrow")}</Badge>
           <h1 className="mt-2 break-words font-serif text-2xl text-charcoal sm:text-3xl">
-            Welkom, {user.name}
+            {t("welcome", { name: user.name })}
           </h1>
           <p className="break-all text-sm text-ink-muted">{user.email}</p>
         </div>
@@ -245,8 +261,8 @@ export function AccountDashboard({
           <div role="tablist" aria-label="Accountonderdelen" className="flex flex-wrap gap-2">
             {(
               [
-                { id: "bookings", label: `Mijn boekingen (${bookings.length})` },
-                { id: "privacy", label: "Privacy & GDPR" },
+                { id: "bookings", label: t("tabBookings", { count: bookings.length }) },
+                { id: "privacy", label: t("tabPrivacy") },
               ] as const
             ).map((item, index) => {
               const selected = tab === item.id;
@@ -286,7 +302,7 @@ export function AccountDashboard({
             disabled={signingOut}
             onClick={handleSignOut}
           >
-            {signingOut ? "Uitloggen..." : "Uitloggen"}
+            {signingOut ? "…" : navT("signOut")}
           </Button>
         </div>
       </div>
@@ -329,99 +345,119 @@ export function AccountDashboard({
           <EmptyBookingsState />
         ) : (
           <div className="space-y-4">
-            {bookings.map((b) => (
-              <Card key={b.id}>
-                <CardContent className="space-y-4 p-5">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={b.status === "CONFIRMED" || b.status === "COMPLETED" ? "sage" : "sand"}>
-                          {b.status}
-                        </Badge>
-                        <span className="break-all font-mono text-xs text-ink-muted">
-                          {b.bookingNumber}
-                        </span>
+            {bookings.map((b) => {
+              const statusKey = `status_${b.status}`;
+              const statusLabel = bookingT.has(statusKey)
+                ? bookingT(statusKey)
+                : bookingT("statusUnknown");
+              const statusTone = STATUS_TONE[b.status] ?? ("sand" as const);
+              return (
+                <Card key={b.id}>
+                  <CardContent className="space-y-4 p-5">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge tone={statusTone}>{statusLabel}</Badge>
+                          <span className="break-all font-mono text-xs text-ink-muted">
+                            {b.bookingNumber}
+                          </span>
+                        </div>
+                        <h2 className="font-serif text-xl text-charcoal">
+                          <Link href={`/sauna/${b.locationSlug}`} className="hover:text-bronze">
+                            {b.locationName}
+                          </Link>
+                        </h2>
+                        <p className="text-xs text-ink-muted">
+                          {b.suiteName} · {b.locationCity} ·{" "}
+                          {formatAmsterdamDateTime(new Date(b.guestStartUtc))} ·{" "}
+                          {searchT("hours", {
+                            count:
+                              b.durationMins % 60 === 0
+                                ? b.durationMins / 60
+                                : Number((b.durationMins / 60).toFixed(1)),
+                          })}{" "}
+                          · {b.guestCount}{" "}
+                          {b.guestCount === 1 ? homeT("guestSingular") : homeT("guestPlural")}
+                        </p>
                       </div>
-                      <h2 className="font-serif text-xl text-charcoal">
-                        <Link href={`/sauna/${b.locationSlug}`} className="hover:text-bronze">
-                          {b.locationName}
-                        </Link>
-                      </h2>
-                      <p className="text-xs text-ink-muted">
-                        {b.suiteName} · {b.locationCity} ·{" "}
-                        {formatAmsterdamDateTime(new Date(b.guestStartUtc))} ·{" "}
-                        {formatDurationNl(b.durationMins)} · {b.guestCount}{" "}
-                        {b.guestCount === 1 ? "persoon" : "personen"}
-                      </p>
+
+                      <div className="shrink-0 text-left sm:text-right">
+                        <p className="font-serif text-xl text-charcoal">
+                          {formatEuroCents(b.totalCents)}
+                        </p>
+                        <p className="text-xs text-ink-muted">
+                          {t("paidLabel", { amount: formatEuroCents(b.amountPaidCents) })}
+                        </p>
+                      </div>
                     </div>
 
-                    <div className="shrink-0 text-left sm:text-right">
-                      <p className="font-serif text-xl text-charcoal">
-                        {formatEuroCents(b.totalCents)}
-                      </p>
-                      <p className="text-xs text-ink-muted">
-                        Betaald: {formatEuroCents(b.amountPaidCents)}
-                      </p>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`/boekingen/${b.id}`}>{t("detailsCta")}</Link>
+                      </Button>
+                      {b.canCancel ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === b.id}
+                          onClick={() => handleCancelBooking(b.id)}
+                        >
+                          {busyId === b.id ? t("cancelling") : t("cancelCta")}
+                        </Button>
+                      ) : null}
+                      {b.canReview ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() =>
+                            setReviewBookingId((prev) => (prev === b.id ? null : b.id))
+                          }
+                        >
+                          {t("leaveReview")}
+                        </Button>
+                      ) : null}
+                      {b.review ? (
+                        <Badge tone="sage">
+                          {t("reviewedBadge", { rating: b.review.ratingOverall })}
+                        </Badge>
+                      ) : null}
                     </div>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`/boekingen/${b.id}`}>Details &amp; factuur</Link>
-                    </Button>
-                    {b.canCancel ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={busyId === b.id}
-                        onClick={() => handleCancelBooking(b.id)}
+                    {reviewBookingId === b.id ? (
+                      <form
+                        onSubmit={handleReviewSubmit}
+                        className="space-y-4 rounded-lg border border-border bg-surface/60 p-4"
                       >
-                        {busyId === b.id ? "Annuleren..." : "Annuleer boeking"}
-                      </Button>
-                    ) : null}
-                    {b.canReview ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() =>
-                          setReviewBookingId((prev) => (prev === b.id ? null : b.id))
-                        }
-                      >
-                        Plaats geverifieerde review
-                      </Button>
-                    ) : null}
-                    {b.review ? (
-                      <Badge tone="sage">Beoordeeld ★ {b.review.ratingOverall}/5</Badge>
-                    ) : null}
-                  </div>
-
-                  {reviewBookingId === b.id ? (
-                    <form
-                      onSubmit={handleReviewSubmit}
-                      className="space-y-4 rounded-lg border border-border bg-surface/60 p-4"
-                    >
-                      <p className="font-medium text-charcoal">
-                        Deel je ervaring bij {b.locationName} ({b.suiteName})
-                      </p>
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                        {(
-                          [
-                            ["overall", "Algemeen", ratingOverall, setRatingOverall],
-                            ["cleanliness", "Hygiëne", ratingCleanliness, setRatingCleanliness],
-                            ["privacy", "Privacy", ratingPrivacy, setRatingPrivacy],
-                            ["facilities", "Faciliteiten", ratingFacilities, setRatingFacilities],
-                            ["value", "Prijs-kwaliteit", ratingValue, setRatingValue],
-                          ] as const
-                        ).map(([key, label, val, setter]) => {
-                          const selectId = `review-${key}-${b.id}`;
-                          return (
+                        <p className="font-medium text-charcoal">
+                          {t("reviewHeading", { location: b.locationName, suite: b.suiteName })}
+                        </p>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+                          {(
+                            [
+                              ["overall", t("ratingOverall"), ratingOverall, setRatingOverall],
+                              [
+                                "cleanliness",
+                                t("ratingCleanliness"),
+                                ratingCleanliness,
+                                setRatingCleanliness,
+                              ],
+                              ["privacy", t("ratingPrivacy"), ratingPrivacy, setRatingPrivacy],
+                              [
+                                "facilities",
+                                t("ratingFacilities"),
+                                ratingFacilities,
+                                setRatingFacilities,
+                              ],
+                              ["value", t("ratingValue"), ratingValue, setRatingValue],
+                            ] as const
+                          ).map(([key, label, val, setter]) => (
                             <div key={key} className="min-w-0 space-y-1">
-                              <Label htmlFor={selectId} className="text-xs">
+                              <Label htmlFor={`review-${key}-${b.id}`} className="text-xs">
                                 {label}
                               </Label>
                               <select
-                                id={selectId}
+                                id={`review-${key}-${b.id}`}
                                 value={val}
                                 onChange={(e) => setter(Number(e.target.value))}
                                 className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-2 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
@@ -433,40 +469,40 @@ export function AccountDashboard({
                                 ))}
                               </select>
                             </div>
-                          );
-                        })}
-                      </div>
-                      <div className="space-y-1">
-                        <Label htmlFor={`review-comment-${b.id}`}>Toelichting *</Label>
-                        <textarea
-                          id={`review-comment-${b.id}`}
-                          rows={3}
-                          required
-                          minLength={10}
-                          value={reviewComment}
-                          onChange={(e) => setReviewComment(e.target.value)}
-                          placeholder="Hoe was de sfeer, hygiëne en privacy tijdens je bezoek?"
-                          className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
-                        />
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        <Button type="submit" size="sm" disabled={busyId === b.id}>
-                          {busyId === b.id ? "Opslaan..." : "Beoordeling publiceren"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setReviewBookingId(null)}
-                        >
-                          Annuleren
-                        </Button>
-                      </div>
-                    </form>
-                  ) : null}
-                </CardContent>
-              </Card>
-            ))}
+                          ))}
+                        </div>
+                        <div className="space-y-1">
+                          <Label htmlFor={`review-comment-${b.id}`}>{t("reviewCommentLabel")}</Label>
+                          <textarea
+                            id={`review-comment-${b.id}`}
+                            rows={3}
+                            required
+                            minLength={10}
+                            value={reviewComment}
+                            onChange={(e) => setReviewComment(e.target.value)}
+                            placeholder={t("reviewCommentPlaceholder")}
+                            className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                          />
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <Button type="submit" size="sm" disabled={busyId === b.id}>
+                            {busyId === b.id ? t("saving") : t("publishReview")}
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setReviewBookingId(null)}
+                          >
+                            {t("cancelAction")}
+                          </Button>
+                        </div>
+                      </form>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
         </div>
@@ -479,11 +515,8 @@ export function AccountDashboard({
         >
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>Gegevens exporteren (AVG / GDPR)</CardTitle>
-              <CardDescription>
-                Download een volledig overzicht van je profiel, boekingen en beoordelingen in
-                JSON-formaat (Art. 15 &amp; 20 AVG).
-              </CardDescription>
+              <CardTitle>{t("exportTitle")}</CardTitle>
+              <CardDescription>{t("exportBody")}</CardDescription>
             </CardHeader>
             <CardContent>
               <Button
@@ -492,7 +525,7 @@ export function AccountDashboard({
                 className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
               >
                 <a href="/api/v1/me/export" download>
-                  Download mijn gegevens (.json)
+                  {t("exportCta")}
                 </a>
               </Button>
             </CardContent>
@@ -500,19 +533,13 @@ export function AccountDashboard({
 
           <Card className="min-w-0 border-terracotta/40">
             <CardHeader>
-              <CardTitle>Account verwijderen / anonimiseren</CardTitle>
-              <CardDescription>
-                Je persoonsgegevens worden direct geanonimiseerd en al je sessies worden beëindigd.
-                Fiscale factuur- en boekingsregels blijven geanonimiseerd bewaard conform de
-                Nederlandse bewaarplicht (Art. 17 lid 3 AVG).
-              </CardDescription>
+              <CardTitle>{t("deleteTitle")}</CardTitle>
+              <CardDescription>{t("deleteBody")}</CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleDeleteAccount} className="space-y-3">
                 <div className="space-y-1">
-                  <Label htmlFor="delete-confirm">
-                    Typ <strong>VERWIJDER MIJN ACCOUNT</strong> ter bevestiging
-                  </Label>
+                  <Label htmlFor="delete-confirm">{t("deletePrompt")}</Label>
                   <Input
                     id="delete-confirm"
                     value={confirmPhrase}
@@ -526,7 +553,7 @@ export function AccountDashboard({
                   className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
                   disabled={deletingAccount || confirmPhrase !== "VERWIJDER MIJN ACCOUNT"}
                 >
-                  {deletingAccount ? "Anonimiseren..." : "Account definitief verwijderen"}
+                  {deletingAccount ? t("deleting") : t("deleteCta")}
                 </Button>
               </form>
             </CardContent>

@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import {
   Button,
   Card,
@@ -12,7 +13,10 @@ import { getServerAuthPrincipal } from "@/lib/rbac";
 export const dynamic = "force-dynamic";
 
 export default async function CustomerAccountPage() {
-  const principal = await getServerAuthPrincipal();
+  const [principal, t] = await Promise.all([
+    getServerAuthPrincipal(),
+    getTranslations("account"),
+  ]);
 
   if (!principal) {
     return (
@@ -20,19 +24,16 @@ export default async function CustomerAccountPage() {
         <Card>
           <CardHeader>
             <h1 className="font-serif text-xl font-medium leading-snug tracking-[-0.016em] text-charcoal">
-              Log in voor Mijn account
+              {t("signInTitle")}
             </h1>
-            <CardDescription>
-              Bekijk je aankomende boekingen, annuleer indien nodig, plaats een geverifieerde
-              beoordeling of beheer je privacy-instellingen.
-            </CardDescription>
+            <CardDescription>{t("signInBody")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
             <Button asChild>
-              <Link href="/inloggen?next=/account">Inloggen</Link>
+              <Link href="/inloggen?next=/account">{t("signInCta")}</Link>
             </Button>
             <Button asChild variant="outline">
-              <Link href="/zoeken">Verder zoeken</Link>
+              <Link href="/zoeken">{t("keepSearching")}</Link>
             </Button>
           </CardContent>
         </Card>
