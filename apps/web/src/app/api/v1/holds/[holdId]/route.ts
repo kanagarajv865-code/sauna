@@ -26,6 +26,10 @@ export async function GET(
       url.searchParams.get("session_token")?.trim() ??
       null;
 
+    if (!principal && !sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
+
     const hold = await prisma.bookingHold.findUnique({
       where: { id: holdId },
       include: {
@@ -40,7 +44,9 @@ export async function GET(
 
     const isOwner = principal !== null && hold.userId === principal.userId;
     const isAdmin = hasAdminPermission(principal, ADMIN_MODERATION_ROLES);
-    const isGuest = verifySessionTokenHash(sessionToken, hold.sessionTokenHash);
+    const isGuest =
+      hold.userId === null &&
+      verifySessionTokenHash(sessionToken, hold.sessionTokenHash);
 
     if (!isOwner && !isAdmin && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot dit gereserveerde tijdslot.");
@@ -93,6 +99,10 @@ export async function DELETE(
     const { holdId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     const sessionToken = request.headers.get("x-session-token")?.trim() ?? null;
+
+    if (!principal && !sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
 
     const result = await releaseBookingHold({
       holdId,

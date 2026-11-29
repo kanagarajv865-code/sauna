@@ -5,12 +5,13 @@ import { prisma } from "@privesauna/db";
 import {
   addLocalDays,
   ApiError,
+  assertAnyPartnerAccess,
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { slugifyDutch } from "@/lib/partner-context";
+import { assertSafeTenantMediaUrl, slugifyDutch } from "@/lib/partner-context";
 import { safeNullableImageUrlSchema } from "@/lib/partner-validation";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { locationId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const location = await prisma.location.findUnique({ where: { id: locationId } });
     if (!location) {
@@ -59,6 +61,7 @@ export async function POST(
     }
 
     const d = parsed.data;
+    assertSafeTenantMediaUrl(d.coverImageUrl, location.partnerOrgId);
     if (d.minGuests > d.maxGuests || d.minDurationMins > d.maxDurationMins) {
       throw new ApiError(
         400,

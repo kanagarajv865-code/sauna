@@ -1,6 +1,6 @@
 import { syncInboundConnection } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 
@@ -20,6 +20,7 @@ export async function POST(
 
     const { connectionId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const conn = await prisma.calendarConnection.findUnique({
       where: { id: connectionId },

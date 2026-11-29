@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { prisma, type Prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import {
+  ApiError,
+  assertAnyPartnerAccess,
+  assertPartnerOrgAccess,
+} from "@privesauna/shared";
+import { assertSafeTenantMediaUrl } from "@/lib/partner-context";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import {
   assertValidPartnerLocationStatusTransition,
@@ -44,6 +49,7 @@ export async function PATCH(
   return runApiHandler(async () => {
     const { locationId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const existing = await prisma.location.findUnique({ where: { id: locationId } });
     if (!existing) {
@@ -63,6 +69,13 @@ export async function PATCH(
     const d = parsed.data;
     if (d.status !== undefined) {
       assertValidPartnerLocationStatusTransition(existing.status, d.status);
+    }
+
+    assertSafeTenantMediaUrl(d.coverImageUrl, existing.partnerOrgId);
+    if (d.gallery) {
+      for (const item of d.gallery) {
+        assertSafeTenantMediaUrl(item.url, existing.partnerOrgId);
+      }
     }
 
     const updated = await prisma.$transaction(async (tx) => {

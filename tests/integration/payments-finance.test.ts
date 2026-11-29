@@ -144,12 +144,13 @@ async function startBooking(input: {
     guestEndUtc: window.guestEndUtc,
     guestCount: 2,
     idempotencyKey: `pf-hold-${input.label}-${runId}`,
+    userId: ids.customerUser,
     now,
     client: prisma,
   });
   const { booking } = await createBookingFromHold({
     holdId: hold.holdId,
-    customerId: ids.customerUser,
+    customerUserId: ids.customerUser,
     customerName: "Anouk Bakker",
     customerEmail: `anouk-${runId}@example.nl`,
     idempotencyKey: `pf-book-${input.label}-${runId}`,

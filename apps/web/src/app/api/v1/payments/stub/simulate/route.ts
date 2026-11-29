@@ -75,6 +75,15 @@ export async function POST(request: Request) {
       });
     }
 
+    const principal = await getServerAuthPrincipal(request.headers);
+    const sessionToken =
+      parsed.data.sessionToken ??
+      request.headers.get("x-session-token")?.trim() ??
+      null;
+    if (!principal && !sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
+
     const payment = await prisma.payment.findUnique({
       where: { externalPaymentId: parsed.data.externalPaymentId },
       include: {
@@ -91,16 +100,15 @@ export async function POST(request: Request) {
       throw new ApiError(404, "NOT_FOUND", "Sandbox-betaling niet gevonden.");
     }
 
-    const principal = await getServerAuthPrincipal(request.headers);
     const isOwner = principal !== null && payment.booking.customerId === principal.userId;
     const isStaff =
       principal !== null &&
-      (canAccessPartnerOrg(principal, payment.booking.suite.location.partnerOrgId) ||
+      ((canAccessPartnerOrg(principal, payment.booking.partnerOrgId) &&
+        canAccessPartnerOrg(principal, payment.booking.suite.location.partnerOrgId)) ||
         hasAdminPermission(principal, ADMIN_MODERATION_ROLES));
-    const isGuest = verifySessionTokenHash(
-      parsed.data.sessionToken,
-      payment.booking.hold?.sessionTokenHash,
-    );
+    const isGuest =
+      payment.booking.customerId === null &&
+      verifySessionTokenHash(sessionToken, payment.booking.hold?.sessionTokenHash);
 
     if (!isOwner && !isStaff && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze sandbox-betaling.");

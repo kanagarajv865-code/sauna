@@ -3,12 +3,17 @@ import { z } from "zod";
 import { prisma, type Prisma } from "@privesauna/db";
 import {
   ApiError,
+  assertAnyPartnerAccess,
   EUROPE_AMSTERDAM_TZ,
   localDateStringToDbDate,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { resolvePartnerOrgAccess, slugifyDutch } from "@/lib/partner-context";
+import {
+  assertSafeTenantMediaUrl,
+  resolvePartnerOrgAccess,
+  slugifyDutch,
+} from "@/lib/partner-context";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { safeNullableImageUrlSchema } from "@/lib/partner-validation";
 
@@ -68,6 +73,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
     const body: unknown = await request.json().catch(() => null);
     const parsed = createLocationSchema.safeParse(body);
     if (!parsed.success) {
@@ -93,6 +99,7 @@ export async function POST(request: Request) {
         subjectKey: membership.partnerOrgId,
       },
     ]);
+    assertSafeTenantMediaUrl(d.coverImageUrl, membership.partnerOrgId);
     const suffix = crypto.randomBytes(3).toString("hex");
     const slug = `${slugifyDutch(d.name) || "locatie"}-${suffix}`;
 

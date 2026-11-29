@@ -7,6 +7,7 @@ import {
 import { prisma } from "@privesauna/db";
 import {
   ApiError,
+  assertAnyPartnerAccess,
   assertPartnerOrgAccess,
   parseEnv,
   PARTNER_MANAGER_ROLES,
@@ -36,6 +37,7 @@ export async function GET(
   return runApiHandler(async () => {
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const suite = await prisma.suite.findUnique({
       where: { id: suiteId },
@@ -133,6 +135,7 @@ export async function POST(
 
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const suite = await prisma.suite.findUnique({
       where: { id: suiteId },

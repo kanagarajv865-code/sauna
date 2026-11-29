@@ -70,7 +70,10 @@ export async function POST(
     let cancelledBy: "CUSTOMER" | "PARTNER" | "ADMIN";
     if (booking.customerId === principal.userId) {
       cancelledBy = "CUSTOMER";
-    } else if (canAccessPartnerOrg(principal, partnerOrgId)) {
+    } else if (
+      canAccessPartnerOrg(principal, booking.partnerOrgId) &&
+      canAccessPartnerOrg(principal, partnerOrgId)
+    ) {
       cancelledBy = "PARTNER";
     } else if (hasAdminPermission(principal, ADMIN_MODERATION_ROLES)) {
       cancelledBy = "ADMIN";

@@ -66,7 +66,10 @@ export async function POST(
     let actorRole: "CUSTOMER" | "PARTNER" | "ADMIN";
     if (booking.customerId === principal.userId) {
       actorRole = "CUSTOMER";
-    } else if (canAccessPartnerOrg(principal, partnerOrgId)) {
+    } else if (
+      canAccessPartnerOrg(principal, booking.partnerOrgId) &&
+      canAccessPartnerOrg(principal, partnerOrgId)
+    ) {
       actorRole = "PARTNER";
     } else if (hasAdminPermission(principal, ADMIN_MODERATION_ROLES)) {
       actorRole = "ADMIN";

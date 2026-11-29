@@ -4,11 +4,13 @@ import { prisma } from "@privesauna/db";
 import {
   addLocalDays,
   ApiError,
+  assertAnyPartnerAccess,
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
   localDateStringToDbDate,
   utcToLocalDateString,
 } from "@privesauna/shared";
+import { assertSafeTenantMediaUrl } from "@/lib/partner-context";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import {
   assertValidAvailabilityOverride,
@@ -83,6 +85,7 @@ export async function PATCH(
   return runApiHandler(async () => {
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const existing = await prisma.suite.findUnique({
       where: { id: suiteId },
@@ -103,6 +106,8 @@ export async function PATCH(
     }
 
     const d = parsed.data;
+    assertSafeTenantMediaUrl(d.coverImageUrl, existing.location.partnerOrgId);
+
     const { resolvedIncludedGuests } = resolveAndValidateSuiteInvariants(existing, {
       minGuests: d.minGuests,
       maxGuests: d.maxGuests,

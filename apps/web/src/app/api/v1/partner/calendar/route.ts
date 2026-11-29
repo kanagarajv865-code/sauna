@@ -65,6 +65,7 @@ export async function GET(request: Request) {
     const [bookings, allocations, conflicts] = await Promise.all([
       prisma.booking.findMany({
         where: {
+          partnerOrgId: orgId,
           suiteId: { in: suiteIds },
           status: { in: ["PENDING_PAYMENT", "CONFIRMED", "COMPLETED"] },
           effectiveStartUtc: { lt: endUtc },

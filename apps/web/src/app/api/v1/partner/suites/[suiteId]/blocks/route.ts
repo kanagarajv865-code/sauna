@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createManualBlock, releaseManualBlock } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +19,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const suite = await prisma.suite.findUnique({
       where: { id: suiteId },
@@ -61,6 +62,7 @@ export async function DELETE(
   return runApiHandler(async () => {
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const suite = await prisma.suite.findUnique({
       where: { id: suiteId },

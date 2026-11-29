@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       if (promo.maxRedemptions !== null && promo.redemptionCount >= promo.maxRedemptions) {
         throw new ApiError(400, "VALIDATION_ERROR", "Deze kortingscode is volledig verbruikt.");
       }
-      if (promo.partnerOrgId && parsed.data.partnerOrgId && promo.partnerOrgId !== parsed.data.partnerOrgId) {
+      if (promo.partnerOrgId && promo.partnerOrgId !== parsed.data.partnerOrgId) {
         throw new ApiError(400, "VALIDATION_ERROR", "Deze kortingscode is niet geldig voor deze locatie.");
       }
 

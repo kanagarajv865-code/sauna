@@ -4,7 +4,12 @@ import {
   updateCalendarConnectionSettings,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess, PARTNER_MANAGER_ROLES } from "@privesauna/shared";
+import {
+  ApiError,
+  assertAnyPartnerAccess,
+  assertPartnerOrgAccess,
+  PARTNER_MANAGER_ROLES,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +26,7 @@ export async function PATCH(
   return runApiHandler(async () => {
     const { connectionId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const conn = await prisma.calendarConnection.findUnique({
       where: { id: connectionId },
@@ -70,6 +76,7 @@ export async function DELETE(
   return runApiHandler(async () => {
     const { connectionId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const conn = await prisma.calendarConnection.findUnique({
       where: { id: connectionId },

@@ -62,6 +62,14 @@ export async function POST(
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
+    const sessionToken =
+      parsed.data.sessionToken ??
+      request.headers.get("x-session-token")?.trim() ??
+      null;
+    if (!principal && !sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
+
     const booking = await prisma.booking.findUnique({
       where: { id },
       include: { suite: { include: { location: true } }, hold: true },
@@ -73,12 +81,12 @@ export async function POST(
     const isOwner = principal !== null && booking.customerId === principal.userId;
     const isStaff =
       principal !== null &&
-      (canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId) ||
+      ((canAccessPartnerOrg(principal, booking.partnerOrgId) &&
+        canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId)) ||
         hasAdminPermission(principal, ADMIN_MODERATION_ROLES));
-    const isGuest = verifySessionTokenHash(
-      parsed.data.sessionToken,
-      booking.hold?.sessionTokenHash,
-    );
+    const isGuest =
+      booking.customerId === null &&
+      verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
     if (!isOwner && !isStaff && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot betaling van deze boeking.");
     }

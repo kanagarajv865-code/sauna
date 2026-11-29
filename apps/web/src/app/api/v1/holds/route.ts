@@ -150,7 +150,7 @@ export async function POST(request: Request) {
       extrasCents,
       idempotencyKey,
       userId: principal?.userId ?? null,
-      sessionToken: parsed.data.sessionToken ?? null,
+      sessionToken: principal ? null : (parsed.data.sessionToken ?? null),
       policy: resolveBookingPolicy(env),
       redisUrl: env.REDIS_URL,
     });

@@ -42,6 +42,9 @@ export async function POST(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
+    if (!principal && !parsed.data.sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
 
     const actorKey = principal
       ? `user:${principal.userId}`

@@ -34,6 +34,22 @@ export function assertAdminRouteAccess(
   return assertAdminAccess(principal, { allowedRoles, requireMfa });
 }
 
+export function verifySessionTokenHash(
+  sessionToken: string | null | undefined,
+  expectedHash: string | null | undefined,
+): boolean {
+  if (!sessionToken || !expectedHash) {
+    return false;
+  }
+  const computed = crypto.createHash("sha256").update(sessionToken).digest("hex");
+  const a = Buffer.from(computed, "utf8");
+  const b = Buffer.from(expectedHash, "utf8");
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
 export async function runApiHandler<T>(
   handler: (context: { requestId: string }) => Promise<T>,
   status = 200,

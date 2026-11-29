@@ -367,12 +367,13 @@ describe("Phase 4 — Booking & Calendar 12-Scenario Integration Matrix (Real Po
       guestEndUtc: new Date("2026-12-16T16:00:00.000Z"),
       guestCount: 2,
       idempotencyKey: `s12-ext-buf-ok-${runId}`,
+      userId: ids.customerUser,
       now,
       client: prisma,
     });
     const { booking: pendingBooking } = await createBookingFromHold({
       holdId: adjacentHold.holdId,
-      customerId: ids.customerUser,
+      customerUserId: ids.customerUser,
       customerName: "Anouk Bakker",
       customerEmail: "anouk@example.nl",
       idempotencyKey: `bk-s2b-${runId}`,

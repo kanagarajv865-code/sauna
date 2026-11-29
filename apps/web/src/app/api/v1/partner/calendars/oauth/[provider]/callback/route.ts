@@ -10,6 +10,7 @@ import {
 import { prisma } from "@privesauna/db";
 import {
   ApiError,
+  assertAnyPartnerAccess,
   assertPartnerOrgAccess,
   parseEnv,
   PARTNER_MANAGER_ROLES,
@@ -67,6 +68,7 @@ export async function GET(
     const { provider: rawProvider } = await context.params;
     const provider = parseOAuthProvider(rawProvider);
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const oauthErrorParam = url.searchParams.get("error")?.trim();
     if (oauthErrorParam) {
@@ -92,15 +94,15 @@ export async function GET(
     if (state.provider !== provider) {
       throw new ApiError(400, "INVALID_OAUTH_STATE", "OAuth-provider komt niet overeen met state.");
     }
-
-    assertPartnerOrgAccess(principal, state.partnerOrgId, PARTNER_MANAGER_ROLES);
-    if (principal!.userId !== state.userId) {
+    if (state.userId !== principal!.userId) {
       throw new ApiError(
         403,
         "FORBIDDEN",
-        "OAuth-callback behoort tot een andere sessie of gebruiker.",
+        "OAuth-state behoort tot een andere gebruiker.",
       );
     }
+
+    assertPartnerOrgAccess(principal, state.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     await enforceRateLimits([
       {

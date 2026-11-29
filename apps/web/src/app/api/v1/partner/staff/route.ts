@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
 import { enforceRateLimits } from "@/lib/rate-limit";
@@ -52,6 +52,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
     const body: unknown = await request.json().catch(() => null);
     const parsed = addMemberSchema.safeParse(body);
     if (!parsed.success) {
@@ -84,6 +85,13 @@ export async function POST(request: Request) {
     const normalizedEmail = d.email.toLowerCase();
     const member = await prisma.$transaction(async (tx) => {
       let user = await tx.user.findUnique({ where: { email: normalizedEmail } });
+      if (user?.anonymizedAt) {
+        throw new ApiError(
+          400,
+          "VALIDATION_ERROR",
+          "Dit account is verwijderd en kan niet als teamlid worden toegevoegd.",
+        );
+      }
       if (!user) {
         user = await tx.user.create({
           data: {
@@ -143,6 +151,7 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateMemberSchema.safeParse(body);
     if (!parsed.success) {
@@ -212,6 +221,7 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
     const url = new URL(request.url);
     const memberId = url.searchParams.get("memberId")?.trim();
     if (!memberId) {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +22,7 @@ export async function GET(
   return runApiHandler(async () => {
     const { locationId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const location = await prisma.location.findUnique({ where: { id: locationId } });
     if (!location) {
@@ -44,6 +45,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { locationId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const location = await prisma.location.findUnique({ where: { id: locationId } });
     if (!location) {

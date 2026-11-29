@@ -6,7 +6,7 @@ import {
   createPaymentProvider,
   refundBookingPayment,
 } from "@privesauna/payments";
-import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { notifyBookingCancelled } from "@/lib/booking-notifications";
 import { enforceRateLimits } from "@/lib/rate-limit";
@@ -25,6 +25,7 @@ export async function PATCH(
   return runApiHandler(async () => {
     const { bookingId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) {

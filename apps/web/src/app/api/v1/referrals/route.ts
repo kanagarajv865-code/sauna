@@ -15,7 +15,7 @@ const createReferralSchema = z.object({
 const claimReferralSchema = z.object({
   action: z.literal("claim"),
   code: z.string().trim().min(4).max(60),
-  referredEmail: z.string().trim().email().max(180),
+  referredEmail: z.string().trim().email().max(180).optional(),
   referredName: z.string().trim().min(2).max(120).optional(),
 });
 
@@ -64,6 +64,10 @@ export async function GET(request: Request) {
       return { referral: null };
     }
 
+    if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
+      throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze vriendencode.");
+    }
+
     return {
       referral: {
         code: existing.code,
@@ -93,13 +97,28 @@ export async function POST(request: Request) {
       },
     ]);
 
+    const principal = await getServerAuthPrincipal(request.headers);
+    assertAuthenticated(principal);
+
+    const principalEmail = principal.email.toLowerCase();
     const body: unknown = await request.json().catch(() => null);
 
     // Branch 1: Claim / register a friend attribution against an existing referral code
     const claimParsed = claimReferralSchema.safeParse(body);
     if (claimParsed.success) {
+      if (
+        claimParsed.data.referredEmail &&
+        claimParsed.data.referredEmail.toLowerCase() !== principalEmail
+      ) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "Je kunt een vriendencode alleen koppelen aan het e-mailadres van je eigen account.",
+        );
+      }
+
       const normalizedCode = claimParsed.data.code.toUpperCase();
-      const referredEmail = claimParsed.data.referredEmail.toLowerCase();
+      const referredEmail = principalEmail;
 
       await enforceRateLimits([
         {
@@ -107,7 +126,7 @@ export async function POST(request: Request) {
           scope: "referrals-claim-email",
           limit: 5,
           windowMs: 15 * 60_000,
-          subjectKey: hashRateLimitSubject(referredEmail),
+          subjectKey: hashRateLimitSubject(principal.userId),
         },
         {
           request,
@@ -124,7 +143,10 @@ export async function POST(request: Request) {
       if (!referral || !referral.isActive) {
         throw new ApiError(404, "NOT_FOUND", "Ongeldige vriendencode.");
       }
-      if (referral.ownerEmail.toLowerCase() === referredEmail) {
+      if (
+        referral.ownerUserId === principal.userId ||
+        referral.ownerEmail.toLowerCase() === referredEmail
+      ) {
         throw new ApiError(400, "VALIDATION_ERROR", "Je kunt je eigen vriendencode niet voor jezelf gebruiken.");
       }
 
@@ -136,12 +158,12 @@ export async function POST(request: Request) {
           },
         },
         update: {
-          referredName: claimParsed.data.referredName ?? undefined,
+          referredName: claimParsed.data.referredName ?? principal.name,
         },
         create: {
           referralCodeId: referral.id,
           referredEmail,
-          referredName: claimParsed.data.referredName ?? null,
+          referredName: claimParsed.data.referredName ?? principal.name,
           rewardCents: referral.friendRewardCents,
         },
       });
@@ -154,26 +176,25 @@ export async function POST(request: Request) {
       };
     }
 
-    // Branch 2: Issue or retrieve personal referral code (requires authenticated account
-    // to prevent email-to-account enumeration and unauthenticated PII exposure).
-    const principal = await getServerAuthPrincipal(request.headers);
-    assertAuthenticated(principal);
-
+    // Branch 2: Issue or retrieve personal referral code (authenticated owner only)
     const parsed = createReferralSchema.safeParse(body ?? {});
     if (!parsed.success) {
       throw new ApiError(400, "VALIDATION_ERROR", "Vul een geldige naam en e-mailadres in.");
     }
 
-    const ownerEmail = principal.email.toLowerCase();
-    if (parsed.data.ownerEmail && parsed.data.ownerEmail.toLowerCase() !== ownerEmail) {
+    if (
+      parsed.data.ownerEmail &&
+      parsed.data.ownerEmail.toLowerCase() !== principalEmail
+    ) {
       throw new ApiError(
         403,
         "FORBIDDEN",
-        "Je kunt alleen een vriendencode beheren voor je eigen account.",
+        "Je kunt alleen een vriendencode aanmaken of bekijken voor je eigen account.",
       );
     }
 
-    const ownerName = principal.name || parsed.data.ownerName;
+    const ownerEmail = principalEmail;
+    const ownerName = parsed.data.ownerName ?? principal.name;
     if (!ownerName) {
       throw new ApiError(400, "VALIDATION_ERROR", "Naam is verplicht om een vriendencode aan te maken.");
     }
@@ -195,8 +216,20 @@ export async function POST(request: Request) {
 
     if (existing) {
       if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
-        throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze vriendencode.");
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "Deze vriendencode behoort tot een ander account.",
+        );
       }
+
+      if (existing.ownerUserId === null) {
+        await prisma.referralCode.update({
+          where: { id: existing.id },
+          data: { ownerUserId: principal.userId },
+        });
+      }
+
       return {
         created: false,
         code: existing.code,

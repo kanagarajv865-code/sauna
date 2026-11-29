@@ -1,5 +1,24 @@
 import crypto from "node:crypto";
 import { prisma, type Prisma, type PrismaClient } from "@privesauna/db";
+import {
+  addMinutes,
+  ApiError,
+  DEFAULT_BOOKING_POLICY,
+  utcToLocalDateString,
+} from "@privesauna/shared";
+import {
+  acquireMultiSuiteAdvisoryLocks,
+  acquireSuiteAdvisoryLock,
+  expireStaleHoldsForSuite,
+  insertActiveAllocation,
+} from "./allocations";
+import {
+  recomputeSuiteDailyAvailability,
+  validateSuiteSlotPolicy,
+} from "./availability";
+import { calculateSuiteQuote } from "./pricing";
+import { tryAcquireOptionalSlotMutex } from "./redis-lock";
+import type { BookingPolicyConfig, PricingSnapshot } from "./types";
 
 function hashSessionToken(token: string | null | undefined): string | null {
   if (!token) return null;
@@ -7,18 +26,14 @@ function hashSessionToken(token: string | null | undefined): string | null {
 }
 
 export function verifySessionTokenHash(
-  providedToken: string | null | undefined,
-  expectedHash: string | null | undefined,
+  token: string | null | undefined,
+  storedHash: string | null | undefined,
 ): boolean {
-  const providedHash = hashSessionToken(providedToken);
-  if (!providedHash || !expectedHash) {
-    return false;
-  }
-  const a = Buffer.from(providedHash, "utf8");
-  const b = Buffer.from(expectedHash, "utf8");
-  if (a.length !== b.length) {
-    return false;
-  }
+  const computed = hashSessionToken(token);
+  if (!computed || !storedHash) return false;
+  const a = Buffer.from(computed, "utf8");
+  const b = Buffer.from(storedHash, "utf8");
+  if (a.length !== b.length) return false;
   return crypto.timingSafeEqual(a, b);
 }
 
@@ -63,25 +78,34 @@ export function assertHoldOwnership(input: HoldOwnershipCheckInput): void {
     throw new ApiError(403, "FORBIDDEN", "Geen geldige eigendomstoken voor deze reserveringshold.");
   }
 }
-import {
-  addMinutes,
-  ApiError,
-  DEFAULT_BOOKING_POLICY,
-  utcToLocalDateString,
-} from "@privesauna/shared";
-import {
-  acquireMultiSuiteAdvisoryLocks,
-  acquireSuiteAdvisoryLock,
-  expireStaleHoldsForSuite,
-  insertActiveAllocation,
-} from "./allocations";
-import {
-  recomputeSuiteDailyAvailability,
-  validateSuiteSlotPolicy,
-} from "./availability";
-import { calculateSuiteQuote } from "./pricing";
-import { tryAcquireOptionalSlotMutex } from "./redis-lock";
-import type { BookingPolicyConfig, PricingSnapshot } from "./types";
+
+/**
+ * Enforces hold ownership for user-owned and guest-session-owned holds:
+ * - User-owned holds (`userId !== null`) require matching `caller.userId`.
+ * - Guest-owned holds (`userId === null && sessionTokenHash !== null`) require a matching
+ *   `caller.sessionToken` (even when the guest signs in mid-checkout).
+ */
+export function assertHoldCallerAuthorized(
+  hold: { userId: string | null; sessionTokenHash: string | null },
+  caller: {
+    userId?: string | null | undefined;
+    sessionToken?: string | null | undefined;
+  },
+  message: string,
+): void {
+  if (hold.userId !== null) {
+    if (!caller.userId || caller.userId !== hold.userId) {
+      throw new ApiError(403, "FORBIDDEN", message);
+    }
+    return;
+  }
+
+  if (hold.sessionTokenHash !== null) {
+    if (!verifySessionTokenHash(caller.sessionToken, hold.sessionTokenHash)) {
+      throw new ApiError(403, "FORBIDDEN", message);
+    }
+  }
+}
 
 export interface CreateBookingHoldInput {
   suiteId: string;
@@ -145,6 +169,22 @@ export async function createBookingHold(
   });
 
   if (existing) {
+    assertHoldCallerAuthorized(
+      existing,
+      { userId: input.userId, sessionToken: input.sessionToken },
+      "Deze Idempotency-Key behoort tot een andere reservering.",
+    );
+    if (
+      existing.userId === null &&
+      existing.sessionTokenHash === null &&
+      (input.userId || input.sessionToken)
+    ) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Deze Idempotency-Key behoort tot een andere reservering.",
+      );
+    }
     if (existing.status !== "ACTIVE" || existing.expiresAtUtc <= now) {
       throw new ApiError(410, "HOLD_EXPIRED", "Deze reserveringshold is verlopen.");
     }
@@ -203,6 +243,22 @@ export async function createBookingHold(
         include: { suite: true },
       });
       if (replay) {
+        assertHoldCallerAuthorized(
+          replay,
+          { userId: input.userId, sessionToken: input.sessionToken },
+          "Deze Idempotency-Key behoort tot een andere reservering.",
+        );
+        if (
+          replay.userId === null &&
+          replay.sessionTokenHash === null &&
+          (input.userId || input.sessionToken)
+        ) {
+          throw new ApiError(
+            403,
+            "FORBIDDEN",
+            "Deze Idempotency-Key behoort tot een andere reservering.",
+          );
+        }
         const allocRows = await tx.$queryRaw<
           Array<{
             id: string;
@@ -329,6 +385,7 @@ export interface ReleaseBookingHoldInput {
   actorUserId?: string | null;
   sessionToken?: string | null;
   allowAdminOverride?: boolean;
+  isAdmin?: boolean;
   requireOwnershipProof?: boolean;
   reason?: string;
   now?: Date;
@@ -340,6 +397,7 @@ export async function releaseBookingHold(
 ): Promise<{ holdId: string; released: boolean }> {
   const client = input.client ?? prisma;
   const now = input.now ?? new Date();
+  const isAdminOverride = Boolean(input.allowAdminOverride || input.isAdmin);
 
   const txResult = await client.$transaction(async (tx) => {
     const hold = await tx.bookingHold.findUnique({
@@ -356,7 +414,7 @@ export async function releaseBookingHold(
       actorUserId: input.actorUserId,
       sessionToken: input.sessionToken,
       action: "release",
-      allowAdminOverride: input.allowAdminOverride,
+      allowAdminOverride: isAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,
     });
 
@@ -374,7 +432,7 @@ export async function releaseBookingHold(
       where: { id: hold.id },
       data: {
         status: "RELEASED",
-        releaseReason: input.reason ?? "USER_CANCELLED",
+        releaseReason: input.reason ?? (isAdminOverride ? "ADMIN_CANCELLED" : "USER_CANCELLED"),
         updatedAt: now,
       },
     });
