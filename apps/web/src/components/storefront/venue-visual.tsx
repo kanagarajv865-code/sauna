@@ -9,6 +9,13 @@ const PALETTES = [
   { bg: "#e7e1d6", stone: "#d6ccbe", wood: "#b89f83", accent: "#4a6b57", water: "#557161", shadow: "#272522" },
 ] as const;
 
+const DEFAULT_VARIANTS: readonly VenueVisualVariant[] = [
+  "sanctuary",
+  "timber",
+  "thermal",
+  "courtyard",
+] as const;
+
 function hashSlug(slug: string): number {
   let hash = 0;
   for (let i = 0; i < slug.length; i++) {
@@ -24,13 +31,13 @@ function sanitizeId(raw: string): string {
 /**
  * Quiet-luxury architectural spa artwork used when a venue has no uploaded photo yet.
  * Warm travertine, vertical cedar slats, calm water reflection, and whisper-quiet steam drift.
- * Zero external stock dependencies and instant LCP.
+ * Uses React.useId() for collision-free SVG gradient IDs across repeated venue renders.
  */
 export function VenueVisual({
   slug,
   label,
   imageUrl,
-  variant = "sanctuary",
+  variant,
   priority = false,
   className = "h-48 w-full",
 }: {
@@ -41,6 +48,8 @@ export function VenueVisual({
   priority?: boolean;
   className?: string;
 }) {
+  const reactId = React.useId();
+
   if (imageUrl && isSafeMediaImageUrl(imageUrl)) {
     return (
       <img
@@ -53,8 +62,10 @@ export function VenueVisual({
     );
   }
 
-  const palette = PALETTES[hashSlug(slug) % PALETTES.length]!;
-  const uid = sanitizeId(`${slug}-${variant}`);
+  const hash = hashSlug(slug);
+  const palette = PALETTES[hash % PALETTES.length]!;
+  const resolvedVariant = variant ?? DEFAULT_VARIANTS[hash % DEFAULT_VARIANTS.length]!;
+  const uid = sanitizeId(`${slug}-${resolvedVariant}-${reactId}`);
 
   return (
     <div
@@ -95,7 +106,7 @@ export function VenueVisual({
 
         <rect width="600" height="380" fill={`url(#bg-${uid})`} />
 
-        {variant === "timber" ? (
+        {resolvedVariant === "timber" ? (
           <>
             {/* Horizontal Nordic cedar sauna slats + tiered benches + soft ember glow */}
             {Array.from({ length: 12 }).map((_, idx) => (
@@ -117,7 +128,7 @@ export function VenueVisual({
             <rect x="440" y="186" width="56" height="90" rx="10" fill={palette.shadow} fillOpacity="0.26" />
             <ellipse cx="468" cy="186" rx="22" ry="7" fill={palette.accent} fillOpacity="0.48" />
           </>
-        ) : variant === "thermal" ? (
+        ) : resolvedVariant === "thermal" ? (
           <>
             {/* Stepped travertine plunge pool & calm concentric water ripples */}
             <rect x="0" y="0" width="600" height="226" fill={palette.stone} fillOpacity="0.34" />
@@ -133,7 +144,7 @@ export function VenueVisual({
             <ellipse cx="300" cy="296" rx="124" ry="18" fill="none" stroke="#faf8f4" strokeOpacity="0.45" strokeWidth="1.2" />
             <ellipse cx="300" cy="296" rx="64" ry="9" fill="#faf8f4" fillOpacity="0.24" />
           </>
-        ) : variant === "courtyard" ? (
+        ) : resolvedVariant === "courtyard" ? (
           <>
             {/* Quiet architectural colonnade + botanical horizon silhouette */}
             {Array.from({ length: 5 }).map((_, idx) => (

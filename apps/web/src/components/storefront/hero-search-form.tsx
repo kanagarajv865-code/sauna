@@ -16,6 +16,7 @@ const SUGGESTED_REGIONS = [
 export function HeroSearchForm({
   placeLabel,
   placePlaceholder,
+  clearPlaceLabel,
   dateLabel,
   guestsLabel,
   guestSingular,
@@ -25,6 +26,7 @@ export function HeroSearchForm({
 }: {
   placeLabel: string;
   placePlaceholder: string;
+  clearPlaceLabel: string;
   dateLabel: string;
   guestsLabel: string;
   guestSingular: string;
@@ -50,14 +52,14 @@ export function HeroSearchForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="rounded-2xl bg-[#faf8f4]/[0.97] p-2 text-charcoal shadow-[0_28px_70px_-24px_rgba(12,10,8,0.68)] ring-1 ring-[#faf8f4]/30 backdrop-blur-md"
+      className="rounded-2xl bg-[#faf8f4]/[0.97] p-2 text-charcoal shadow-[0_32px_80px_-26px_rgba(10,8,6,0.74)] ring-1 ring-[#f3e5cf]/30 backdrop-blur-md"
     >
-      <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.85fr)_auto] lg:items-center lg:gap-0">
+      <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_auto] lg:items-center lg:gap-0">
         {/* Location */}
-        <div className="group rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:col-span-2 lg:col-span-1">
+        <div className="group relative rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:col-span-2 lg:col-span-1">
           <label
             htmlFor="hero-place"
-            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+            className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
               className="h-3.5 w-3.5 text-bronze"
@@ -76,15 +78,35 @@ export function HeroSearchForm({
             </svg>
             {placeLabel}
           </label>
-          <input
-            id="hero-place"
-            type="text"
-            list="eigensauna-regions"
-            value={place}
-            onChange={(e) => setPlace(e.target.value)}
-            placeholder={placePlaceholder}
-            className="mt-1 w-full bg-transparent text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted/75 focus:outline-none"
-          />
+          <div className="relative mt-1 flex items-center">
+            <input
+              id="hero-place"
+              type="text"
+              list="eigensauna-regions"
+              value={place}
+              onChange={(e) => setPlace(e.target.value)}
+              placeholder={placePlaceholder}
+              autoComplete="off"
+              className="w-full bg-transparent pr-6 text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted/75 focus:outline-none"
+            />
+            {place.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setPlace("")}
+                aria-label={clearPlaceLabel}
+                className="absolute right-0 inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-charcoal"
+              >
+                <svg viewBox="0 0 16 16" fill="none" className="h-3 w-3" aria-hidden="true">
+                  <path
+                    d="M4.5 4.5l7 7m0-7-7 7"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+          </div>
           <datalist id="eigensauna-regions">
             {SUGGESTED_REGIONS.map((region) => (
               <option key={region} value={region} />
@@ -93,10 +115,10 @@ export function HeroSearchForm({
         </div>
 
         {/* Date */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
           <label
             htmlFor="hero-date"
-            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+            className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
               className="h-3.5 w-3.5 text-bronze"
@@ -122,10 +144,10 @@ export function HeroSearchForm({
         </div>
 
         {/* Guests */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
           <label
             htmlFor="hero-guests"
-            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+            className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
               className="h-3.5 w-3.5 text-bronze"
@@ -173,18 +195,22 @@ export function HeroSearchForm({
         <div className="pt-1 md:col-span-2 lg:col-span-1 lg:pl-2 lg:pt-0">
           <button
             type="submit"
-            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-all hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] lg:h-[54px] lg:whitespace-nowrap"
+            className="group/cta inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] lg:h-[56px] lg:whitespace-nowrap"
           >
             <span>{ctaLabel}</span>
             <svg
-              className="h-4 w-4 shrink-0"
+              className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover/cta:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
               strokeWidth="1.8"
               aria-hidden="true"
             >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 10h11m-4.5-4.5 4.5 4.5-4.5 4.5" />
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4.5 10h11m-4.5-4.5 4.5 4.5-4.5 4.5"
+              />
             </svg>
           </button>
         </div>

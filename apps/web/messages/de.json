@@ -40,6 +40,7 @@
     "heroSubtitle": "Die beste Privatsauna zum besten Preis, einfach online gebucht. Mit Live-Suite-Verfügbarkeit, klaren Gesamtpreisen und garantierter Reinigungszeit zwischen jeder Buchung.",
     "searchPlaceLabel": "Ort oder Region",
     "searchPlacePlaceholder": "z. B. Amsterdam, Utrecht, Veluwe",
+    "clearPlaceAriaLabel": "Ort löschen",
     "searchDateLabel": "Datum",
     "searchDatePlaceholder": "Datum wählen",
     "searchGuestsLabel": "Gäste",
@@ -64,17 +65,122 @@
       "hygieneBody": "Garantierte Hygiene und Ruhe zwischen Gästen"
     },
     "searchShellNote": "Live-Verfügbarkeit direkt aus unserem Buchungskalender — immer inkl. 21% MwSt.",
+    "atmospheres": {
+      "kicker": "Nach Atmosphäre entdecken",
+      "heading": "Wähle das Wellness-Erlebnis, das zu deinem Moment passt",
+      "subheading": "Von traditionellen finnischen Zedernholz-Saunen bis zu beheizten Privatpools und ruhigen Außengärten — immer ganz für dich allein.",
+      "items": {
+        "finse_sauna": {
+          "title": "Finnische Sauna",
+          "blurb": "Trockene Wärme, Zedernholz & Aufgussrituale"
+        },
+        "jacuzzi": {
+          "title": "Whirlpool & Hot Tub",
+          "blurb": "Warmes Sprudelbad in absoluter Ruhe und Privatsphäre"
+        },
+        "zwembad": {
+          "title": "Privatpool",
+          "blurb": "Beheiztes Schwimmen ohne andere Gäste"
+        },
+        "overnachting": {
+          "title": "Mit Übernachtung",
+          "blurb": "Abend-Wellness und entspanntes Aufwachen"
+        },
+        "buiten": {
+          "title": "Außensauna",
+          "blurb": "Frische Luft, privater Garten & kaltes Tauchbecken"
+        }
+      }
+    },
+    "featuredKicker": "Ausgewählte Rückzugsorte",
     "featuredHeading": "Ausgewählte Privatsaunen",
     "featuredSubheading": "Vollständig private Wellness-Suiten mit garantiertem Reinigungspuffer und sofortiger Bestätigung.",
+    "featuredSpotlightTag": "Empfohlener Standort",
+    "featuredEmpty": "Derzeit sind noch keine aktiven Privatsauna-Standorte veröffentlicht.",
+    "featuredFromLabel": "Ab (inkl. 21 % MwSt.)",
+    "featuredViewTimes": "Zeiten ansehen",
+    "featuredViewSuites": "Suiten & Zeiten ansehen",
+    "featuredNewBadge": "Neu",
+    "featuredSuiteSingular": "Suite",
+    "featuredSuitePlural": "Suiten",
+    "featuredMaxGuests": "bis {count} Gäste",
     "viewAllLocations": "Alle Standorte ansehen",
-    "citiesHeading": "Nach Stadt entdecken",
-    "pillarsHeading": "Auf Vertrauen und Zuverlässigkeit gebaut",
+    "citiesKicker": "Regionen in den Niederlanden",
+    "citiesHeading": "Nach Region entdecken",
+    "citiesSubheading": "Finde Ruhe ganz in der Nähe oder bewusst abseits der Stadt.",
+    "citiesBrowseRegion": "Region ansehen",
+    "cities": {
+      "amsterdam": {
+        "province": "Noord-Holland",
+        "blurb": "Ruhige Stadtstudios rund um die Grachten und das Umland"
+      },
+      "utrecht": {
+        "province": "Utrecht",
+        "blurb": "Zentral gelegene Zedernholz-Suiten mit entspannter Anreise"
+      },
+      "rotterdam": {
+        "province": "Zuid-Holland",
+        "blurb": "Architektonische Privat-Spas mit Wellnessbad und Außenterrasse"
+      },
+      "eindhoven": {
+        "province": "Noord-Brabant",
+        "blurb": "Atmosphärische Privatsaunen am Waldrand mit klaren Preisen"
+      },
+      "veluwe": {
+        "province": "Gelderland",
+        "blurb": "Außensaunen und Tauchbecken mitten im Waldgrün"
+      },
+      "zuid-holland": {
+        "province": "Zuid-Holland",
+        "blurb": "Von der Küste bis ins Polderland: Live-Verfügbarkeit in der Region"
+      }
+    },
+    "pillarsKicker": "Der EigenSauna-Standard",
+    "pillarsHeading": "Auf Ruhe, Klarheit und Zuverlässigkeit gebaut",
+    "pillarsSubheading": "Keine unerwarteten Buchungsgebühren am Ende, keine unklaren Zeitfenster — nur die Verlässlichkeit, die du erwartest.",
     "pillar1Title": "Live-Verfügbarkeit pro Suite",
-    "pillar1Body": "Jede Reservierung wird direkt in PostgreSQL auf Suite-Ebene mit 30 Minuten Reinigungspuffer abgesichert — ohne Doppelbuchungen.",
+    "pillar1Body": "Jede Reservierung wird in Echtzeit auf Suite-Ebene mit mindestens 30 Minuten Reinigungspuffer gesichert — ohne Doppelbuchungen.",
     "pillar2Title": "Transparente Komplettpreise",
-    "pillar2Body": "Sofort der vollständige Endpreis inklusive zusätzlicher Gäste, Dauer und MwSt. — ohne versteckte Gebühren.",
+    "pillar2Body": "Sofort der vollständige Endpreis inklusive zusätzlicher Gäste, gewählter Dauer und 21 % MwSt. — ohne versteckte Gebühren.",
     "pillar3Title": "Verifizierte Ruhe & Hygiene",
     "pillar3Body": "Klare Stornierungsregeln pro Standort, direkte Kalendersynchronisation und ausschließlich verifizierte Bewertungen.",
+    "ritualHowItWorksCta": "So funktioniert das Buchen bei EigenSauna",
+    "ritualPanels": {
+      "step1Kicker": "Echtzeit-Kalender",
+      "step1Title": "Sofort sehen, was frei ist — pro Suite",
+      "step1Subtitle": "Keine Anfrageformulare oder Warten auf Rückmeldungen. Freie Zeitfenster erscheinen direkt und werden während des Checkouts für dich reserviert.",
+      "step1Highlight1": "Zeitfenster pro einzelner Suite, direkt mit dem Standort synchronisiert",
+      "step1Highlight2": "12 Minuten Reservierungsschutz beim Bezahlen ohne Zeitdruck",
+      "step1Highlight3": "Sofortige Buchungsbestätigung und Anfahrtsinfos per E-Mail",
+      "step1MetricLabel": "Kalender-Standard",
+      "step1MetricValue": "Live-Sync · 0 Doppelbuchungen",
+      "step2Kicker": "Klare Tarife",
+      "step2Title": "Was du siehst, ist was du zahlst",
+      "step2Subtitle": "Wir zeigen den vollständigen Gesamtpreis vorab inklusive Dauer, Gästeanzahl und 21 % MwSt. — ohne Überraschungen im letzten Schritt.",
+      "step2Highlight1": "Keine versteckten Buchungs- oder Verwaltungsgebühren im Checkout",
+      "step2Highlight2": "Transparente Preise für zusätzliche Gäste und optionale Extras",
+      "step2Highlight3": "Sicher bezahlen mit iDEAL, Bancontact oder Kreditkarte",
+      "step2MetricLabel": "Preisklarheit",
+      "step2MetricValue": "All-in EUR · Inkl. 21 % MwSt.",
+      "step3Kicker": "Privatsphäre & Vorbereitung",
+      "step3Title": "Ganz für dich allein, frisch vorbereitet",
+      "step3Subtitle": "Zwischen jeder Buchung reservieren wir automatisch mindestens 30 Minuten Reinigungs- und Vorbereitungszeit für ein ruhiges, gepflegtes Erlebnis.",
+      "step3Highlight1": "Mindestens 30 Minuten Reinigungs- und Wechselzeit zwischen Gästen",
+      "step3Highlight2": "Klare Stornierungsbedingungen sichtbar vor deiner Bestätigung",
+      "step3Highlight3": "Bewertungen ausschließlich von Gästen mit abgeschlossenem Aufenthalt",
+      "step3MetricLabel": "Hygienepuffer",
+      "step3MetricValue": "Mind. 30 Min. zwischen Buchungen"
+    },
+    "invitations": {
+      "voucherKicker": "EigenSauna Geschenkgutschein",
+      "voucherTitle": "Verschenke ungestörte Ruhe.",
+      "voucherBody": "Ein stilvoller digitaler Geschenkgutschein, sofort per E-Mail zugestellt und zwei Jahre gültig bei allen teilnehmenden Privatsaunen in den Niederlanden.",
+      "voucherCta": "Gutschein gestalten",
+      "partnerKicker": "Für Privatsauna-Gastgeber",
+      "partnerTitle": "Verbinde deinen Wellness-Standort mit EigenSauna.",
+      "partnerBody": "Fülle ruhige Zeiten mit verlässlichen Online-Buchungen, Zwei-Wege-Kalendersynchronisation und klaren automatischen Abrechnungen.",
+      "partnerCta": "Mehr über Partnerschaften"
+    },
     "footerNote": "EigenSauna — Private Wellness mit Live-Verfügbarkeit und transparenten Preisen."
   },
   "auth": {

@@ -124,14 +124,13 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background-image:
-      repeating-linear-gradient(
-        90deg,
-        rgba(154, 116, 72, 0.032) 0px,
-        rgba(154, 116, 72, 0.032) 1px,
-        transparent 1px,
-        transparent 72px
-      );
+    background-image: repeating-linear-gradient(
+      90deg,
+      rgba(154, 116, 72, 0.032) 0px,
+      rgba(154, 116, 72, 0.032) 1px,
+      transparent 1px,
+      transparent 72px
+    );
     mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.65) 0%, rgba(0, 0, 0, 0) 88%);
   }
 
@@ -237,6 +236,67 @@
     opacity: 0;
     animation: ps-live-ring 2.8s var(--ps-ease-sanctuary) infinite;
   }
+
+  /* Homepage intentional quiet-luxury motions (hero steam, scroll reveal, ritual panel) */
+  .es-steam-primary {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: es-steam-drift 19s ease-in-out infinite;
+  }
+
+  .es-steam-secondary {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: es-steam-drift-secondary 24s ease-in-out infinite;
+  }
+
+  .es-water-shimmer {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: es-water-glow 11s ease-in-out infinite;
+  }
+
+  .es-hero-enter {
+    animation: es-hero-rise 680ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .es-hero-enter-1 {
+    animation-delay: 40ms;
+  }
+
+  .es-hero-enter-2 {
+    animation-delay: 120ms;
+  }
+
+  .es-hero-enter-3 {
+    animation-delay: 200ms;
+  }
+
+  .es-hero-enter-4 {
+    animation-delay: 280ms;
+  }
+
+  .es-reveal {
+    transition:
+      opacity 640ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 640ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: opacity, transform;
+  }
+
+  .es-reveal[data-reveal-state="pending"] {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+
+  .es-reveal[data-reveal-state="visible"],
+  .es-reveal[data-reveal-state="ready"] {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+
+  .es-panel-enter {
+    animation: es-panel-settle 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
 }
 
 @keyframes ps-sanctuary-reveal {
@@ -274,6 +334,64 @@
   }
 }
 
+@keyframes es-steam-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.84;
+  }
+  50% {
+    transform: translate3d(12px, -18px, 0) scale(1.03);
+    opacity: 1;
+  }
+}
+
+@keyframes es-steam-drift-secondary {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.72;
+  }
+  50% {
+    transform: translate3d(-14px, -22px, 0) scale(1.04);
+    opacity: 0.96;
+  }
+}
+
+@keyframes es-water-glow {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scaleX(1);
+  }
+  50% {
+    opacity: 0.64;
+    transform: scaleX(1.04);
+  }
+}
+
+@keyframes es-hero-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes es-panel-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -285,13 +403,30 @@
   .ps-reveal-delay-3,
   .ps-steam-drift,
   .ps-steam-drift-delayed,
-  .ps-live-dot::after {
+  .ps-live-dot::after,
+  .es-steam-primary,
+  .es-steam-secondary,
+  .es-water-shimmer,
+  .es-hero-enter,
+  .es-panel-enter {
     animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
   }
 
   .ps-card-interactive:hover,
   .group:hover .ps-media-drift,
   .group:hover .ps-arrow-glide {
     transform: none !important;
+  }
+
+  .es-reveal,
+  .es-reveal[data-reveal-state="pending"],
+  .es-reveal[data-reveal-state="visible"],
+  .es-reveal[data-reveal-state="ready"] {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+    will-change: auto !important;
   }
 }
