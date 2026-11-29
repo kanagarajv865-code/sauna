@@ -257,7 +257,6 @@ export async function validateExternalCalendarUrl(
   const rawHostname = parsed.hostname.replace(/^\[|\]$/g, "").toLowerCase();
   const hostname = rawHostname.replace(/\.+$/, "");
   const isIpLiteral = net.isIP(hostname) !== 0;
-
   if (
     !hostname ||
     hostname === "localhost" ||

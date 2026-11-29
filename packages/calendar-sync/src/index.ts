@@ -65,10 +65,29 @@ export {
 export { StubCalendarAdapter } from "./adapters/stub";
 
 export {
+  collectAffectedLocalDates,
+  planExternalBusyAllocations,
+  subtractHalfOpenIntervals,
+  type ExternalAllocationPlan,
+  type ExternalBookingOverlap,
+  type ExternalBusyCandidate,
+  type FixedAllocationRange,
+  type PlannedExternalAllocation,
+} from "./conflict-matrix";
+
+export {
+  extractEigenSaunaBookingIdFromUid,
+  resolveCalendarTimezone,
+} from "./timezones";
+
+export {
+  collectAffectedDates,
   createCalendarAdapter,
   decryptCalendarConnection,
   ensureFreshAccessToken,
   evaluateStaleConnections,
+  reconcileSuiteExternalBusyAllocations,
+  refreshSuiteCachedDailyAvailability,
   renewExpiringWebhooks,
   syncInboundConnection,
   type AdapterFactory,
@@ -90,4 +109,5 @@ export {
   disconnectCalendarConnection,
   resolveBookingConflict,
   rotateSuiteOutboundIcalToken,
+  updateCalendarConnectionSettings,
 } from "./connections";

@@ -42,9 +42,11 @@ export async function POST(request: Request) {
     }
 
     const adapter = createCalendarAdapter("MICROSOFT");
-    const syncedConnectionIds: string[] = [];
+    const verifiedConnections: Array<{ id: string }> = [];
     const seen = new Set<string>();
 
+    // Verify every matching subscription in the batch before triggering any syncs
+    // so a tampered item cannot cause partial side effects before 401 is returned.
     for (const item of notifications) {
       if (!item.subscriptionId || seen.has(item.subscriptionId)) continue;
       seen.add(item.subscriptionId);
@@ -66,6 +68,11 @@ export async function POST(request: Request) {
         throw new ApiError(401, "UNAUTHORIZED", "Ongeldige Microsoft clientState.");
       }
 
+      verifiedConnections.push({ id: conn.id });
+    }
+
+    const syncedConnectionIds: string[] = [];
+    for (const conn of verifiedConnections) {
       await syncInboundConnection({
         connectionId: conn.id,
         adapter,

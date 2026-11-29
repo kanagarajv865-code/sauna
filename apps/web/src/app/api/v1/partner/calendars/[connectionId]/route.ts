@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { disconnectCalendarConnection } from "@privesauna/calendar-sync";
+import {
+  disconnectCalendarConnection,
+  updateCalendarConnectionSettings,
+} from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -26,7 +29,7 @@ export async function PATCH(
       throw new ApiError(404, "NOT_FOUND", "Agenda-koppeling niet gevonden.");
     }
 
-    assertPartnerOrgAccess(principal, conn.partnerOrgId);
+    const membership = assertPartnerOrgAccess(principal, conn.partnerOrgId);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateSchema.safeParse(body);
@@ -36,16 +39,11 @@ export async function PATCH(
       });
     }
 
-    const updated = await prisma.calendarConnection.update({
-      where: { id: conn.id },
-      data: {
-        ...(parsed.data.externalCalendarName !== undefined
-          ? { externalCalendarName: parsed.data.externalCalendarName }
-          : {}),
-        ...(parsed.data.applyBuffersToExternal !== undefined
-          ? { applyBuffersToExternal: parsed.data.applyBuffersToExternal }
-          : {}),
-      },
+    const updated = await updateCalendarConnectionSettings({
+      connectionId: conn.id,
+      partnerOrgId: membership.partnerOrgId,
+      externalCalendarName: parsed.data.externalCalendarName,
+      applyBuffersToExternal: parsed.data.applyBuffersToExternal,
     });
 
     return {

@@ -89,6 +89,7 @@ export interface DecryptedCalendarConnection {
 export type CalendarProviderErrorCode =
   | "AUTH_REVOKED"
   | "CALENDAR_NOT_FOUND"
+  | "EVENT_NOT_FOUND"
   | "SYNC_TOKEN_EXPIRED"
   | "RATE_LIMITED"
   | "UPSTREAM_UNAVAILABLE"

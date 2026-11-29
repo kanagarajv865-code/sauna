@@ -55,7 +55,7 @@ export function AdminIntegrationsClient() {
       const res = await fetch("/api/v1/admin/calendars/monitor", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Kon integratiemonitor niet laden.");
-      setData(json.data);
+      setData(json as MonitorData);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Onbekende fout");
     } finally {
@@ -74,7 +74,10 @@ export function AdminIntegrationsClient() {
       const res = await fetch(`/api/v1/admin/conflicts/${conflictId}/resolve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: resolution, notes: "Afgehandeld via Admin Integratiemonitor" }),
+        body: JSON.stringify({
+          status: resolution,
+          resolutionNotes: "Afgehandeld via Admin Integratiemonitor",
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Conflict oplossen mislukt.");
