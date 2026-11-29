@@ -3,9 +3,11 @@ import path from "node:path";
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
 import {
+  buildApiContentSecurityPolicy,
   buildApiNoStoreHeaders,
   buildSecurityHeaders,
-  buildUploadResponseHeaders,
+  buildUploadSecurityHeaders,
+  resolveSecurityHeaderOptionsFromEnv,
 } from "@privesauna/shared";
 
 const rootEnvPath = path.resolve(process.cwd(), "../../.env");
@@ -36,14 +38,19 @@ const nextConfig: NextConfig = {
     "@privesauna/notifications",
   ],
   async headers() {
-    const isDemoMode =
-      process.env.DEMO_MODE === "true" || process.env.DEMO_MODE === "1";
-    const isProduction = process.env.NODE_ENV === "production" && !isDemoMode;
-    const allowDevEval = process.env.NODE_ENV !== "production";
+    const securityOptions = resolveSecurityHeaderOptionsFromEnv(process.env);
+    const nonHtmlCsp = [{ key: "Content-Security-Policy", value: buildApiContentSecurityPolicy() }];
     return [
       {
         source: "/(.*)",
-        headers: buildSecurityHeaders({ isProduction, allowDevEval }),
+        // Page routes receive a per-request cryptographic nonce CSP and runtime
+        // HSTS decision from src/middleware.ts so the same build stays safe in
+        // HTTPS production and never breaks HTTP localhost / DEMO_MODE.
+        headers: buildSecurityHeaders({
+          ...securityOptions,
+          includeCsp: false,
+          includeHsts: false,
+        }),
       },
       {
         source: "/api/(.*)",
@@ -51,7 +58,15 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/uploads/(.*)",
-        headers: buildUploadResponseHeaders(),
+        headers: buildUploadSecurityHeaders(),
+      },
+      {
+        source: "/robots.txt",
+        headers: nonHtmlCsp,
+      },
+      {
+        source: "/sitemap.xml",
+        headers: nonHtmlCsp,
       },
     ];
   },

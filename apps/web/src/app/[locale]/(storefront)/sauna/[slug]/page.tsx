@@ -12,6 +12,7 @@ import {
   EUROPE_AMSTERDAM_TZ,
   formatEuroCents,
   parseEnv,
+  serializeJsonLd,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
@@ -103,12 +104,12 @@ export default async function LocationDetailPage({
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(localBusinessJsonLd) }}
       />
       {faqJsonLd ? (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
         />
       ) : null}
       <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs text-ink-muted">

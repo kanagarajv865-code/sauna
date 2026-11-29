@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { parseEnv } from "@privesauna/shared";
+import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { buildBreadcrumbJsonLd } from "@/lib/seo";
@@ -62,7 +62,7 @@ export default async function BecomePartnerPage({
     <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
       <section className="rounded-3xl border border-border bg-surface p-8 sm:p-12">
