@@ -1,13 +1,13 @@
 import { prisma } from "@privesauna/db";
-import { assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_MODERATION_ROLES } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
-    assertAdminAccess(principal);
+    assertAdminRouteAccess(principal, ADMIN_MODERATION_ROLES);
 
     const [
       unhealthyConnections,

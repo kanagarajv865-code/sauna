@@ -17,6 +17,47 @@ export const ADMIN_PLATFORM_ROLES: readonly PlatformRole[] = [
   "FINANCE",
 ] as const;
 
+export const ADMIN_OPERATIONS_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+] as const;
+
+export const ADMIN_APPROVALS_READ_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+  "SUPPORT",
+] as const;
+
+export const ADMIN_MODERATION_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+  "SUPPORT",
+] as const;
+
+export const ADMIN_FINANCE_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+  "FINANCE",
+] as const;
+
+export const ADMIN_REFUND_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+  "FINANCE",
+  "SUPPORT",
+] as const;
+
+export const ADMIN_AUDIT_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+  "FINANCE",
+] as const;
+
+export const ADMIN_PROMO_WRITE_ROLES: readonly PlatformRole[] = [
+  "ADMIN",
+  "SUPER_ADMIN",
+] as const;
+
 export const PARTNER_MEMBER_ROLES = ["OWNER", "MANAGER", "STAFF"] as const;
 export type PartnerMemberRole = (typeof PARTNER_MEMBER_ROLES)[number];
 
@@ -47,6 +88,16 @@ export function isAdminRole(role: PlatformRole): boolean {
   return ADMIN_PLATFORM_ROLES.includes(role);
 }
 
+export function hasAdminPermission(
+  principal: AuthPrincipal | null | undefined,
+  allowedRoles: readonly PlatformRole[] = ADMIN_PLATFORM_ROLES,
+): boolean {
+  if (!principal) {
+    return false;
+  }
+  return allowedRoles.includes(principal.platformRole);
+}
+
 export function assertAuthenticated(
   principal: AuthPrincipal | null | undefined,
 ): asserts principal is AuthPrincipal {
@@ -64,12 +115,20 @@ export function assertAdminAccess(
 ): AuthPrincipal {
   assertAuthenticated(principal);
 
+  if (!isAdminRole(principal.platformRole)) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Geen toegang tot het beheerdersportaal.",
+    );
+  }
+
   const allowed = options?.allowedRoles ?? ADMIN_PLATFORM_ROLES;
   if (!allowed.includes(principal.platformRole)) {
     throw new ApiError(
       403,
       "FORBIDDEN",
-      "Geen toegang tot het beheerdersportaal.",
+      "Onvoldoende beheerdersrechten voor deze actie.",
     );
   }
 

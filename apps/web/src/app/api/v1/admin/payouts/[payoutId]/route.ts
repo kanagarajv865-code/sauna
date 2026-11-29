@@ -4,8 +4,8 @@ import {
   normalizeNotificationLocale,
   sendTransactionalNotification,
 } from "@privesauna/notifications";
-import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_FINANCE_ROLES, ApiError, parseEnv } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -14,12 +14,22 @@ const payoutUpdateSchema = z.object({
   sepaReference: z.string().trim().max(120).optional(),
 });
 
+const ALLOWED_PAYOUT_TRANSITIONS: Record<string, readonly string[]> = {
+  DRAFT: ["APPROVED", "PAID"],
+  APPROVED: ["PAID"],
+  PAID: [],
+};
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ payoutId: string }> },
 ) {
   return runApiHandler(async () => {
-    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_FINANCE_ROLES,
+      { sensitive: true },
+    );
     const { payoutId } = await context.params;
 
     const body: unknown = await request.json().catch(() => null);
@@ -47,34 +57,56 @@ export async function PATCH(
       throw new ApiError(404, "NOT_FOUND", "Uitbetaling niet gevonden.");
     }
 
+    const allowedNext = ALLOWED_PAYOUT_TRANSITIONS[payout.status] ?? [];
+    if (!allowedNext.includes(parsed.data.status)) {
+      throw new ApiError(
+        409,
+        "INVALID_STATE_TRANSITION",
+        `Uitbetaling met status ${payout.status} kan niet worden gewijzigd naar ${parsed.data.status}.`,
+      );
+    }
+
     const sepaRef =
       parsed.data.sepaReference ??
       payout.sepaReference ??
       (parsed.data.status === "PAID" ? `SEPA-${payout.id.slice(-8).toUpperCase()}` : null);
 
-    const updated = await prisma.partnerPayout.update({
-      where: { id: payoutId },
-      data: {
-        status: parsed.data.status,
-        sepaReference: sepaRef,
-        ...(parsed.data.status === "PAID" ? { paidAt: new Date() } : {}),
-      },
-    });
-
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: principal.userId,
-        actorRole: principal.platformRole,
-        partnerOrgId: payout.partnerOrgId,
-        action: "admin.payout.update_status",
-        targetType: "partner_payout",
-        targetId: payoutId,
-        metadataJson: {
-          previousStatus: payout.status,
-          nextStatus: updated.status,
+    const updated = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.partnerPayout.updateMany({
+        where: { id: payoutId, status: payout.status },
+        data: {
+          status: parsed.data.status,
           sepaReference: sepaRef,
+          ...(parsed.data.status === "PAID" ? { paidAt: new Date() } : {}),
         },
-      },
+      });
+      if (claimed.count !== 1) {
+        throw new ApiError(
+          409,
+          "INVALID_STATE_TRANSITION",
+          "De status van deze uitbetaling is tussentijds gewijzigd.",
+        );
+      }
+
+      const row = await tx.partnerPayout.findUniqueOrThrow({ where: { id: payoutId } });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: principal.userId,
+          actorRole: principal.platformRole,
+          partnerOrgId: payout.partnerOrgId,
+          action: "admin.payout.update_status",
+          targetType: "partner_payout",
+          targetId: payoutId,
+          metadataJson: {
+            previousStatus: payout.status,
+            nextStatus: row.status,
+            sepaReference: sepaRef,
+          },
+        },
+      });
+
+      return row;
     });
 
     if (parsed.data.status === "PAID" && payout.status !== "PAID") {

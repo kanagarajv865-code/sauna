@@ -3,8 +3,8 @@ import {
   replayDeadLetterOutboxJob,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_MODERATION_ROLES } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { jobId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
-    const admin = assertAdminAccess(principal);
+    const admin = assertAdminRouteAccess(principal, ADMIN_MODERATION_ROLES);
 
     await enforceRateLimit({
       request,

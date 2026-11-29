@@ -1,12 +1,15 @@
 import { prisma } from "@privesauna/db";
-import { assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_FINANCE_ROLES } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
-    assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_FINANCE_ROLES,
+    );
 
     const [rules, payouts, partners, recentBookings, unsettledAgg] = await Promise.all([
       prisma.commissionRule.findMany({
@@ -33,6 +36,7 @@ export async function GET(request: Request) {
           OR: [
             { amountPaidCents: { gt: 0 } },
             { payments: { some: { status: "PAID" } } },
+            { refunds: { some: {} } },
           ],
         },
         orderBy: { createdAt: "desc" },

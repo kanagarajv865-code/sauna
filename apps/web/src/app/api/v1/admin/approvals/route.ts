@@ -1,12 +1,15 @@
 import { prisma } from "@privesauna/db";
-import { assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_APPROVALS_READ_ROLES } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
-    assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_APPROVALS_READ_ROLES,
+    );
 
     const [locations, partners, reviews] = await Promise.all([
       prisma.location.findMany({
