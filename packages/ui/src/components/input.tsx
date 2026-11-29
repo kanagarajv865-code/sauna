@@ -1,0 +1,37 @@
+import * as React from "react";
+import { cn } from "../lib/cn";
+
+export const Input = React.forwardRef<
+  HTMLInputElement,
+  React.InputHTMLAttributes<HTMLInputElement>
+>(({ className, type = "text", ...props }, ref) => {
+  return (
+    <input
+      type={type}
+      ref={ref}
+      className={cn(
+        "flex h-11 w-full rounded-lg border border-[var(--ps-border-strong)] bg-[var(--ps-surface-elevated)] px-3.5 py-2 text-sm text-[var(--ps-charcoal)] placeholder:text-[var(--ps-ink-muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ps-bronze)] disabled:cursor-not-allowed disabled:opacity-60",
+        className,
+      )}
+      {...props}
+    />
+  );
+});
+Input.displayName = "Input";
+
+export const Label = React.forwardRef<
+  HTMLLabelElement,
+  React.LabelHTMLAttributes<HTMLLabelElement>
+>(({ className, ...props }, ref) => {
+  return (
+    <label
+      ref={ref}
+      className={cn(
+        "text-xs font-medium uppercase tracking-wider text-[var(--ps-ink-muted)]",
+        className,
+      )}
+      {...props}
+    />
+  );
+});
+Label.displayName = "Label";

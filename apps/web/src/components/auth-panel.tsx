@@ -1,0 +1,193 @@
+"use client";
+
+import * as React from "react";
+import { useTranslations } from "next-intl";
+import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@privesauna/ui";
+import type { AuthPrincipal } from "@privesauna/shared";
+import { authClient } from "@/lib/auth-client";
+import { Link, useRouter } from "@/i18n/navigation";
+
+interface AuthPanelProps {
+  initialPrincipal: AuthPrincipal | null;
+}
+
+export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
+  const t = useTranslations("auth");
+  const nav = useTranslations("nav");
+  const router = useRouter();
+
+  const [mode, setMode] = React.useState<"login" | "register">("login");
+  const [name, setName] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
+  const [pending, setPending] = React.useState(false);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setPending(true);
+
+    try {
+      if (mode === "login") {
+        const res = await authClient.signIn.email({ email, password });
+        if (res.error) {
+          setError(res.error.message ?? t("errorGeneric"));
+          return;
+        }
+      } else {
+        const res = await authClient.signUp.email({ name, email, password });
+        if (res.error) {
+          setError(res.error.message ?? t("errorGeneric"));
+          return;
+        }
+      }
+      router.refresh();
+    } catch {
+      setError(t("errorGeneric"));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleSignOut() {
+    setPending(true);
+    try {
+      await authClient.signOut();
+      router.refresh();
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (initialPrincipal) {
+    return (
+      <Card className="mx-auto max-w-lg">
+        <CardHeader>
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>{t("signedInAs")}</CardTitle>
+            <Badge tone="bronze">{initialPrincipal.platformRole}</Badge>
+          </div>
+          <CardDescription>
+            {initialPrincipal.name} · {initialPrincipal.email}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <div className="rounded-xl border border-border bg-surface p-4 text-sm">
+            <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+              {t("partnerOrgsLabel")}
+            </p>
+            {initialPrincipal.partnerMemberships.length === 0 ? (
+              <p className="mt-1 text-charcoal-soft">{t("noPartnerOrgs")}</p>
+            ) : (
+              <ul className="mt-2 space-y-1.5">
+                {initialPrincipal.partnerMemberships.map((m) => (
+                  <li key={m.partnerOrgId} className="flex items-center justify-between">
+                    <span className="font-medium text-charcoal">{m.partnerOrgTradeName}</span>
+                    <Badge tone="sand">{m.role}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/">{nav("storefront")}</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/partner">{nav("partnerPortal")}</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/admin">{nav("adminConsole")}</Link>
+            </Button>
+            <Button
+              type="button"
+              variant="charcoal"
+              size="sm"
+              disabled={pending}
+              onClick={handleSignOut}
+            >
+              {nav("signOut")}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card className="mx-auto max-w-md">
+      <CardHeader>
+        <CardTitle>{mode === "login" ? t("title") : t("registerTitle")}</CardTitle>
+        <CardDescription>
+          {mode === "login" ? t("subtitle") : t("registerSubtitle")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === "register" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="auth-name">{t("nameLabel")}</Label>
+              <Input
+                id="auth-name"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoComplete="name"
+              />
+            </div>
+          ) : null}
+
+          <div className="space-y-1.5">
+            <Label htmlFor="auth-email">{t("emailLabel")}</Label>
+            <Input
+              id="auth-email"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="email"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="auth-password">{t("passwordLabel")}</Label>
+            <Input
+              id="auth-password"
+              type="password"
+              required
+              minLength={10}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+            />
+          </div>
+
+          {error ? (
+            <div className="rounded-lg border border-[#d6b3ad] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
+              {error}
+            </div>
+          ) : null}
+
+          <Button type="submit" className="w-full" disabled={pending}>
+            {mode === "login" ? t("signInButton") : t("registerButton")}
+          </Button>
+
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              className="text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
+              onClick={() => {
+                setError(null);
+                setMode(mode === "login" ? "register" : "login");
+              }}
+            >
+              {mode === "login" ? t("switchToRegister") : t("switchToLogin")}
+            </button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}

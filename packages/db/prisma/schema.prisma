@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// =============================================================================
+// Foundation Enums (Phase 2 — Identity, Multi-Tenancy, RBAC & Audit)
+// =============================================================================
+
+enum Locale {
+  nl
+  en
+  de
+}
+
+enum CountryCode {
+  NL
+  BE
+}
+
+enum PlatformRole {
+  CUSTOMER
+  ADMIN
+  SUPER_ADMIN
+  SUPPORT
+  FINANCE
+}
+
+enum PartnerOrgStatus {
+  ONBOARDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum PartnerMemberRole {
+  OWNER
+  MANAGER
+  STAFF
+}
+
+enum PayoutSchedule {
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+}
+
+// Phase 3+ scaffolding enums (tables added in Phases 3-5)
+enum AllocationKind {
+  HOLD
+  BOOKING
+  MANUAL_BLOCK
+  EXTERNAL_BUSY
+}
+
+enum AllocationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  CANCELLED
+}
+
+// =============================================================================
+// Core Identity & Better Auth Tables
+// =============================================================================
+
+model User {
+  id             String       @id @default(cuid())
+  name           String
+  email          String       @unique
+  emailVerified  Boolean      @default(false) @map("email_verified")
+  image          String?
+  phone          String?
+  locale         Locale       @default(nl)
+  platformRole   PlatformRole @default(CUSTOMER) @map("platform_role")
+  mfaEnabled     Boolean      @default(false) @map("mfa_enabled")
+  mfaSecretEnc   String?      @map("mfa_secret_enc")
+  marketingOptIn Boolean      @default(false) @map("marketing_opt_in")
+  anonymizedAt   DateTime?    @map("anonymized_at") @db.Timestamptz(6)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  sessions           Session[]
+  accounts           Account[]
+  partnerMemberships PartnerMember[]
+  auditLogs          AuditLog[]
+
+  @@index([platformRole])
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  token     String   @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  userId    String   @map("user_id")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String    @map("account_id")
+  providerId            String    @map("provider_id")
+  userId                String    @map("user_id")
+  accessToken           String?   @map("access_token")
+  refreshToken          String?   @map("refresh_token")
+  idToken               String?   @map("id_token")
+  accessTokenExpiresAt  DateTime? @map("access_token_expires_at") @db.Timestamptz(6)
+  refreshTokenExpiresAt DateTime? @map("refresh_token_expires_at") @db.Timestamptz(6)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+  @@map("accounts")
+}
+
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt  DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime? @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([identifier])
+  @@map("verifications")
+}
+
+// =============================================================================
+// Multi-Tenant Partner Organizations & RBAC Memberships
+// =============================================================================
+
+model PartnerOrganization {
+  id                    String           @id @default(cuid())
+  slug                  String           @unique
+  legalName             String           @map("legal_name")
+  tradeName             String           @map("trade_name")
+  kvkNumber             String?          @map("kvk_number")
+  vatNumber             String?          @map("vat_number")
+  ibanEnc               String?          @map("iban_enc")
+  accountHolderName     String?          @map("account_holder_name")
+  countryCode           CountryCode      @default(NL) @map("country_code")
+  status                PartnerOrgStatus @default(ONBOARDING)
+  commissionOverrideBps Int?             @map("commission_override_bps")
+  payoutSchedule        PayoutSchedule   @default(BIWEEKLY) @map("payout_schedule")
+  createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  members   PartnerMember[]
+  auditLogs AuditLog[]
+
+  @@index([status])
+  @@map("partner_organizations")
+}
+
+model PartnerMember {
+  id              String            @id @default(cuid())
+  partnerOrgId    String            @map("partner_org_id")
+  userId          String            @map("user_id")
+  role            PartnerMemberRole @default(STAFF)
+  permissionsJson Json?             @map("permissions_json")
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([partnerOrgId, userId])
+  @@index([userId])
+  @@map("partner_members")
+}
+
+// =============================================================================
+// Append-Only Compliance & Admin Audit Log
+// =============================================================================
+
+model AuditLog {
+  id           String       @id @default(cuid())
+  actorUserId  String?      @map("actor_user_id")
+  actorRole    PlatformRole @map("actor_role")
+  partnerOrgId String?      @map("partner_org_id")
+  action       String
+  targetType   String       @map("target_type")
+  targetId     String?      @map("target_id")
+  metadataJson Json?        @map("metadata_json")
+  ipAddress    String?      @map("ip_address")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  actor      User?                @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  partnerOrg PartnerOrganization? @relation(fields: [partnerOrgId], references: [id], onDelete: SetNull)
+
+  @@index([actorUserId, createdAt])
+  @@index([partnerOrgId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

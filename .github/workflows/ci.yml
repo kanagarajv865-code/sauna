@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Lint, Typecheck, Tests & Build
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: privesauna
+          POSTGRES_PASSWORD: privesauna
+          POSTGRES_DB: privesauna_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U privesauna -d privesauna_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://privesauna:privesauna@localhost:5432/privesauna_test?schema=public
+      DIRECT_URL: postgresql://privesauna:privesauna@localhost:5432/privesauna_test?schema=public
+      TEST_DATABASE_URL: postgresql://privesauna:privesauna@localhost:5432/privesauna_test?schema=public
+      REDIS_URL: redis://localhost:6379
+      BETTER_AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      BETTER_AUTH_SECRET: ci-only-secret-do-not-use-in-production-32-chars
+      PAYMENTS_PROVIDER: stub
+      EMAIL_PROVIDER: console
+      STORAGE_PROVIDER: local
+      MAPS_PROVIDER: stub
+      CALENDAR_PROVIDER_MODE: stub
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate Prisma client
+        run: pnpm db:generate
+
+      - name: Apply Prisma migrations (incl. btree_gist & postgis)
+        run: pnpm db:migrate:deploy
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run unit & Postgres RBAC integration tests
+        run: pnpm test
+
+      - name: Verify worker connectivity check
+        run: pnpm --filter @privesauna/worker check
+
+      - name: Build all apps & packages
+        run: pnpm build

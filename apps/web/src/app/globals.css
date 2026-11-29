@@ -1,0 +1,21 @@
+@import "@privesauna/ui/tokens.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: var(--ps-canvas);
+    color: var(--ps-charcoal);
+    font-family: var(--ps-font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--ps-font-serif);
+  }
+}

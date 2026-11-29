@@ -1,0 +1,148 @@
+import { z } from "zod";
+
+export const PaymentsProviderSchema = z.enum(["stub", "mollie"]);
+export const EmailProviderSchema = z.enum(["console", "postmark", "resend"]);
+export const StorageProviderSchema = z.enum(["local", "r2"]);
+export const MapsProviderSchema = z.enum(["stub", "maptiler"]);
+export const CalendarProviderModeSchema = z.enum(["stub", "live"]);
+
+export type PaymentsProvider = z.infer<typeof PaymentsProviderSchema>;
+export type EmailProvider = z.infer<typeof EmailProviderSchema>;
+export type StorageProvider = z.infer<typeof StorageProviderSchema>;
+export type MapsProvider = z.infer<typeof MapsProviderSchema>;
+export type CalendarProviderMode = z.infer<typeof CalendarProviderModeSchema>;
+
+export const DEFAULT_BOOKING_POLICY = {
+  holdTtlMins: 12,
+  holdMaxTtlMins: 15,
+  defaultCleaningBufferMins: 30,
+  defaultSlotGranularityMins: 30,
+  calendarStalenessThresholdMins: 30,
+} as const;
+
+const EnvSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
+  BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
+  BETTER_AUTH_SECRET: z
+    .string()
+    .min(32, "BETTER_AUTH_SECRET must be at least 32 characters")
+    .default("local-dev-only-change-me-32-chars-minimum-secret"),
+  DATABASE_URL: z
+    .string()
+    .min(1)
+    .default("postgresql://privesauna:privesauna@localhost:5432/privesauna?schema=public"),
+  DIRECT_URL: z.string().optional(),
+  REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  ENCRYPTION_KEY_BASE64: z.string().optional(),
+
+  PAYMENTS_PROVIDER: PaymentsProviderSchema.default("stub"),
+  MOLLIE_API_KEY: z.string().optional(),
+  MOLLIE_WEBHOOK_URL: z.string().optional(),
+
+  EMAIL_PROVIDER: EmailProviderSchema.default("console"),
+  EMAIL_FROM: z.string().default("Privesauna <no-reply@privesauna.local>"),
+  POSTMARK_SERVER_TOKEN: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+
+  STORAGE_PROVIDER: StorageProviderSchema.default("local"),
+  LOCAL_STORAGE_DIR: z.string().default("./.local-storage"),
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_BUCKET_NAME: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_PUBLIC_BASE_URL: z.string().optional(),
+
+  MAPS_PROVIDER: MapsProviderSchema.default("stub"),
+  NEXT_PUBLIC_MAPTILER_API_KEY: z.string().optional(),
+
+  CALENDAR_PROVIDER_MODE: CalendarProviderModeSchema.default("stub"),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
+
+  BOOKING_HOLD_TTL_MINS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_BOOKING_POLICY.holdTtlMins),
+  BOOKING_HOLD_MAX_TTL_MINS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_BOOKING_POLICY.holdMaxTtlMins),
+  BOOKING_DEFAULT_CLEANING_BUFFER_MINS: z.coerce
+    .number()
+    .int()
+    .nonnegative()
+    .default(DEFAULT_BOOKING_POLICY.defaultCleaningBufferMins),
+  BOOKING_DEFAULT_SLOT_GRANULARITY_MINS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_BOOKING_POLICY.defaultSlotGranularityMins),
+  CALENDAR_STALENESS_THRESHOLD_MINS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(DEFAULT_BOOKING_POLICY.calendarStalenessThresholdMins),
+});
+
+export type AppEnv = z.infer<typeof EnvSchema>;
+
+export function parseEnv(raw: Record<string, string | undefined> = process.env): AppEnv {
+  const normalized: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    normalized[key] = value === "" ? undefined : value;
+  }
+  return EnvSchema.parse(normalized);
+}
+
+export interface SwitchoverStatus {
+  environment: AppEnv["NODE_ENV"];
+  databaseMode: "local" | "remote";
+  redisMode: "local" | "remote";
+  paymentsProvider: PaymentsProvider;
+  emailProvider: EmailProvider;
+  storageProvider: StorageProvider;
+  mapsProvider: MapsProvider;
+  calendarProviderMode: CalendarProviderMode;
+  bookingPolicy: {
+    holdTtlMins: number;
+    holdMaxTtlMins: number;
+    defaultCleaningBufferMins: number;
+    defaultSlotGranularityMins: number;
+    calendarStalenessThresholdMins: number;
+  };
+}
+
+function isLocalUrl(url: string): boolean {
+  return (
+    url.includes("localhost") ||
+    url.includes("127.0.0.1") ||
+    url.includes("::1") ||
+    url.includes("@postgres:") ||
+    url.includes("//redis:")
+  );
+}
+
+export function getSwitchoverStatus(env: AppEnv = parseEnv()): SwitchoverStatus {
+  return {
+    environment: env.NODE_ENV,
+    databaseMode: isLocalUrl(env.DATABASE_URL) ? "local" : "remote",
+    redisMode: isLocalUrl(env.REDIS_URL) ? "local" : "remote",
+    paymentsProvider: env.PAYMENTS_PROVIDER,
+    emailProvider: env.EMAIL_PROVIDER,
+    storageProvider: env.STORAGE_PROVIDER,
+    mapsProvider: env.MAPS_PROVIDER,
+    calendarProviderMode: env.CALENDAR_PROVIDER_MODE,
+    bookingPolicy: {
+      holdTtlMins: env.BOOKING_HOLD_TTL_MINS,
+      holdMaxTtlMins: env.BOOKING_HOLD_MAX_TTL_MINS,
+      defaultCleaningBufferMins: env.BOOKING_DEFAULT_CLEANING_BUFFER_MINS,
+      defaultSlotGranularityMins: env.BOOKING_DEFAULT_SLOT_GRANULARITY_MINS,
+      calendarStalenessThresholdMins: env.CALENDAR_STALENESS_THRESHOLD_MINS,
+    },
+  };
+}
