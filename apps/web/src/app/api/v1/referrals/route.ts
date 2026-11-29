@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, assertAuthenticated } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit, enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateReferralCode } from "@/lib/seo";
@@ -154,18 +154,28 @@ export async function POST(request: Request) {
       };
     }
 
-    // Branch 2: Issue or retrieve personal referral code
+    // Branch 2: Issue or retrieve personal referral code (requires authenticated account
+    // to prevent email-to-account enumeration and unauthenticated PII exposure).
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAuthenticated(principal);
+
     const parsed = createReferralSchema.safeParse(body ?? {});
     if (!parsed.success) {
       throw new ApiError(400, "VALIDATION_ERROR", "Vul een geldige naam en e-mailadres in.");
     }
 
-    const ownerEmail = (principal?.email ?? parsed.data.ownerEmail)?.toLowerCase();
-    const ownerName = principal?.name ?? parsed.data.ownerName;
+    const ownerEmail = principal.email.toLowerCase();
+    if (parsed.data.ownerEmail && parsed.data.ownerEmail.toLowerCase() !== ownerEmail) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Je kunt alleen een vriendencode beheren voor je eigen account.",
+      );
+    }
 
-    if (!ownerEmail || !ownerName) {
-      throw new ApiError(400, "VALIDATION_ERROR", "Naam en e-mailadres zijn verplicht om een vriendencode aan te maken.");
+    const ownerName = principal.name || parsed.data.ownerName;
+    if (!ownerName) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Naam is verplicht om een vriendencode aan te maken.");
     }
 
     await enforceRateLimit({
@@ -173,27 +183,20 @@ export async function POST(request: Request) {
       scope: "referrals-issue-email",
       limit: 5,
       windowMs: 60 * 60_000,
-      subjectKey: hashRateLimitSubject(ownerEmail),
+      subjectKey: hashRateLimitSubject(principal.userId),
     });
 
     const existing = await prisma.referralCode.findFirst({
-      where: { ownerEmail },
+      where: {
+        OR: [{ ownerUserId: principal.userId }, { ownerEmail }],
+      },
       include: { _count: { select: { attributions: true } } },
     });
 
     if (existing) {
-      const ownsExisting =
-        principal !== null &&
-        (existing.ownerUserId === principal.userId ||
-          principal.email.toLowerCase() === ownerEmail);
-      if (!ownsExisting) {
-        throw new ApiError(
-          401,
-          "UNAUTHORIZED",
-          "Log in met dit e-mailadres om je bestaande vriendencode te bekijken.",
-        );
+      if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
+        throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze vriendencode.");
       }
-
       return {
         created: false,
         code: existing.code,
@@ -207,7 +210,7 @@ export async function POST(request: Request) {
     const created = await prisma.referralCode.create({
       data: {
         code: generateReferralCode(ownerName),
-        ownerUserId: principal?.userId ?? null,
+        ownerUserId: principal.userId,
         ownerEmail,
         ownerName,
         rewardCents: 1500,

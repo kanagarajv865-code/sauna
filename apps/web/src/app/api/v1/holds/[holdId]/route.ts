@@ -1,6 +1,6 @@
 import { releaseBookingHold, verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
-import { ApiError, isAdminRole } from "@privesauna/shared";
+import { ADMIN_MODERATION_ROLES, ApiError, hasAdminPermission } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
@@ -39,7 +39,7 @@ export async function GET(
     }
 
     const isOwner = principal !== null && hold.userId === principal.userId;
-    const isAdmin = principal !== null && isAdminRole(principal.platformRole);
+    const isAdmin = hasAdminPermission(principal, ADMIN_MODERATION_ROLES);
     const isGuest = verifySessionTokenHash(sessionToken, hold.sessionTokenHash);
 
     if (!isOwner && !isAdmin && !isGuest) {
@@ -98,6 +98,8 @@ export async function DELETE(
       holdId,
       actorUserId: principal?.userId ?? null,
       sessionToken,
+      allowAdminOverride: hasAdminPermission(principal, ADMIN_MODERATION_ROLES),
+      requireOwnershipProof: true,
     });
 
     return result;

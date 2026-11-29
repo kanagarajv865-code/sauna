@@ -5,7 +5,7 @@ import {
   syncInboundConnection,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertPartnerOrgAccess, PARTNER_MANAGER_ROLES } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 
@@ -137,10 +137,11 @@ export async function POST(
       throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden.");
     }
 
-    const membership = assertPartnerOrgAccess(principal, suite.location.partnerOrgId, [
-      "OWNER",
-      "MANAGER",
-    ]);
+    const membership = assertPartnerOrgAccess(
+      principal,
+      suite.location.partnerOrgId,
+      PARTNER_MANAGER_ROLES,
+    );
 
     await enforceRateLimits([
       {

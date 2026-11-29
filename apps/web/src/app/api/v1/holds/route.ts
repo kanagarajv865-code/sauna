@@ -107,7 +107,6 @@ export async function POST(request: Request) {
         );
       }
     }
-
     const env = parseEnv();
 
     let extrasCents = 0;
