@@ -24,6 +24,87 @@ export function getFacilityLabel(slug: string): string {
   return FACILITY_LABELS.get(slug) ?? slug;
 }
 
+export function formatDurationLabel(durationMins: number): string {
+  if (durationMins <= 0) return "0 min";
+  if (durationMins < 60) return `${durationMins} min`;
+  const totalTenths = Math.round((durationMins / 60) * 10);
+  const wholeHours = Math.floor(totalTenths / 10);
+  const remainderTenths = totalTenths % 10;
+  if (remainderTenths === 0) {
+    return `${wholeHours} uur`;
+  }
+  return `${wholeHours},${remainderTenths} uur`;
+}
+
+/**
+ * Formats a partial deposit percentage from basis points (1..9999).
+ * Returns null for 0 bps (no deposit) and 10000+ bps (full upfront payment, not a partial deposit).
+ */
+export function formatDepositLabel(depositBps: number): string | null {
+  if (depositBps <= 0 || depositBps >= 10000) return null;
+  const pct = depositBps / 100;
+  const formatted = Number.isInteger(pct)
+    ? String(pct)
+    : pct
+        .toFixed(2)
+        .replace(/\.?0+$/, "")
+        .replace(".", ",");
+  return `${formatted}% aanbetaling`;
+}
+
+export function formatShortDutchDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return isoDate;
+  const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
+  return new Intl.DateTimeFormat("nl-NL", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+/**
+ * Picks up to `limit` well-spaced unique slot start times (HH:mm) across the day
+ * so search results show morning/afternoon/evening choices instead of 4 consecutive 30m ticks.
+ */
+export function pickPreviewSlots(slotTimes: readonly string[], limit = 4): string[] {
+  if (limit <= 0) return [];
+  const unique = [...new Set(slotTimes)].sort();
+  if (unique.length <= limit) return unique;
+  if (limit === 1) return unique.slice(0, 1);
+  const picked: string[] = [];
+  for (let i = 0; i < limit; i++) {
+    const idx = Math.round((i * (unique.length - 1)) / (limit - 1));
+    const candidate = unique[idx];
+    if (candidate && !picked.includes(candidate)) {
+      picked.push(candidate);
+    }
+  }
+  return picked;
+}
+
+const NL_MAP_BOUNDS = {
+  minLat: 50.72,
+  maxLat: 53.58,
+  minLng: 3.32,
+  maxLng: 7.22,
+};
+
+export function projectNetherlandsPercent(
+  lat: number,
+  lng: number,
+): { leftPct: number; topPct: number } {
+  const left =
+    ((lng - NL_MAP_BOUNDS.minLng) / (NL_MAP_BOUNDS.maxLng - NL_MAP_BOUNDS.minLng)) * 84 + 8;
+  const top =
+    ((NL_MAP_BOUNDS.maxLat - lat) / (NL_MAP_BOUNDS.maxLat - NL_MAP_BOUNDS.minLat)) * 82 + 7;
+  return {
+    leftPct: Math.min(92, Math.max(8, left)),
+    topPct: Math.min(86, Math.max(8, top)),
+  };
+}
+
 export const CANCELLATION_POLICY_SUMMARY: Record<
   string,
   { title: string; summary: string }
@@ -81,11 +162,15 @@ export interface PublicLocationCard {
   ratingAvg: number;
   reviewCount: number;
   minPriceCents: number;
+  minDurationMins: number;
+  includedGuests: number;
+  cleaningBufferMins: number;
   maxGuests: number;
   suiteCount: number;
   availableDate: string | null;
   availableSlotCount: number | null;
   earliestSlotTime: string | null;
+  previewSlots: string[];
   distanceKm: number | null;
 }
 

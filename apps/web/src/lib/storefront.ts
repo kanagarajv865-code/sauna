@@ -4,7 +4,11 @@ import { EUROPE_AMSTERDAM_TZ, utcToLocalDateString } from "@privesauna/shared";
 import {
   CANCELLATION_POLICY_SUMMARY,
   FACILITY_OPTIONS,
+  formatDepositLabel,
+  formatDurationLabel,
+  formatShortDutchDate,
   getFacilityLabel,
+  pickPreviewSlots,
   type FacilityOption,
   type LocationSearchFilters,
   type PublicLocationCard,
@@ -14,7 +18,11 @@ import {
 export {
   CANCELLATION_POLICY_SUMMARY,
   FACILITY_OPTIONS,
+  formatDepositLabel,
+  formatDurationLabel,
+  formatShortDutchDate,
   getFacilityLabel,
+  pickPreviewSlots,
   type FacilityOption,
   type LocationSearchFilters,
   type PublicLocationCard,
@@ -130,18 +138,39 @@ export async function searchPublicLocations(
 
     if (eligibleSuites.length === 0) continue;
 
-    const minPriceCents = Math.min(
-      ...eligibleSuites.map((suite) => {
-        if (filters.durationMins !== undefined) {
-          const opt = suite.durationOptions.find((o) => o.durationMins === filters.durationMins);
-          if (opt) return opt.priceCents;
+    let minPriceCents = Number.POSITIVE_INFINITY;
+    let minDurationMins = filters.durationMins ?? 120;
+    let includedGuests = 2;
+
+    for (const suite of eligibleSuites) {
+      let suitePrice = suite.basePriceCents;
+      let suiteDuration = suite.minDurationMins;
+      let suiteIncluded = suite.includedGuests;
+
+      if (filters.durationMins !== undefined) {
+        const opt = suite.durationOptions.find((o) => o.durationMins === filters.durationMins);
+        if (opt) {
+          suitePrice = opt.priceCents;
+          suiteDuration = opt.durationMins;
+          suiteIncluded = opt.includedGuests;
+        } else {
+          suiteDuration = filters.durationMins;
         }
-        if (suite.durationOptions.length > 0) {
-          return Math.min(...suite.durationOptions.map((o) => o.priceCents));
-        }
-        return suite.basePriceCents;
-      }),
-    );
+      } else if (suite.durationOptions.length > 0) {
+        const cheapest = suite.durationOptions.reduce((best, cur) =>
+          cur.priceCents < best.priceCents ? cur : best,
+        );
+        suitePrice = cheapest.priceCents;
+        suiteDuration = cheapest.durationMins;
+        suiteIncluded = cheapest.includedGuests;
+      }
+
+      if (suitePrice < minPriceCents) {
+        minPriceCents = suitePrice;
+        minDurationMins = suiteDuration;
+        includedGuests = suiteIncluded;
+      }
+    }
 
     if (filters.minPriceCents !== undefined && minPriceCents < filters.minPriceCents) {
       continue;
@@ -152,6 +181,7 @@ export async function searchPublicLocations(
 
     let availableSlotCount: number | null = null;
     let earliestSlotTime: string | null = null;
+    let previewSlots: string[] = [];
 
     if (effectiveDate) {
       const checks = await Promise.all(
@@ -165,9 +195,13 @@ export async function searchPublicLocations(
       );
       let slots = 0;
       let earliest: string | null = null;
+      const allStartTimes: string[] = [];
       for (const avail of checks) {
         if (!avail.bookable) continue;
         slots += avail.slots.length;
+        for (const slot of avail.slots) {
+          allStartTimes.push(slot.startLocalTime);
+        }
         const first = avail.slots[0];
         if (first && (earliest === null || first.startLocalTime < earliest)) {
           earliest = first.startLocalTime;
@@ -178,6 +212,7 @@ export async function searchPublicLocations(
       }
       availableSlotCount = slots;
       earliestSlotTime = earliest;
+      previewSlots = pickPreviewSlots(allStartTimes, 4);
     }
 
     cards.push({
@@ -199,11 +234,15 @@ export async function searchPublicLocations(
       ratingAvg: loc.ratingAvg,
       reviewCount: loc.reviewCount,
       minPriceCents,
+      minDurationMins,
+      includedGuests,
+      cleaningBufferMins: Math.min(...eligibleSuites.map((s) => s.cleaningBufferMins)),
       maxGuests: Math.max(...eligibleSuites.map((s) => s.maxGuests)),
       suiteCount: eligibleSuites.length,
       availableDate: effectiveDate,
       availableSlotCount,
       earliestSlotTime,
+      previewSlots,
       distanceKm: geoDistances?.get(loc.id) ?? null,
     });
   }
@@ -296,11 +335,19 @@ export async function getPublicLocationBySlug(
     ratingAvg: loc.ratingAvg,
     reviewCount: loc.reviewCount,
     minPriceCents,
+    minDurationMins:
+      loc.suites.length > 0
+        ? Math.min(...loc.suites.map((s) => s.durationOptions[0]?.durationMins ?? s.minDurationMins))
+        : 120,
+    includedGuests: loc.suites[0]?.includedGuests ?? 2,
+    cleaningBufferMins:
+      loc.suites.length > 0 ? Math.min(...loc.suites.map((s) => s.cleaningBufferMins)) : 0,
     maxGuests: loc.suites.length > 0 ? Math.max(...loc.suites.map((s) => s.maxGuests)) : 0,
     suiteCount: loc.suites.length,
     availableDate: null,
     availableSlotCount: null,
     earliestSlotTime: null,
+    previewSlots: [],
     distanceKm: null,
     gallery: parseJsonArray<{ url: string; alt: string }>(loc.galleryJson),
     faqs: parseJsonArray<{ question: string; answer: string }>(loc.faqsJson),
