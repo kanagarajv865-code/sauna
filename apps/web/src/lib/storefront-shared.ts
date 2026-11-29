@@ -20,8 +20,22 @@ const FACILITY_LABELS = new Map<string, string>(
   FACILITY_OPTIONS.map((f) => [f.slug, f.label]),
 );
 
+export function normalizeFacilitySlug(slug: string): string {
+  return slug
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^_|_$/g, "");
+}
+
 export function getFacilityLabel(slug: string): string {
-  return FACILITY_LABELS.get(slug) ?? slug;
+  const normalized = normalizeFacilitySlug(slug);
+  if (!normalized) return "";
+  const known = FACILITY_LABELS.get(normalized);
+  if (known) return known;
+  const humanized = normalized.replace(/_/g, " ");
+  return humanized.charAt(0).toUpperCase() + humanized.slice(1);
 }
 
 export function formatDurationLabel(durationMins: number): string {
@@ -111,15 +125,15 @@ export const CANCELLATION_POLICY_SUMMARY: Record<
 > = {
   FLEXIBLE: {
     title: "Flexibel annuleren",
-    summary: "Gratis annuleren tot 48 uur voor aanvang; tot 24 uur vooraf 50% terugbetaling.",
+    summary: "Gratis annuleren tot 24 uur voor aanvang; tot 6 uur vooraf 50% terugbetaling.",
   },
   MODERATE: {
     title: "Gemiddeld annuleringsbeleid",
-    summary: "Gratis annuleren tot 72 uur voor aanvang; tot 24 uur vooraf 50% terugbetaling.",
+    summary: "Gratis annuleren tot 48 uur voor aanvang; tot 24 uur vooraf 50% terugbetaling.",
   },
   STRICT: {
     title: "Strikt annuleringsbeleid",
-    summary: "Gratis annuleren tot 7 dagen voor aanvang; daarna geen restitutie.",
+    summary: "Gratis annuleren tot 7 dagen voor aanvang; tot 48 uur vooraf 50% terugbetaling.",
   },
   CUSTOM: {
     title: "Locatiespecifiek annuleringsbeleid",
