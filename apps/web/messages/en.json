@@ -133,5 +133,154 @@
     "databaseHeading": "PostgreSQL extensions & health",
     "auditHeading": "Recent audit events",
     "emptyAudit": "No audit entries recorded yet."
+  },
+  "checkoutTrust": {
+    "kicker": "Secure booking · EigenSauna",
+    "stepsAria": "Booking progress",
+    "step1": "Suite & time slot",
+    "step2": "Details & summary",
+    "step3": "Payment & confirmation",
+    "guaranteePrivate": "100% private for your group",
+    "guaranteeNoFees": "€0 booking & payment fees",
+    "guaranteeInstant": "Instant confirmation after payment",
+    "countdown": {
+      "label": "Reserved time slot",
+      "calmTitle": "Your time slot is exclusively held for you",
+      "calmBody": "No one else can book this suite right now. Take your time to complete your details and payment.",
+      "soonTitle": "Less than 3 minutes left on this hold",
+      "soonBody": "Complete your checkout soon so this time slot stays reserved for you.",
+      "urgentTitle": "Final minute — complete payment now",
+      "urgentBody": "At 00:00 the hold releases automatically and the suite becomes available again.",
+      "expiredTitle": "This time slot expired and was released",
+      "expiredBody": "No worries: nothing has been charged. Choose another available time on the venue page.",
+      "expiredCardBody": "The reservation timer for {suite} at {location} has elapsed. You can pick a fresh available time slot right away.",
+      "chooseNewSlot": "Choose a new time slot",
+      "announceRemaining": "{time} remaining to finish your booking.",
+      "announceExpired": "Your reserved time slot has expired."
+    },
+    "form": {
+      "title": "Your details",
+      "subtitle": "Your booking number, VAT invoice, and arrival instructions will be sent directly to this email.",
+      "nameLabel": "Full name *",
+      "namePlaceholder": "First and last name",
+      "emailLabel": "Email address *",
+      "emailPlaceholder": "name@example.com",
+      "phoneLabel": "Phone number (optional)",
+      "phonePlaceholder": "+31 6 12345678",
+      "phoneHint": "Only used by the venue for urgent day-of arrival updates.",
+      "notesLabel": "Notes for the venue (optional)",
+      "notesPlaceholder": "e.g. special occasion or arrival question",
+      "termsPrefix": "I agree to EigenSauna's terms and the cancellation policy of",
+      "termsRequired": "Please confirm that you agree to the terms and cancellation policy to continue.",
+      "submitLoading": "Redirecting to secure payment...",
+      "submitDeposit": "Pay deposit ({amount})",
+      "submitFull": "Pay securely ({amount})",
+      "releaseHold": "Release time slot",
+      "releasingHold": "Releasing...",
+      "alreadyBookedBadge": "Booking created",
+      "alreadyBookedTitle": "Booking {number}",
+      "alreadyBookedBody": "This hold has already been converted into a booking ({status}).",
+      "goToBooking": "View booking status",
+      "loadingTitle": "Loading your reserved time slot..."
+    },
+    "summary": {
+      "badge": "All-in summary",
+      "arrival": "Arrival",
+      "duration": "Duration",
+      "hoursUnit": "{hours} hrs",
+      "guests": "Guests",
+      "guestSingular": "1 guest",
+      "guestPlural": "{count} guests",
+      "basePrice": "Suite base rate",
+      "extraGuests": "Extra guests",
+      "extras": "Selected extras",
+      "discount": "Discount",
+      "bookingFee": "Booking & payment fees",
+      "bookingFeeFree": "€0.00",
+      "totalLabel": "All-in total",
+      "vatIncluded": "Includes {vat} VAT (21%) · zero hidden fees",
+      "depositNow": "Due now ({percent}% deposit)",
+      "remainingLater": "Remaining balance later or on arrival",
+      "cleaningBufferNote": "Includes a guaranteed private cleaning and calm buffer between stays."
+    },
+    "cancellation": {
+      "heading": "Cancellation policy & timeline",
+      "policyFlexible": "Flexible cancellation",
+      "policyModerate": "Moderate cancellation policy",
+      "policyStrict": "Strict cancellation policy",
+      "policyCustom": "Venue-specific cancellation policy",
+      "currentBadge": "Applies now",
+      "passedBadge": "Passed",
+      "tierFullTitle": "100% free cancellation",
+      "tierFullUntil": "Until {cutoff} (CET/CEST)",
+      "tierPartialTitle": "{percent}% refund",
+      "tierPartialUntil": "Until {cutoff} (CET/CEST)",
+      "tierNoneTitle": "Non-refundable",
+      "tierNoneAfter": "After {cutoff} (CET/CEST)",
+      "lastMinuteNotice": "Because your arrival is soon, the free cancellation window has already passed for this booking.",
+      "partnerGuarantee": "If the venue ever has to cancel, you always receive a 100% refund."
+    },
+    "payments": {
+      "heading": "Secure payment via Mollie",
+      "sslBadge": "256-bit SSL",
+      "reassurance": "Pay safely via your own Dutch or Belgian bank. Your booking is confirmed instantly with zero payment surcharges.",
+      "idealLabel": "iDEAL",
+      "bancontactLabel": "Bancontact",
+      "cardLabel": "Visa / Mastercard",
+      "applePayLabel": "Apple Pay",
+      "noSurcharge": "€0.00 payment surcharge · Instant email confirmation & VAT invoice"
+    },
+    "errors": {
+      "noChargeReassurance": "Nothing has been charged to your account.",
+      "bookingStatusReassurance": "Just completed payment? Your confirmation is also sent by email — retry to fetch the latest booking status.",
+      "retryCta": "Try again",
+      "chooseSlotCta": "Choose another time slot",
+      "signInCta": "Sign in",
+      "browseCta": "Back to search",
+      "hold_expired": {
+        "title": "Your time slot expired",
+        "body": "The 12-minute hold timer elapsed, so the suite was automatically released back to the calendar."
+      },
+      "slot_unavailable": {
+        "title": "This time slot is no longer available",
+        "body": "Availability for this suite just changed. Select another open slot on the venue page."
+      },
+      "session_access": {
+        "title": "Session not recognized",
+        "body": "We couldn't match this reserved slot to your current browser session. Sign in or pick a slot again on the venue page."
+      },
+      "hold_not_found": {
+        "title": "Time slot not found",
+        "body": "This checkout link is invalid or the hold was already released."
+      },
+      "booking_not_found": {
+        "title": "Booking not found",
+        "body": "We couldn't find a reservation for this link. Check your confirmation email or open your bookings in your account."
+      },
+      "booking_access": {
+        "title": "Booking not accessible",
+        "body": "Sign in with the account used to place this booking, or open this link in the browser where you booked."
+      },
+      "booking_load_failed": {
+        "title": "Could not load booking status right now",
+        "body": "Our server temporarily failed to respond. Please try again to fetch your current booking status."
+      },
+      "rate_limited": {
+        "title": "Please pause for a moment",
+        "body": "Too many requests were sent in quick succession. Wait a few seconds and try again."
+      },
+      "payment_provider": {
+        "title": "Could not open the payment page",
+        "body": "We temporarily couldn't reach our payment partner Mollie. Your form details are preserved — please try again."
+      },
+      "network": {
+        "title": "Connection interrupted",
+        "body": "Check your internet connection and try again. Your entered details remain intact."
+      },
+      "generic": {
+        "title": "Checkout couldn't be completed",
+        "body": "Something unexpected happened while processing your booking. Please try again."
+      }
+    }
   }
 }

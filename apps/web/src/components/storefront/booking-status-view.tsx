@@ -12,6 +12,15 @@ import {
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import {
+  CheckoutErrorRecovery,
+  CheckoutStepHeader,
+  PaymentTrustReassurance,
+} from "@/components/storefront/checkout-trust-chrome";
+import {
+  classifyCheckoutError,
+  type ClassifiedCheckoutError,
+} from "@/lib/checkout-trust";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
@@ -86,13 +95,13 @@ export function BookingStatusView({
 }) {
   const [data, setData] = React.useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [simMethod, setSimMethod] = React.useState<"ideal" | "bancontact" | "creditcard">("ideal");
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
 
   const loadBooking = React.useCallback(async () => {
-    setError(null);
+    setLoadError(null);
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
     try {
@@ -100,15 +109,28 @@ export function BookingStatusView({
         cache: "no-store",
         headers: token ? { "x-session-token": token } : {},
       });
-      const json = (await res.json()) as BookingDetailPayload & {
-        error?: { message?: string };
+      const json = (await res.json().catch(() => ({}))) as Partial<BookingDetailPayload> & {
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.booking) {
-        throw new Error(json.error?.message ?? "Boeking kon niet worden geladen.");
+        setLoadError(
+          classifyCheckoutError({
+            status: res.status,
+            code: json.error?.code,
+            message: json.error?.message,
+            stage: "booking_status",
+          }),
+        );
+        return;
       }
-      setData(json);
+      setData(json as BookingDetailPayload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Boeking niet gevonden.");
+      setLoadError(
+        classifyCheckoutError({
+          message: err instanceof Error ? err.message : undefined,
+          stage: "booking_status",
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -209,25 +231,21 @@ export function BookingStatusView({
     );
   }
 
-  if (error || !data) {
+  if (loadError || !data) {
+    const fallbackError =
+      loadError ??
+      classifyCheckoutError({
+        status: 500,
+        stage: "booking_status",
+      });
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16">
-        <Card>
-          <CardHeader>
-            <CardTitle>Boeking niet toegankelijk</CardTitle>
-            <CardDescription>
-              {error ?? "Log in met het account waarmee deze boeking is geplaatst."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex gap-3">
-            <Button asChild>
-              <Link href="/inloggen">Inloggen</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/zoeken">Terug naar zoeken</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <CheckoutStepHeader currentStep={3} />
+        <CheckoutErrorRecovery
+          error={fallbackError}
+          variant="card"
+          onRetry={() => void loadBooking()}
+        />
       </div>
     );
   }
@@ -255,6 +273,7 @@ export function BookingStatusView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
+      <CheckoutStepHeader currentStep={3} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -338,6 +357,8 @@ export function BookingStatusView({
                 Simuleer mislukt
               </Button>
             </div>
+
+            <PaymentTrustReassurance compact />
           </CardContent>
         </Card>
       ) : null}

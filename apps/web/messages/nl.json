@@ -133,5 +133,154 @@
     "databaseHeading": "PostgreSQL-extensies & status",
     "auditHeading": "Recente auditgebeurtenissen",
     "emptyAudit": "Nog geen auditregels geregistreerd."
+  },
+  "checkoutTrust": {
+    "kicker": "Beveiligde reservering · EigenSauna",
+    "stepsAria": "Voortgang reservering",
+    "step1": "Suite & tijdslot",
+    "step2": "Gegevens & overzicht",
+    "step3": "Betaling & bevestiging",
+    "guaranteePrivate": "100% privé voor jou",
+    "guaranteeNoFees": "€ 0 boekings- & betaalkosten",
+    "guaranteeInstant": "Direct bevestigd na betaling",
+    "countdown": {
+      "label": "Gereserveerd tijdslot",
+      "calmTitle": "Jouw tijdslot staat exclusief voor jou vast",
+      "calmBody": "Niemand anders kan deze suite nu boeken. Rond rustig je gegevens en betaling af.",
+      "soonTitle": "Nog minder dan 3 minuten voor dit tijdslot",
+      "soonBody": "Rond je reservering af om te voorkomen dat het tijdslot weer vrijkomt.",
+      "urgentTitle": "Laatste minuut — rond direct je betaling af",
+      "urgentBody": "Na 00:00 vervalt het vasthouden automatisch en komt de suite weer vrij.",
+      "expiredTitle": "Dit tijdslot is verlopen en weer vrijgegeven",
+      "expiredBody": "Geen zorgen: er is niets in rekening gebracht. Kies opnieuw een vrij moment op de locatiepagina.",
+      "expiredCardBody": "De reserveringstijd voor {suite} bij {location} is verstreken. Je kunt direct een nieuw beschikbaar tijdslot selecteren.",
+      "chooseNewSlot": "Kies een nieuw tijdslot",
+      "announceRemaining": "Nog {time} over om je tijdslot af te ronden.",
+      "announceExpired": "Je gereserveerde tijdslot is verlopen."
+    },
+    "form": {
+      "title": "Jouw gegevens",
+      "subtitle": "Je ontvangt direct je boekingsnummer, factuur en aankomstinstructies op dit e-mailadres.",
+      "nameLabel": "Volledige naam *",
+      "namePlaceholder": "Voor- en achternaam",
+      "emailLabel": "E-mailadres *",
+      "emailPlaceholder": "naam@voorbeeld.nl",
+      "phoneLabel": "Telefoonnummer (optioneel)",
+      "phonePlaceholder": "06 12345678",
+      "phoneHint": "Alleen gebruikt door de locatie bij last-minute wijzigingen op de dag zelf.",
+      "notesLabel": "Opmerkingen voor de locatie (optioneel)",
+      "notesPlaceholder": "Bijv. speciale gelegenheid of aankomstvraag",
+      "termsPrefix": "Ik ga akkoord met de voorwaarden van EigenSauna en het annuleringsbeleid van",
+      "termsRequired": "Vink aan dat je akkoord gaat met de voorwaarden en het annuleringsbeleid om verder te gaan.",
+      "submitLoading": "Doorsturen naar beveiligde betaling...",
+      "submitDeposit": "Betaal aanbetaling ({amount})",
+      "submitFull": "Veilig betalen ({amount})",
+      "releaseHold": "Tijdslot vrijgeven",
+      "releasingHold": "Vrijgeven...",
+      "alreadyBookedBadge": "Boeking aangemaakt",
+      "alreadyBookedTitle": "Boeking {number}",
+      "alreadyBookedBody": "Dit tijdslot is al omgezet in een reservering ({status}).",
+      "goToBooking": "Ga naar boekingsstatus",
+      "loadingTitle": "Gereserveerd tijdslot wordt geladen..."
+    },
+    "summary": {
+      "badge": "All-in overzicht",
+      "arrival": "Aankomst",
+      "duration": "Duur",
+      "hoursUnit": "{hours} uur",
+      "guests": "Gasten",
+      "guestSingular": "1 persoon",
+      "guestPlural": "{count} personen",
+      "basePrice": "Suite-basisprijs",
+      "extraGuests": "Extra gasten",
+      "extras": "Gekozen extra's",
+      "discount": "Korting",
+      "bookingFee": "Boekings- & betaalkosten",
+      "bookingFeeFree": "€ 0,00",
+      "totalLabel": "Totaal all-in",
+      "vatIncluded": "Inclusief {vat} BTW (21%) · geen verborgen toeslagen",
+      "depositNow": "Nu te betalen (aanbetaling {percent}%)",
+      "remainingLater": "Restbedrag later of op locatie",
+      "cleaningBufferNote": "Inclusief gegarandeerde schoonmaak- en rustbuffer tussen elke reservering."
+    },
+    "cancellation": {
+      "heading": "Annuleringsbeleid & tijdlijn",
+      "policyFlexible": "Flexibel annuleren",
+      "policyModerate": "Gemiddeld annuleringsbeleid",
+      "policyStrict": "Strikt annuleringsbeleid",
+      "policyCustom": "Locatiespecifiek annuleringsbeleid",
+      "currentBadge": "Nu van toepassing",
+      "passedBadge": "Verstreken",
+      "tierFullTitle": "100% gratis annuleren",
+      "tierFullUntil": "Tot {cutoff} (NL-tijd)",
+      "tierPartialTitle": "{percent}% terugbetaling",
+      "tierPartialUntil": "Tot {cutoff} (NL-tijd)",
+      "tierNoneTitle": "Geen restitutie meer",
+      "tierNoneAfter": "Na {cutoff} (NL-tijd)",
+      "lastMinuteNotice": "Omdat je aankomst dichtbij is, geldt op dit moment niet langer de kosteloze annuleringsperiode.",
+      "partnerGuarantee": "Annuleert de locatie onverhoopt? Dan ontvang je altijd 100% terug."
+    },
+    "payments": {
+      "heading": "Veilig betalen via Mollie",
+      "sslBadge": "256-bit SSL",
+      "reassurance": "Betaal vertrouwd via je eigen Nederlandse of Belgische bank. Je reservering wordt direct na afronding bevestigd — zonder extra betaalkosten.",
+      "idealLabel": "iDEAL",
+      "bancontactLabel": "Bancontact",
+      "cardLabel": "Visa / Mastercard",
+      "applePayLabel": "Apple Pay",
+      "noSurcharge": "€ 0,00 transactiekosten · Directe e-mailbevestiging & BTW-factuur"
+    },
+    "errors": {
+      "noChargeReassurance": "Er is niets afgeschreven van je rekening.",
+      "bookingStatusReassurance": "Heb je zojuist betaald? Je bevestiging ontvang je ook per e-mail; probeer deze pagina opnieuw te laden voor de actuele status.",
+      "retryCta": "Opnieuw proberen",
+      "chooseSlotCta": "Kies een ander tijdslot",
+      "signInCta": "Inloggen",
+      "browseCta": "Terug naar zoeken",
+      "hold_expired": {
+        "title": "Je tijdslot is verlopen",
+        "body": "De 12 minuten reserveringstijd zijn verstreken, waardoor de suite automatisch weer is vrijgegeven."
+      },
+      "slot_unavailable": {
+        "title": "Dit tijdslot is niet meer beschikbaar",
+        "body": "De beschikbaarheid van deze suite is zojuist gewijzigd. Kies eenvoudig een ander vrij moment."
+      },
+      "session_access": {
+        "title": "Sessie niet herkend",
+        "body": "We kunnen dit gereserveerde tijdslot niet koppelen aan deze browsersessie. Log in of start opnieuw vanaf de locatiepagina."
+      },
+      "hold_not_found": {
+        "title": "Tijdslot niet gevonden",
+        "body": "Deze reserveringslink is ongeldig of al eerder vrijgegeven."
+      },
+      "booking_not_found": {
+        "title": "Boeking niet gevonden",
+        "body": "We konden geen reservering vinden met deze link. Controleer je bevestigingsmail of bekijk je boekingen in je account."
+      },
+      "booking_access": {
+        "title": "Boeking niet toegankelijk",
+        "body": "Log in met het account waarmee deze boeking is geplaatst, of open de link in de browser waarmee je hebt geboekt."
+      },
+      "booking_load_failed": {
+        "title": "Boekingsstatus kon tijdelijk niet worden geladen",
+        "body": "Onze server reageerde even niet. Probeer het gerust opnieuw om de actuele status van je boeking op te halen."
+      },
+      "rate_limited": {
+        "title": "Even een moment geduld",
+        "body": "Er zijn kort achter elkaar veel verzoeken gedaan. Wacht een paar seconden en probeer het opnieuw."
+      },
+      "payment_provider": {
+        "title": "Betaalpagina kon niet worden geopend",
+        "body": "De verbinding met onze betaalpartner Mollie lukte even niet. Je gegevens staan nog klaar — probeer opnieuw door te gaan."
+      },
+      "network": {
+        "title": "Verbinding onderbroken",
+        "body": "Controleer je internetverbinding en probeer opnieuw. Je ingevulde gegevens blijven bewaard."
+      },
+      "generic": {
+        "title": "Afronden is even niet gelukt",
+        "body": "Er ging iets onverwachts mis tijdens het verwerken. Probeer het gerust nog eens."
+      }
+    }
   }
 }
