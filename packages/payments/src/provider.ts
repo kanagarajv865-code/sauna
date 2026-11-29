@@ -109,11 +109,20 @@ export function createPaymentProvider(
   });
 }
 
+const globalForStub = globalThis as unknown as {
+  __eigensaunaStubProvider?: StubPaymentProvider;
+};
+
 /**
- * Stub state is process-local; the local dev flow and tests share one instance so
- * checkout creation and later status pulls resolve the same payment ids.
+ * Stub state is process-local; attach to globalThis so Next.js route modules in dev
+ * share one instance and checkout creation + status pulls resolve the same payment ids.
  */
-const sharedStubProvider = new StubPaymentProvider();
+const sharedStubProvider =
+  globalForStub.__eigensaunaStubProvider ?? new StubPaymentProvider();
+
+if (process.env.NODE_ENV !== "production") {
+  globalForStub.__eigensaunaStubProvider = sharedStubProvider;
+}
 
 export function getSharedStubProvider(): StubPaymentProvider {
   return sharedStubProvider;

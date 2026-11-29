@@ -1,0 +1,91 @@
+import crypto from "node:crypto";
+import { z } from "zod";
+import { prisma } from "@privesauna/db";
+import { ApiError, assertAuthenticated } from "@privesauna/shared";
+import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+
+export const dynamic = "force-dynamic";
+
+const deleteSchema = z.object({
+  confirmPhrase: z.literal("VERWIJDER MIJN ACCOUNT"),
+});
+
+/**
+ * GDPR Art. 17: anonymizes personal data and revokes sessions/credentials while
+ * retaining legally required Dutch fiscal booking/invoice ledger rows without PII.
+ */
+export async function POST(request: Request) {
+  return runApiHandler(async () => {
+    const principal = await getServerAuthPrincipal(request.headers);
+    assertAuthenticated(principal);
+
+    const body: unknown = await request.json().catch(() => null);
+    const parsed = deleteSchema.safeParse(body);
+    if (!parsed.success) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        'Typ exact "VERWIJDER MIJN ACCOUNT" om te bevestigen.',
+      );
+    }
+
+    const activeBookingCount = await prisma.booking.count({
+      where: {
+        customerId: principal.userId,
+        status: { in: ["PENDING_PAYMENT", "CONFIRMED"] },
+        guestEndUtc: { gt: new Date() },
+      },
+    });
+    if (activeBookingCount > 0) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Annuleer of rond eerst je aankomende boekingen af voordat je je account verwijdert.",
+        { activeBookingCount },
+      );
+    }
+
+    const now = new Date();
+    const anonSlug = crypto.randomBytes(8).toString("hex");
+    const anonymizedEmail = `anon-${anonSlug}@deleted.eigensauna.invalid`;
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: principal.userId },
+        data: {
+          name: "Verwijderd account",
+          email: anonymizedEmail,
+          phone: null,
+          image: null,
+          marketingOptIn: false,
+          anonymizedAt: now,
+        },
+      });
+
+      await tx.booking.updateMany({
+        where: { customerId: principal.userId },
+        data: {
+          customerName: "Geanonimiseerde gast",
+          customerEmail: anonymizedEmail,
+          customerPhone: null,
+        },
+      });
+
+      await tx.session.deleteMany({ where: { userId: principal.userId } });
+      await tx.account.deleteMany({ where: { userId: principal.userId } });
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: principal.userId,
+          actorRole: principal.platformRole,
+          action: "GDPR_ACCOUNT_ANONYMIZED",
+          targetType: "USER",
+          targetId: principal.userId,
+          metadataJson: { anonymizedAt: now.toISOString() },
+        },
+      });
+    });
+
+    return { anonymized: true, anonymizedAt: now.toISOString() };
+  });
+}

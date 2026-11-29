@@ -211,6 +211,7 @@ model User {
   auditLogs          AuditLog[]
   bookingHolds       BookingHold[]
   bookings           Booking[]
+  reviews            Review[]
 
   @@index([platformRole])
   @@map("users")
@@ -340,12 +341,24 @@ model Location {
   cancellationPolicyType CancellationPolicyType                 @default(MODERATE) @map("cancellation_policy_type")
   cancellationPolicyJson Json?                                  @map("cancellation_policy_json")
   depositBps             Int                                    @default(0) @map("deposit_bps")
+  summary                String?
+  description            String?
+  directions             String?
+  coverImageUrl          String?                                @map("cover_image_url")
+  galleryJson            Json?                                  @map("gallery_json")
+  faqsJson               Json?                                  @map("faqs_json")
+  facilities             String[]                               @default([])
+  featuredRank           Int?                                   @map("featured_rank")
+  ratingAvg              Float                                  @default(0) @map("rating_avg")
+  reviewCount            Int                                    @default(0) @map("review_count")
   createdAt              DateTime                               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
-  suites     Suite[]
-  bookings   Booking[]
+  partnerOrg  PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+  suites      Suite[]
+  bookings    Booking[]
+  addonExtras AddonExtra[]
+  reviews     Review[]
 
   @@index([partnerOrgId])
   @@index([status, city])
@@ -372,6 +385,9 @@ model Suite {
   maxAdvanceDays                Int         @default(180) @map("max_advance_days")
   externalCalendarStalenessMins Int         @default(30) @map("external_calendar_staleness_mins")
   outboundIcalTokenHash         String?     @unique @map("outbound_ical_token_hash")
+  description                   String?
+  facilities                    String[]    @default([])
+  coverImageUrl                 String?     @map("cover_image_url")
   status                        SuiteStatus @default(DRAFT)
   createdAt                     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -388,6 +404,8 @@ model Suite {
   bookings               Booking[]
   bookingConflicts       BookingConflict[]
   calendarOutboxJobs     CalendarOutboxJob[]
+  addonExtras            AddonExtra[]
+  reviews                Review[]
 
   @@unique([locationId, slug])
   @@index([locationId, status])
@@ -700,6 +718,7 @@ model Booking {
   payments               Payment[]
   refunds                Refund[]
   invoices               Invoice[]
+  review                 Review?
 
   @@index([suiteId, guestStartUtc])
   @@index([partnerOrgId, status])
@@ -971,4 +990,78 @@ model Invoice {
   @@index([bookingId, invoiceType])
   @@index([partnerOrgId, invoiceType])
   @@map("invoices")
+}
+
+// =============================================================================
+// Customer Storefront Extras & Verified Reviews (Phase 6)
+// =============================================================================
+
+enum AddonPricingUnit {
+  PER_BOOKING
+  PER_GUEST
+}
+
+enum AddonCategory {
+  ROMANTIC
+  MASSAGE
+  FOOD_DRINK
+  LINENS
+  OTHER
+}
+
+enum ReviewStatus {
+  PENDING
+  PUBLISHED
+  HIDDEN
+}
+
+model AddonExtra {
+  id          String           @id @default(cuid())
+  locationId  String           @map("location_id")
+  suiteId     String?          @map("suite_id")
+  name        String
+  description String?
+  priceCents  Int              @map("price_cents")
+  pricingUnit AddonPricingUnit @default(PER_BOOKING) @map("pricing_unit")
+  vatRateBps  Int              @default(2100) @map("vat_rate_bps")
+  category    AddonCategory    @default(OTHER)
+  isActive    Boolean          @default(true) @map("is_active")
+  sortOrder   Int              @default(0) @map("sort_order")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  suite    Suite?   @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@index([locationId, isActive])
+  @@index([suiteId, isActive])
+  @@map("addon_extras")
+}
+
+model Review {
+  id                String       @id @default(cuid())
+  bookingId         String       @unique @map("booking_id")
+  locationId        String       @map("location_id")
+  suiteId           String       @map("suite_id")
+  customerId        String       @map("customer_id")
+  ratingOverall     Int          @map("rating_overall")
+  ratingCleanliness Int          @map("rating_cleanliness")
+  ratingPrivacy     Int          @map("rating_privacy")
+  ratingFacilities  Int          @map("rating_facilities")
+  ratingValue       Int          @map("rating_value")
+  comment           String
+  partnerReply      String?      @map("partner_reply")
+  partnerRepliedAt  DateTime?    @map("partner_replied_at") @db.Timestamptz(6)
+  status            ReviewStatus @default(PUBLISHED)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking  Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  location Location @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  suite    Suite    @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  customer User     @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([locationId, status, createdAt])
+  @@index([customerId, createdAt])
+  @@map("reviews")
 }

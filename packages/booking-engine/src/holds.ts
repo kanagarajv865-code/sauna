@@ -29,6 +29,7 @@ export interface CreateBookingHoldInput {
   guestStartUtc: Date;
   guestEndUtc: Date;
   guestCount: number;
+  extrasCents?: number;
   idempotencyKey: string;
   userId?: string | null;
   sessionToken?: string | null;
@@ -189,6 +190,7 @@ export async function createBookingHold(
         durationOptions: validated.suite.durationOptions,
         durationMins: validated.durationMins,
         guestCount: input.guestCount,
+        ...(input.extrasCents !== undefined ? { extrasCents: input.extrasCents } : {}),
       });
 
       const expiresAtUtc = addMinutes(now, holdTtlMins);
