@@ -73,17 +73,38 @@ export async function expireStaleHoldsForSuite(
       },
     });
 
-    // Expire any linked PENDING_PAYMENT bookings whose hold lapsed.
-    await tx.booking.updateMany({
+    // Expire any linked PENDING_PAYMENT bookings whose hold lapsed and record status history.
+    const bookingsToExpire = await tx.booking.findMany({
       where: {
         holdId: { in: holdIds },
         status: "PENDING_PAYMENT",
       },
-      data: {
-        status: "EXPIRED",
-        updatedAt: now,
-      },
+      select: { id: true },
     });
+
+    if (bookingsToExpire.length > 0) {
+      const bookingIds = bookingsToExpire.map((b) => b.id);
+      await tx.booking.updateMany({
+        where: {
+          id: { in: bookingIds },
+          status: "PENDING_PAYMENT",
+        },
+        data: {
+          status: "EXPIRED",
+          updatedAt: now,
+        },
+      });
+
+      await tx.bookingStatusHistory.createMany({
+        data: bookingIds.map((bookingId) => ({
+          bookingId,
+          fromStatus: "PENDING_PAYMENT",
+          toStatus: "EXPIRED",
+          reason: "HOLD_TTL_EXPIRED",
+          createdAt: now,
+        })),
+      });
+    }
   }
 
   return expiredAllocations.length;

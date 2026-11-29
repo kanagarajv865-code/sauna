@@ -459,8 +459,10 @@ export async function sweepDueNotifications(options?: {
 
   let pendingDelivered = 0;
   for (const item of duePending) {
-    await deliverNotificationLog(item, client, adapter);
-    pendingDelivered += 1;
+    const delivered = await deliverNotificationLog(item, client, adapter);
+    if (delivered.status === "SENT") {
+      pendingDelivered += 1;
+    }
   }
 
   return {

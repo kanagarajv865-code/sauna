@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
-import { recomputeSuiteDailyAvailability } from "@privesauna/booking-engine";
+import { acquireSuiteAdvisoryLock } from "@privesauna/booking-engine";
 import { prisma, type CalendarProvider, type PrismaClient } from "@privesauna/db";
-import { ApiError, utcToLocalDateString } from "@privesauna/shared";
+import { ApiError } from "@privesauna/shared";
 import { encryptSecret, generateOpaqueSecret, hashOpaqueToken } from "./crypto";
 import { validateExternalCalendarUrl, type DnsLookupFn } from "./ssrf";
+import { collectAffectedDates, refreshSuiteCachedDailyAvailability } from "./sync-engine";
 import type { OAuthTokenSet } from "./types";
 
 /**
@@ -137,12 +138,20 @@ export async function disconnectCalendarConnection(input: {
     throw new ApiError(403, "FORBIDDEN", "Deze agenda-koppeling hoort niet bij jouw organisatie.");
   }
 
+  const affectedDates = new Set<string>();
+  const timezone = conn.suite.location.timezone;
+
   await client.$transaction(async (tx) => {
+    await acquireSuiteAdvisoryLock(tx, conn.suiteId);
+
     const extEvents = await tx.externalCalendarEvent.findMany({
       where: { connectionId: conn.id },
-      select: { id: true },
+      select: { id: true, startUtc: true, endUtc: true },
     });
     const extIds = extEvents.map((e) => e.id);
+    for (const ev of extEvents) {
+      collectAffectedDates(ev.startUtc, ev.endUtc, timezone, affectedDates);
+    }
     if (extIds.length > 0) {
       await tx.$executeRaw`
         UPDATE "resource_allocations"
@@ -156,12 +165,12 @@ export async function disconnectCalendarConnection(input: {
     await tx.calendarConnection.delete({ where: { id: conn.id } });
   });
 
-  const todayLocal = utcToLocalDateString(now, conn.suite.location.timezone);
-  await recomputeSuiteDailyAvailability({
-    suiteId: conn.suiteId,
-    localDates: [todayLocal],
-    now,
+  await refreshSuiteCachedDailyAvailability({
     client,
+    suiteId: conn.suiteId,
+    timezone,
+    now,
+    extraDates: affectedDates,
   });
 
   return { deleted: true, connectionId: conn.id, suiteId: conn.suiteId };

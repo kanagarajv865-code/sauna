@@ -12,6 +12,7 @@ import {
   utcToLocalDateString,
 } from "@privesauna/shared";
 import {
+  acquireMultiSuiteAdvisoryLocks,
   acquireSuiteAdvisoryLock,
   expireStaleHoldsForSuite,
   insertActiveAllocation,
@@ -374,64 +375,206 @@ export async function reapExpiredHolds(input?: {
   const now = input?.now ?? new Date();
   const batchLimit = input?.batchLimit ?? 200;
 
-  const expiredRows = await client.$transaction(async (tx) => {
-    const staleHolds = await tx.bookingHold.findMany({
+  const [candidateHolds, candidateOrphanAllocations] = await Promise.all([
+    client.bookingHold.findMany({
       where: {
         status: "ACTIVE",
         expiresAtUtc: { lte: now },
       },
-      include: {
-        suite: { include: { location: true } },
-      },
+      select: { id: true, suiteId: true },
       orderBy: { expiresAtUtc: "asc" },
       take: batchLimit,
-    });
+    }),
+    client.$queryRaw<Array<{ id: string; suite_id: string }>>`
+      SELECT "id", "suite_id"
+      FROM "resource_allocations"
+      WHERE "kind" = 'HOLD'::"AllocationKind"
+        AND "status" = 'ACTIVE'::"AllocationStatus"
+        AND "expires_at_utc" <= ${now}
+      ORDER BY "expires_at_utc" ASC
+      LIMIT ${batchLimit}
+    `,
+  ]);
 
-    if (staleHolds.length === 0) {
-      return {
-        expiredHoldCount: 0,
-        expiredBookingCount: 0,
-        affectedSuiteDates: [] as Array<{ suiteId: string; localDate: string }>,
-      };
-    }
+  if (candidateHolds.length === 0 && candidateOrphanAllocations.length === 0) {
+    return {
+      expiredHoldCount: 0,
+      expiredBookingCount: 0,
+      refreshedSuiteDates: 0,
+    };
+  }
 
-    const holdIds = staleHolds.map((h) => h.id);
+  const candidateHoldIds = candidateHolds.map((h) => h.id);
+  const candidateAllocIds = candidateOrphanAllocations.map((a) => a.id);
+  const candidateSuiteIds = [
+    ...new Set([
+      ...candidateHolds.map((h) => h.suiteId),
+      ...candidateOrphanAllocations.map((a) => a.suite_id),
+    ]),
+  ];
 
-    await tx.bookingHold.updateMany({
-      where: { id: { in: holdIds }, status: "ACTIVE" },
-      data: {
-        status: "EXPIRED",
-        releaseReason: "TTL_EXPIRED",
-        updatedAt: now,
+  const expiredRows = await client.$transaction(async (tx) => {
+    // Acquire deterministic per-suite advisory locks so concurrent hold extensions or
+    // booking confirmations cannot race with hold expiration.
+    await acquireMultiSuiteAdvisoryLocks(tx, candidateSuiteIds);
+
+    const suiteRows = await tx.suite.findMany({
+      where: { id: { in: candidateSuiteIds } },
+      select: {
+        id: true,
+        location: { select: { timezone: true } },
       },
     });
+    const tzBySuite = new Map(suiteRows.map((s) => [s.id, s.location.timezone]));
 
-    await tx.$executeRaw`
+    const reapedHolds =
+      candidateHoldIds.length > 0
+        ? await tx.$queryRaw<
+            Array<{
+              id: string;
+              suite_id: string;
+              guest_start_utc: Date;
+              guest_end_utc: Date;
+              effective_start_utc: Date;
+              effective_end_utc: Date;
+            }>
+          >`
+            UPDATE "booking_holds"
+            SET "status" = 'EXPIRED'::"HoldStatus",
+                "release_reason" = 'TTL_EXPIRED',
+                "updated_at" = ${now}
+            WHERE "id" = ANY(${candidateHoldIds}::text[])
+              AND "status" = 'ACTIVE'::"HoldStatus"
+              AND "expires_at_utc" <= ${now}
+            RETURNING
+              "id",
+              "suite_id",
+              "guest_start_utc",
+              "guest_end_utc",
+              "effective_start_utc",
+              "effective_end_utc"
+          `
+        : [];
+
+    const reapedHoldIds = reapedHolds.map((h) => h.id);
+    const reapedHoldIdSet = new Set(reapedHoldIds);
+
+    // Strictly restrict allocation expiry to ACTIVE HOLD rows whose expires_at_utc <= now
+    // so a concurrently confirmed BOOKING allocation (which retains hold_id) can never be expired.
+    const reapedAllocations = await tx.$queryRaw<
+      Array<{
+        id: string;
+        suite_id: string;
+        hold_id: string | null;
+        guest_start_utc: Date;
+        guest_end_utc: Date;
+      }>
+    >`
       UPDATE "resource_allocations"
       SET "status" = 'EXPIRED'::"AllocationStatus",
           "updated_at" = ${now}
-      WHERE "hold_id" = ANY(${holdIds}::text[])
+      WHERE "kind" = 'HOLD'::"AllocationKind"
         AND "status" = 'ACTIVE'::"AllocationStatus"
+        AND "expires_at_utc" <= ${now}
+        AND (
+          "hold_id" = ANY(${reapedHoldIds}::text[])
+          OR "id" = ANY(${candidateAllocIds}::text[])
+        )
+      RETURNING "id", "suite_id", "hold_id", "guest_start_utc", "guest_end_utc"
     `;
 
-    const expiredBookings = await tx.booking.updateMany({
-      where: {
-        holdId: { in: holdIds },
-        status: "PENDING_PAYMENT",
-      },
-      data: {
-        status: "EXPIRED",
-        updatedAt: now,
-      },
-    });
+    // Sync any booking_hold rows whose expired HOLD allocation was reaped as an orphan.
+    const extraHoldIdsFromAllocs = reapedAllocations
+      .map((a) => a.hold_id)
+      .filter((id): id is string => id !== null && !reapedHoldIdSet.has(id));
+
+    const extraReapedHoldIds = new Set<string>();
+    if (extraHoldIdsFromAllocs.length > 0) {
+      const syncedHolds = await tx.$queryRaw<Array<{ id: string }>>`
+        UPDATE "booking_holds"
+        SET "status" = 'EXPIRED'::"HoldStatus",
+            "release_reason" = 'TTL_EXPIRED',
+            "updated_at" = ${now}
+        WHERE "id" = ANY(${extraHoldIdsFromAllocs}::text[])
+          AND "status" = 'ACTIVE'::"HoldStatus"
+          AND "expires_at_utc" <= ${now}
+        RETURNING "id"
+      `;
+      for (const row of syncedHolds) {
+        extraReapedHoldIds.add(row.id);
+      }
+    }
+
+    // Expire PENDING_PAYMENT bookings only for holds that are confirmed EXPIRED.
+    const allExpiredHoldIds = [...new Set([...reapedHoldIds, ...extraHoldIdsFromAllocs])];
+    let expiredBookingCount = 0;
+
+    if (allExpiredHoldIds.length > 0) {
+      const bookingsToExpire = await tx.booking.findMany({
+        where: {
+          holdId: { in: allExpiredHoldIds },
+          status: "PENDING_PAYMENT",
+          hold: { status: "EXPIRED" },
+        },
+        select: { id: true },
+      });
+
+      if (bookingsToExpire.length > 0) {
+        const bookingIds = bookingsToExpire.map((b) => b.id);
+        const updatedBookings = await tx.booking.updateMany({
+          where: {
+            id: { in: bookingIds },
+            status: "PENDING_PAYMENT",
+          },
+          data: {
+            status: "EXPIRED",
+            updatedAt: now,
+          },
+        });
+        expiredBookingCount = updatedBookings.count;
+
+        await tx.bookingStatusHistory.createMany({
+          data: bookingIds.map((bookingId) => ({
+            bookingId,
+            fromStatus: "PENDING_PAYMENT",
+            toStatus: "EXPIRED",
+            reason: "HOLD_TTL_EXPIRED",
+            createdAt: now,
+          })),
+        });
+      }
+    }
+
+    const affectedSuiteDates: Array<{ suiteId: string; localDate: string }> = [];
+    for (const h of reapedHolds) {
+      const tz = tzBySuite.get(h.suite_id) ?? "Europe/Amsterdam";
+      affectedSuiteDates.push(
+        { suiteId: h.suite_id, localDate: utcToLocalDateString(h.effective_start_utc, tz) },
+        { suiteId: h.suite_id, localDate: utcToLocalDateString(h.guest_start_utc, tz) },
+        { suiteId: h.suite_id, localDate: utcToLocalDateString(h.guest_end_utc, tz) },
+        { suiteId: h.suite_id, localDate: utcToLocalDateString(h.effective_end_utc, tz) },
+      );
+    }
+
+    let orphanAllocationCount = 0;
+    for (const a of reapedAllocations) {
+      if (a.hold_id && reapedHoldIdSet.has(a.hold_id)) {
+        continue;
+      }
+      if (!a.hold_id || !extraReapedHoldIds.has(a.hold_id)) {
+        orphanAllocationCount += 1;
+      }
+      const tz = tzBySuite.get(a.suite_id) ?? "Europe/Amsterdam";
+      affectedSuiteDates.push(
+        { suiteId: a.suite_id, localDate: utcToLocalDateString(a.guest_start_utc, tz) },
+        { suiteId: a.suite_id, localDate: utcToLocalDateString(a.guest_end_utc, tz) },
+      );
+    }
 
     return {
-      expiredHoldCount: staleHolds.length,
-      expiredBookingCount: expiredBookings.count,
-      affectedSuiteDates: staleHolds.map((h) => ({
-        suiteId: h.suiteId,
-        localDate: utcToLocalDateString(h.guestStartUtc, h.suite.location.timezone),
-      })),
+      expiredHoldCount: reapedHolds.length + extraReapedHoldIds.size + orphanAllocationCount,
+      expiredBookingCount,
+      affectedSuiteDates,
     };
   });
 
