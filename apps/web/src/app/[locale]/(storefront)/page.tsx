@@ -10,15 +10,23 @@ import {
 } from "@privesauna/ui";
 import { EUROPE_AMSTERDAM_TZ, formatEuroCents, utcToLocalDateString } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import { HeroBackdrop } from "@/components/storefront/hero-backdrop";
 import { HeroSearchForm } from "@/components/storefront/hero-search-form";
 import { VenueVisual } from "@/components/storefront/venue-visual";
 import {
-  FACILITY_OPTIONS,
   getFacilityLabel,
   searchPublicLocations,
 } from "@/lib/storefront";
 
 export const dynamic = "force-dynamic";
+
+const HERO_QUICK_FACILITIES = [
+  "finse_sauna",
+  "jacuzzi",
+  "zwembad",
+  "overnachting",
+  "buiten",
+] as const;
 
 const FEATURED_CITIES = [
   { name: "Amsterdam", blurb: "Grachtengordel & stadsstudio's" },
@@ -42,59 +50,128 @@ export default async function StorefrontHomePage() {
 
   return (
     <div>
-      <section className="border-b border-border bg-gradient-to-b from-surface/85 via-canvas to-canvas">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
-          <div className="max-w-3xl space-y-6">
-            <Badge tone="bronze" className="type-kicker">
-              {home("eyebrow")}
-            </Badge>
-            <h1 className="type-display text-[2.5rem] font-normal text-charcoal sm:text-5xl md:text-[3.85rem]">
+      <section className="relative isolate flex min-h-[580px] w-full flex-col justify-between overflow-hidden bg-[#191613] text-[#faf8f4] sm:min-h-[630px] lg:min-h-[680px]">
+        <HeroBackdrop />
+
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-12 pt-14 sm:px-6 sm:pt-16 md:pb-14 md:pt-20">
+          <div className="max-w-3xl">
+            <div className="type-kicker inline-flex items-center gap-3 text-[11px] font-medium text-[#e5d5be]">
+              <span className="h-px w-7 bg-bronze" aria-hidden="true" />
+              <span>{home("eyebrow")}</span>
+            </div>
+
+            <h1 className="type-display mt-5 text-4xl font-normal leading-[1.08] tracking-[-0.02em] text-[#faf8f4] sm:text-5xl lg:text-[3.75rem]">
               {heroLeadPhrase}
               {heroAccentPhrase ? (
                 <>
                   {" "}
-                  <span className="type-editorial-italic text-bronze-ink">
+                  <span className="type-editorial-italic text-[#e5d5be]">
                     — {heroAccentPhrase}
                   </span>
                 </>
               ) : null}
             </h1>
-            <p className="type-lead max-w-2xl text-base text-ink-muted md:text-lg">
+
+            <p className="type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#e6ddd0]/90 sm:text-lg">
               {home("heroSubtitle")}
             </p>
           </div>
 
-          <Card className="mt-10 border-border-strong/70 bg-surface-elevated">
-            <CardContent className="p-5 sm:p-6">
-              <HeroSearchForm
-                placeLabel={home("searchPlaceLabel")}
-                placePlaceholder={home("searchPlacePlaceholder")}
-                dateLabel={home("searchDateLabel")}
-                guestsLabel={home("searchGuestsLabel")}
-                ctaLabel={brand("mainCta")}
-                defaultDate={todayAmsterdam}
-              />
+          <div className="mt-9 max-w-5xl sm:mt-11">
+            <HeroSearchForm
+              placeLabel={home("searchPlaceLabel")}
+              placePlaceholder={home("searchPlacePlaceholder")}
+              dateLabel={home("searchDateLabel")}
+              guestsLabel={home("searchGuestsLabel")}
+              guestSingular={home("guestSingular")}
+              guestPlural={home("guestPlural")}
+              ctaLabel={brand("mainCta")}
+              defaultDate={todayAmsterdam}
+            />
 
-              <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border/70 pt-4">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/zoeken?available_today=true"
-                  className="rounded-full border border-bronze/40 bg-bronze-soft px-3.5 py-1.5 text-xs font-medium text-bronze-ink transition-colors hover:bg-bronze hover:text-surface-elevated"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#d4b48c]/55 bg-[#9a7448]/25 px-3.5 py-1.5 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#9a7448]/45"
                 >
-                  Vandaag beschikbaar
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-[#7db592]"
+                    aria-hidden="true"
+                  />
+                  {home("availableTodayCta")}
                 </Link>
-                {FACILITY_OPTIONS.slice(0, 6).map((facility) => (
+
+                {HERO_QUICK_FACILITIES.map((slug) => (
                   <Link
-                    key={facility.slug}
-                    href={`/zoeken?facilities=${facility.slug}`}
-                    className="rounded-full border border-border bg-surface/70 px-3.5 py-1.5 text-xs text-charcoal-soft transition-colors hover:border-bronze hover:text-charcoal"
+                    key={slug}
+                    href={`/zoeken?facilities=${slug}`}
+                    className="rounded-full border border-[#faf8f4]/18 bg-[#faf8f4]/[0.07] px-3.5 py-1.5 text-xs text-[#efe7db] backdrop-blur-sm transition-colors hover:border-[#d4b48c]/60 hover:bg-[#faf8f4]/15 hover:text-[#faf8f4]"
                   >
-                    {facility.label}
+                    {home(`quickFacilities.${slug}`)}
                   </Link>
                 ))}
               </div>
-              <p className="mt-3 text-xs text-ink-muted">{home("searchShellNote")}</p>
-            </CardContent>
-          </Card>
+
+              <Link
+                href="/zoeken"
+                className="inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-[#e5d5be] transition-colors hover:text-[#faf8f4]"
+              >
+                <span>{home("browseAllLink")}</span>
+                <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Calm architectural trust band anchored to the lower horizon */}
+        <div className="border-t border-[#faf8f4]/12 bg-[#14110e]/55 backdrop-blur-sm">
+          <div className="mx-auto grid max-w-6xl gap-4 px-4 py-4 sm:grid-cols-3 sm:gap-6 sm:px-6">
+            <div className="flex items-start gap-3">
+              <span
+                className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-bronze"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-xs font-medium text-[#faf8f4]">
+                  {home("trustBar.availabilityTitle")}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/80">
+                  {home("trustBar.availabilityBody")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span
+                className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-bronze"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-xs font-medium text-[#faf8f4]">
+                  {home("trustBar.pricingTitle")}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/80">
+                  {home("trustBar.pricingBody")}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-start gap-3">
+              <span
+                className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-bronze"
+                aria-hidden="true"
+              />
+              <div>
+                <p className="text-xs font-medium text-[#faf8f4]">
+                  {home("trustBar.hygieneTitle")}
+                </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/80">
+                  {home("trustBar.hygieneBody")}
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
 
