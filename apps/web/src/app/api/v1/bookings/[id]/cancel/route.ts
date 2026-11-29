@@ -14,6 +14,7 @@ import {
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { notifyBookingCancelled } from "@/lib/booking-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -76,6 +77,7 @@ export async function POST(
       paid.amountPaidCents,
     );
     if (refundCents <= 0) {
+      await notifyBookingCancelled(id, { refundCents: 0, reason: parsed.data.reason ?? null });
       return { ...cancellation, refund: null, refundPending: false };
     }
 
@@ -90,11 +92,13 @@ export async function POST(
         provider: createPaymentProvider(env),
         storage: createObjectStorageWriter(env),
       });
+      await notifyBookingCancelled(id, { refundCents, reason: parsed.data.reason ?? null });
       return { ...cancellation, refund, refundPending: false };
     } catch (error) {
       if (!(error instanceof ApiError)) {
         throw error;
       }
+      await notifyBookingCancelled(id, { refundCents: 0, reason: parsed.data.reason ?? null });
       return { ...cancellation, refund: null, refundPending: true };
     }
   });
