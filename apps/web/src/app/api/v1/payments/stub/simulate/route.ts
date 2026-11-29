@@ -8,6 +8,7 @@ import {
 } from "@privesauna/payments";
 import { ApiError, canAccessPartnerOrg, isAdminRole, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { notifyBookingConfirmed } from "@/lib/booking-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -82,6 +83,10 @@ export async function POST(request: Request) {
       provider: stub,
       storage: createObjectStorageWriter(env),
     });
+
+    if (parsed.data.outcome === "paid") {
+      await notifyBookingConfirmed(payment.bookingId);
+    }
 
     return {
       simulated: true,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { prisma } from "@privesauna/db";
 import {
   createObjectStorageWriter,
   createPaymentProvider,
@@ -6,6 +7,7 @@ import {
 } from "@privesauna/payments";
 import { ApiError, parseEnv } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { notifyBookingConfirmed } from "@/lib/booking-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +33,20 @@ export async function POST(request: Request) {
       provider: createPaymentProvider(env),
       storage: createObjectStorageWriter(env),
     });
+
+    if (
+      result.outcome === "BOOKING_CONFIRMED" ||
+      result.outcome === "LATE_PAYMENT_REACQUIRED"
+    ) {
+      const payment = await prisma.payment.findUnique({
+        where: { externalPaymentId: parsed.data.id },
+        select: { bookingId: true },
+      });
+      if (payment) {
+        await notifyBookingConfirmed(payment.bookingId);
+      }
+    }
+
     return { received: true, outcome: result.outcome };
   });
 }

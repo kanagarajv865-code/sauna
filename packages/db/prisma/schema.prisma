@@ -1065,3 +1065,56 @@ model Review {
   @@index([customerId, createdAt])
   @@map("reviews")
 }
+
+// =============================================================================
+// Transactional Notifications & Reminder Automation (Phase 8)
+// =============================================================================
+
+enum NotificationTemplateKey {
+  BOOKING_CONFIRMED_GUEST
+  BOOKING_CONFIRMED_PARTNER
+  BOOKING_CANCELLED_GUEST
+  BOOKING_CANCELLED_PARTNER
+  BOOKING_REMINDER_24H
+  BOOKING_REMINDER_2H
+  REVIEW_INVITE
+  CONFLICT_ALERT
+  PARTNER_LOCATION_APPROVED
+  PARTNER_LOCATION_REJECTED
+  PAYOUT_STATEMENT
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  SUPPRESSED
+  FAILED
+}
+
+model NotificationLog {
+  id                String                  @id @default(cuid())
+  idempotencyKey    String                  @unique @map("idempotency_key")
+  templateKey       NotificationTemplateKey @map("template_key")
+  locale            String                  @default("nl")
+  recipientEmail    String                  @map("recipient_email")
+  recipientName     String?                 @map("recipient_name")
+  subject           String
+  textBody          String                  @map("text_body")
+  htmlBody          String                  @map("html_body")
+  provider          String                  @default("console")
+  status            NotificationStatus      @default(PENDING)
+  externalMessageId String?                 @map("external_message_id")
+  attempts          Int                     @default(0)
+  lastError         String?                 @map("last_error")
+  bookingId         String?                 @map("booking_id")
+  partnerOrgId      String?                 @map("partner_org_id")
+  scheduledFor      DateTime                @default(now()) @map("scheduled_for") @db.Timestamptz(6)
+  sentAt            DateTime?               @map("sent_at") @db.Timestamptz(6)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, scheduledFor])
+  @@index([bookingId])
+  @@index([partnerOrgId])
+  @@map("notification_logs")
+}
