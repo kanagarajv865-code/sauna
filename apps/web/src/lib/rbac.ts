@@ -29,9 +29,25 @@ export async function runApiHandler<T>(
     });
   } catch (error) {
     const { statusCode, body } = toErrorEnvelope(error, requestId);
+    const responseHeaders: Record<string, string> = { "x-request-id": requestId };
+    if (
+      body.error.code === "RATE_LIMITED" &&
+      body.error.details &&
+      typeof body.error.details.headers === "object" &&
+      body.error.details.headers !== null
+    ) {
+      for (const [k, v] of Object.entries(
+        body.error.details.headers as Record<string, unknown>,
+      )) {
+        if (typeof v === "string") {
+          responseHeaders[k] = v;
+        }
+      }
+      delete body.error.details.headers;
+    }
     return NextResponse.json(body, {
       status: statusCode,
-      headers: { "x-request-id": requestId },
+      headers: responseHeaders,
     });
   }
 }

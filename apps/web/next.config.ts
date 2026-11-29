@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
+import { buildApiNoStoreHeaders, buildSecurityHeaders } from "@privesauna/shared";
 
 const rootEnvPath = path.resolve(process.cwd(), "../../.env");
 if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
@@ -11,6 +12,7 @@ if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   transpilePackages: [
     "@privesauna/ui",
     "@privesauna/shared",
@@ -20,6 +22,19 @@ const nextConfig: NextConfig = {
     "@privesauna/payments",
     "@privesauna/notifications",
   ],
+  async headers() {
+    const isProduction = process.env.NODE_ENV === "production";
+    return [
+      {
+        source: "/(.*)",
+        headers: buildSecurityHeaders({ isProduction }),
+      },
+      {
+        source: "/api/(.*)",
+        headers: buildApiNoStoreHeaders(),
+      },
+    ];
+  },
 };
 
 export default withNextIntl(nextConfig);

@@ -1,13 +1,14 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, detectImageMagicMime, type SupportedImageMime } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_MIME_TO_EXT: Record<string, string> = {
+const ALLOWED_MIME_TO_EXT: Record<SupportedImageMime, string> = {
   "image/jpeg": ".jpg",
   "image/png": ".png",
   "image/webp": ".webp",
@@ -20,6 +21,13 @@ const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
  */
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "partner-uploads",
+      limit: 25,
+      windowMs: 60_000,
+    });
+
     const principal = await getServerAuthPrincipal(request.headers);
     const formData = await request.formData();
     const orgIdRaw = formData.get("orgId");
@@ -34,15 +42,6 @@ export async function POST(request: Request) {
       throw new ApiError(400, "VALIDATION_ERROR", "Kies een afbeeldingsbestand om te uploaden.");
     }
 
-    const ext = ALLOWED_MIME_TO_EXT[file.type];
-    if (!ext) {
-      throw new ApiError(
-        400,
-        "VALIDATION_ERROR",
-        "Alleen JPG-, PNG- en WebP-afbeeldingen zijn toegestaan.",
-      );
-    }
-
     if (file.size <= 0 || file.size > MAX_BYTES) {
       throw new ApiError(
         400,
@@ -52,6 +51,16 @@ export async function POST(request: Request) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
+    const detectedMime = detectImageMagicMime(bytes);
+    if (!detectedMime || (file.type && file.type !== detectedMime)) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Alleen geldige JPG-, PNG- en WebP-afbeeldingen zijn toegestaan.",
+      );
+    }
+
+    const ext = ALLOWED_MIME_TO_EXT[detectedMime];
     const safeOrgDir = membership.partnerOrgId.replace(/[^a-zA-Z0-9_-]/g, "");
     const fileName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
     const targetDir = path.join(process.cwd(), "public", "uploads", "partner", safeOrgDir);
@@ -60,7 +69,7 @@ export async function POST(request: Request) {
 
     return {
       url: `/uploads/partner/${safeOrgDir}/${fileName}`,
-      mimeType: file.type,
+      mimeType: detectedMime,
       sizeBytes: bytes.length,
     };
   }, 201);
