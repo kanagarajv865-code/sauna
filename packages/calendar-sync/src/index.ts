@@ -1,63 +1,88 @@
-import { ApiError, type AppEnv } from "@privesauna/shared";
+export {
+  CalendarProviderError,
+  type CalendarAccessMode,
+  type CalendarHealthStatus,
+  type CalendarProviderAdapter,
+  type CalendarProviderErrorCode,
+  type CalendarProviderType,
+  type DecryptedCalendarConnection,
+  type ExternalCalendarSummary,
+  type InboundSyncResult,
+  type NormalizedExternalEvent,
+  type OAuthTokenSet,
+  type OutboundBookingPayload,
+  type WebhookSubscriptionState,
+} from "./types";
 
-/**
- * Phase 2 Foundation Skeleton for @privesauna/calendar-sync.
- * Google Calendar, Microsoft Graph, and SSRF-hardened iCal adapters
- * are implemented in Phase 4.
- */
-export type CalendarProviderType = "GOOGLE" | "MICROSOFT" | "ICAL";
-export type CalendarAccessMode = "READ_WRITE" | "READ_ONLY";
-export type CalendarHealthStatus = "HEALTHY" | "DEGRADED" | "STALE" | "DISCONNECTED";
+export {
+  decryptSecret,
+  encryptSecret,
+  generateOpaqueSecret,
+  hashOpaqueToken,
+  resolveVaultKey,
+  signOAuthState,
+  timingSafeEqualString,
+  verifyOAuthState,
+} from "./crypto";
 
-export interface ExternalBusyWindow {
-  externalEventId: string;
-  startUtc: string;
-  endUtc: string;
-  isBusy: boolean;
-}
+export {
+  ICAL_DEFAULT_TIMEOUT_MS,
+  ICAL_MAX_BYTES,
+  ICAL_MAX_REDIRECTS,
+  isPrivateOrReservedIp,
+  safeFetchExternalUrl,
+  validateExternalCalendarUrl,
+  type DnsLookupFn,
+  type SafeFetchResult,
+  type ValidatedExternalUrl,
+} from "./ssrf";
 
-export interface CalendarProviderAdapter {
-  readonly provider: CalendarProviderType;
-  readonly accessMode: CalendarAccessMode;
-  pullDelta(input: {
-    connectionId: string;
-    cursor?: string;
-  }): Promise<{
-    events: readonly ExternalBusyWindow[];
-    nextCursor?: string;
-  }>;
-  pushBookingEvent?(input: {
-    connectionId: string;
-    bookingId: string;
-    startUtc: string;
-    endUtc: string;
-  }): Promise<{ externalEventId: string }>;
-}
+export {
+  generateOutboundIcalFeed,
+  parseIcalFeed,
+  type ParsedIcalEvent,
+} from "./ical";
 
-export class StubCalendarAdapter implements CalendarProviderAdapter {
-  public readonly provider: CalendarProviderType;
-  public readonly accessMode: CalendarAccessMode;
+export {
+  GoogleCalendarAdapter,
+  type GoogleCalendarAdapterOptions,
+} from "./adapters/google";
 
-  constructor(provider: CalendarProviderType) {
-    this.provider = provider;
-    this.accessMode = provider === "ICAL" ? "READ_ONLY" : "READ_WRITE";
-  }
+export {
+  MicrosoftGraphAdapter,
+  MS_SUBSCRIPTION_TTL_MINS,
+  type MicrosoftGraphAdapterOptions,
+} from "./adapters/microsoft";
 
-  async pullDelta(): Promise<{ events: readonly ExternalBusyWindow[] }> {
-    return { events: [] };
-  }
-}
+export {
+  IcalCalendarAdapter,
+  type IcalCalendarAdapterOptions,
+} from "./adapters/ical";
 
-export function createCalendarAdapter(
-  provider: CalendarProviderType,
-  env: Pick<AppEnv, "CALENDAR_PROVIDER_MODE">,
-): CalendarProviderAdapter {
-  if (env.CALENDAR_PROVIDER_MODE === "stub") {
-    return new StubCalendarAdapter(provider);
-  }
-  throw new ApiError(
-    501,
-    "NOT_IMPLEMENTED",
-    `Live ${provider} calendar adapter is scheduled for Phase 4.`,
-  );
-}
+export { StubCalendarAdapter } from "./adapters/stub";
+
+export {
+  createCalendarAdapter,
+  decryptCalendarConnection,
+  evaluateStaleConnections,
+  renewExpiringWebhooks,
+  syncInboundConnection,
+  type AdapterFactory,
+  type InboundSyncSummary,
+} from "./sync-engine";
+
+export {
+  OUTBOX_BACKOFF_SECONDS,
+  processCalendarOutboxJob,
+  replayDeadLetterOutboxJob,
+  sweepPendingCalendarOutbox,
+  type ProcessOutboxJobResult,
+} from "./outbox";
+
+export {
+  connectIcalCalendar,
+  connectOAuthCalendar,
+  disconnectCalendarConnection,
+  resolveBookingConflict,
+  rotateSuiteOutboundIcalToken,
+} from "./connections";

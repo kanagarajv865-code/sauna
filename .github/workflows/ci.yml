@@ -45,6 +45,7 @@ jobs:
       BETTER_AUTH_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       BETTER_AUTH_SECRET: ci-only-secret-do-not-use-in-production-32-chars
+      ENCRYPTION_KEY_BASE64: bG9jYWwtZGV2LW9ubHktMzJieXRlLXZhdWx0LWtleSE=
       PAYMENTS_PROVIDER: stub
       EMAIL_PROVIDER: console
       STORAGE_PROVIDER: local

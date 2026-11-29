@@ -100,6 +100,7 @@ export async function insertActiveAllocation(
     effectiveEndUtc: Date;
     holdId?: string | null;
     bookingId?: string | null;
+    externalEventId?: string | null;
     manualBlockReason?: string | null;
     createdByUserId?: string | null;
     expiresAtUtc?: Date | null;
@@ -120,6 +121,7 @@ export async function insertActiveAllocation(
         "occupied_range",
         "hold_id",
         "booking_id",
+        "external_event_id",
         "manual_block_reason",
         "created_by_user_id",
         "expires_at_utc",
@@ -136,6 +138,7 @@ export async function insertActiveAllocation(
         tstzrange(${input.effectiveStartUtc}::timestamptz, ${input.effectiveEndUtc}::timestamptz, '[)'),
         ${input.holdId ?? null},
         ${input.bookingId ?? null},
+        ${input.externalEventId ?? null},
         ${input.manualBlockReason ?? null},
         ${input.createdByUserId ?? null},
         ${input.expiresAtUtc ?? null},

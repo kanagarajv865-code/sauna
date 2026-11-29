@@ -3,6 +3,13 @@ import path from "node:path";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { reapExpiredHolds } from "@privesauna/booking-engine";
+import {
+  evaluateStaleConnections,
+  processCalendarOutboxJob,
+  renewExpiringWebhooks,
+  sweepPendingCalendarOutbox,
+  syncInboundConnection,
+} from "@privesauna/calendar-sync";
 import { checkDatabaseHealth, prisma } from "@privesauna/db";
 import { getSwitchoverStatus, parseEnv } from "@privesauna/shared";
 import { parseRedisConnectionOptions, QUEUE_NAMES } from "./queues";
@@ -80,6 +87,10 @@ async function main() {
 
   const healthQueue = new Queue(QUEUE_NAMES.HEALTH_PING, { connection });
   const holdReaperQueue = new Queue(QUEUE_NAMES.HOLD_EXPIRY_REAPER, { connection });
+  const calendarInboundQueue = new Queue(QUEUE_NAMES.CALENDAR_INBOUND, { connection });
+  const calendarOutboundQueue = new Queue(QUEUE_NAMES.CALENDAR_OUTBOUND, { connection });
+  const calendarReconcileQueue = new Queue(QUEUE_NAMES.CALENDAR_RECONCILE, { connection });
+  const calendarWatchRenewQueue = new Queue(QUEUE_NAMES.CALENDAR_WATCH_RENEW, { connection });
 
   const healthWorker = new Worker(
     QUEUE_NAMES.HEALTH_PING,
@@ -110,6 +121,111 @@ async function main() {
     { connection, concurrency: 1 },
   );
 
+  const calendarInboundWorker = new Worker(
+    QUEUE_NAMES.CALENDAR_INBOUND,
+    async (job) => {
+      const { connectionId, forceFullReconcile } = job.data as {
+        connectionId: string;
+        forceFullReconcile?: boolean;
+      };
+      const summary = await syncInboundConnection({
+        connectionId,
+        ...(forceFullReconcile !== undefined ? { forceFullReconcile } : {}),
+        client: prisma,
+      });
+      logJson(
+        summary.conflictsDetected > 0 || summary.status === "FAILED" ? "warn" : "info",
+        "calendar_inbound_sync_complete",
+        { jobId: job.id, ...summary },
+      );
+      return summary;
+    },
+    { connection, concurrency: 5 },
+  );
+
+  const calendarOutboundWorker = new Worker(
+    QUEUE_NAMES.CALENDAR_OUTBOUND,
+    async (job) => {
+      const data = (job.data ?? {}) as { outboxJobId?: string };
+      if (data.outboxJobId) {
+        const result = await processCalendarOutboxJob({
+          jobId: data.outboxJobId,
+          client: prisma,
+        });
+        logJson(
+          result.status === "DEAD_LETTER" ? "error" : "info",
+          "calendar_outbound_job_processed",
+          { queueJobId: job.id, ...result },
+        );
+        return result;
+      }
+
+      const sweep = await sweepPendingCalendarOutbox({ client: prisma });
+      if (sweep.processedCount > 0) {
+        logJson("info", "calendar_outbox_sweep_complete", {
+          jobId: job.id,
+          ...sweep,
+        });
+      }
+      return sweep;
+    },
+    { connection, concurrency: 4 },
+  );
+
+  const calendarReconcileWorker = new Worker(
+    QUEUE_NAMES.CALENDAR_RECONCILE,
+    async (job) => {
+      const mode = (job.data as { mode?: "all" | "ical" })?.mode ?? "all";
+      const stale = await evaluateStaleConnections({ client: prisma });
+      const activeConnections = await prisma.calendarConnection.findMany({
+        where: {
+          healthStatus: { in: ["HEALTHY", "DEGRADED", "STALE"] },
+          ...(mode === "ical" ? { provider: "ICAL" } : {}),
+        },
+        select: { id: true },
+      });
+
+      for (const conn of activeConnections) {
+        await calendarInboundQueue.add(
+          "reconcile-connection",
+          { connectionId: conn.id },
+          {
+            jobId: `cal-inbound-${conn.id}-${Math.floor(Date.now() / 60_000)}`,
+            removeOnComplete: 50,
+            removeOnFail: 100,
+          },
+        );
+      }
+
+      logJson("info", "calendar_reconcile_enqueued", {
+        jobId: job.id,
+        mode,
+        markedStaleCount: stale.markedStaleCount,
+        enqueuedConnections: activeConnections.length,
+      });
+
+      return {
+        mode,
+        markedStaleCount: stale.markedStaleCount,
+        enqueuedConnections: activeConnections.length,
+      };
+    },
+    { connection, concurrency: 1 },
+  );
+
+  const calendarWatchRenewWorker = new Worker(
+    QUEUE_NAMES.CALENDAR_WATCH_RENEW,
+    async (job) => {
+      const result = await renewExpiringWebhooks({ client: prisma });
+      logJson("info", "calendar_watch_renew_complete", {
+        jobId: job.id,
+        ...result,
+      });
+      return result;
+    },
+    { connection, concurrency: 1 },
+  );
+
   await healthQueue.upsertJobScheduler(
     "foundation-heartbeat",
     { every: 60_000 },
@@ -122,13 +238,44 @@ async function main() {
     { name: "reap-expired-holds", data: { source: "booking-engine" } },
   );
 
+  // Outbox sweeper ensures guaranteed outbound propagation even if API couldn't reach Redis
+  await calendarOutboundQueue.upsertJobScheduler(
+    "calendar-outbox-sweeper",
+    { every: 30_000 },
+    { name: "sweep-outbox", data: {} },
+  );
+
+  // Poll iCal feeds every 5 minutes (with natural execution jitter)
+  await calendarReconcileQueue.upsertJobScheduler(
+    "calendar-ical-poll",
+    { every: 5 * 60_000 },
+    { name: "poll-ical", data: { mode: "ical" } },
+  );
+
+  // Full periodic delta reconciliation + staleness enforcement every 15 minutes
+  await calendarReconcileQueue.upsertJobScheduler(
+    "calendar-periodic-reconcile",
+    { every: 15 * 60_000 },
+    { name: "reconcile-all", data: { mode: "all" } },
+  );
+
+  // Renew Google (<48h) and Microsoft (<36h) push subscriptions every 12 hours
+  await calendarWatchRenewQueue.upsertJobScheduler(
+    "calendar-watch-renewal",
+    { every: 12 * 60 * 60_000 },
+    { name: "renew-watches", data: {} },
+  );
+
   logJson("info", "worker_ready", {
-    activeQueues: [QUEUE_NAMES.HEALTH_PING, QUEUE_NAMES.HOLD_EXPIRY_REAPER],
-    reservedQueues: [
+    activeQueues: [
+      QUEUE_NAMES.HEALTH_PING,
+      QUEUE_NAMES.HOLD_EXPIRY_REAPER,
       QUEUE_NAMES.CALENDAR_INBOUND,
       QUEUE_NAMES.CALENDAR_OUTBOUND,
       QUEUE_NAMES.CALENDAR_RECONCILE,
       QUEUE_NAMES.CALENDAR_WATCH_RENEW,
+    ],
+    reservedQueues: [
       QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
       QUEUE_NAMES.NOTIFICATIONS,
       QUEUE_NAMES.BILLING_PAYOUTS,
@@ -140,8 +287,16 @@ async function main() {
     await Promise.allSettled([
       healthWorker.close(),
       holdReaperWorker.close(),
+      calendarInboundWorker.close(),
+      calendarOutboundWorker.close(),
+      calendarReconcileWorker.close(),
+      calendarWatchRenewWorker.close(),
       healthQueue.close(),
       holdReaperQueue.close(),
+      calendarInboundQueue.close(),
+      calendarOutboundQueue.close(),
+      calendarReconcileQueue.close(),
+      calendarWatchRenewQueue.close(),
       prisma.$disconnect(),
     ]);
     logJson("info", "worker_shutdown_complete", { signal });

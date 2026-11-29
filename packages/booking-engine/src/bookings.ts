@@ -356,6 +356,18 @@ export async function confirmBooking(input: {
   const now = input.now ?? new Date();
 
   const txResult = await client.$transaction(async (tx) => {
+    const initialBooking = await tx.booking.findUnique({
+      where: { id: input.bookingId },
+      select: { id: true, suiteId: true },
+    });
+
+    if (!initialBooking) {
+      throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
+    }
+
+    await acquireSuiteAdvisoryLock(tx, initialBooking.suiteId);
+    await expireStaleHoldsForSuite(tx, initialBooking.suiteId, now);
+
     const booking = await tx.booking.findUnique({
       where: { id: input.bookingId },
       include: {
@@ -379,9 +391,6 @@ export async function confirmBooking(input: {
     }
 
     assertBookingTransition(booking.status, "CONFIRMED");
-
-    await acquireSuiteAdvisoryLock(tx, booking.suiteId);
-    await expireStaleHoldsForSuite(tx, booking.suiteId, now);
 
     const activeAllocRows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT "id"
@@ -426,6 +435,18 @@ export async function confirmBooking(input: {
           actorUserId: input.actorUserId ?? null,
           reason: input.reason ?? "PAYMENT_CONFIRMED",
           createdAt: now,
+        },
+      });
+
+      await tx.calendarOutboxJob.create({
+        data: {
+          suiteId: booking.suiteId,
+          bookingId: booking.id,
+          operation: "CREATE",
+          status: "PENDING",
+          nextRetryAt: now,
+          createdAt: now,
+          updatedAt: now,
         },
       });
 
@@ -504,6 +525,24 @@ export async function confirmBooking(input: {
         },
       });
 
+      await tx.bookingConflict.create({
+        data: {
+          suiteId: booking.suiteId,
+          bookingId: booking.id,
+          conflictType: "LATE_PAYMENT_SLOT_CONFLICT",
+          severity: "CRITICAL",
+          status: "OPEN",
+          summary: `Late payment for booking ${booking.bookingNumber} collided with another active allocation; automatic refund required.`,
+          detailsJson: {
+            bookingNumber: booking.bookingNumber,
+            guestStartUtc: booking.guestStartUtc.toISOString(),
+            guestEndUtc: booking.guestEndUtc.toISOString(),
+          },
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+
       return {
         outcome: "CONFLICT_REQUIRES_REFUND" as ConfirmBookingOutcome,
         booking: toBookingSummary(keptBooking),
@@ -526,6 +565,18 @@ export async function confirmBooking(input: {
         actorUserId: input.actorUserId ?? null,
         reason: "LATE_PAYMENT_CONFIRMED_REACQUIRED",
         createdAt: now,
+      },
+    });
+
+    await tx.calendarOutboxJob.create({
+      data: {
+        suiteId: booking.suiteId,
+        bookingId: booking.id,
+        operation: "CREATE",
+        status: "PENDING",
+        nextRetryAt: now,
+        createdAt: now,
+        updatedAt: now,
       },
     });
 
@@ -753,6 +804,18 @@ export async function createManualBooking(
       },
     });
 
+    await tx.calendarOutboxJob.create({
+      data: {
+        suiteId: validated.suite.id,
+        bookingId: booking.id,
+        operation: "CREATE",
+        status: "PENDING",
+        nextRetryAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+
     return {
       booking: toBookingSummary(booking),
       suiteId: validated.suite.id,
@@ -866,6 +929,20 @@ export async function cancelBooking(input: CancelBookingInput): Promise<{
         createdAt: now,
       },
     });
+
+    if (booking.status === "CONFIRMED") {
+      await tx.calendarOutboxJob.create({
+        data: {
+          suiteId: booking.suiteId,
+          bookingId: booking.id,
+          operation: "DELETE",
+          status: "PENDING",
+          nextRetryAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    }
 
     return {
       booking: toBookingSummary(updated),
@@ -1032,6 +1109,43 @@ export async function rescheduleBooking(
         createdAt: now,
       },
     });
+
+    if (targetSuiteId === booking.suiteId) {
+      await tx.calendarOutboxJob.create({
+        data: {
+          suiteId: targetSuiteId,
+          bookingId: booking.id,
+          operation: "UPDATE",
+          status: "PENDING",
+          nextRetryAt: now,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+    } else {
+      await tx.calendarOutboxJob.createMany({
+        data: [
+          {
+            suiteId: booking.suiteId,
+            bookingId: booking.id,
+            operation: "DELETE",
+            status: "PENDING",
+            nextRetryAt: now,
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            suiteId: targetSuiteId,
+            bookingId: booking.id,
+            operation: "CREATE",
+            status: "PENDING",
+            nextRetryAt: now,
+            createdAt: now,
+            updatedAt: now,
+          },
+        ],
+      });
+    }
 
     const oldDate = utcToLocalDateString(
       booking.guestStartUtc,
