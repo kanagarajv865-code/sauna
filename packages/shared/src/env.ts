@@ -121,6 +121,8 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
     return {
       ...parsed,
       PAYMENTS_PROVIDER: "stub",
+      MOLLIE_API_KEY: undefined,
+      MOLLIE_WEBHOOK_URL: undefined,
       EMAIL_PROVIDER: "console",
       STORAGE_PROVIDER: "local",
       MAPS_PROVIDER: "stub",

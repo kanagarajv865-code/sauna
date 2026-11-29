@@ -92,8 +92,16 @@ export async function POST(
         provider: createPaymentProvider(env),
         storage: createObjectStorageWriter(env),
       });
-      await notifyBookingCancelled(id, { refundCents, reason: parsed.data.reason ?? null });
-      return { ...cancellation, refund, refundPending: false };
+      await notifyBookingCancelled(id, {
+        refundCents: refund.refundedCents,
+        reason: parsed.data.reason ?? null,
+      });
+      return {
+        ...cancellation,
+        booking: { ...cancellation.booking, status: refund.bookingStatus },
+        refund,
+        refundPending: false,
+      };
     } catch (error) {
       if (!(error instanceof ApiError)) {
         throw error;

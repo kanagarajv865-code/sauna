@@ -159,11 +159,31 @@ export class MollieProvider implements PaymentProvider {
         providerHttpStatus: response.status,
       });
     }
+    if (!json || typeof json !== "object") {
+      throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Ongeldig antwoord van betaalprovider.");
+    }
     return json as T;
   }
 }
 
+function parseOptionalDate(value: string | null | undefined): Date | null {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
 function toProviderPayment(resource: MolliePaymentResource): ProviderPayment {
+  if (
+    !resource ||
+    typeof resource.id !== "string" ||
+    resource.id.length === 0 ||
+    typeof resource.status !== "string" ||
+    !resource.amount ||
+    typeof resource.amount.value !== "string" ||
+    typeof resource.amount.currency !== "string"
+  ) {
+    throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Ongeldige betaalgegevens van provider.");
+  }
   const status = PAYMENT_STATUS_MAP[resource.status];
   if (!status) {
     throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Onbekende betaalstatus van provider.");
@@ -178,16 +198,32 @@ function toProviderPayment(resource: MolliePaymentResource): ProviderPayment {
     currency: "EUR",
     method: resource.method ?? null,
     checkoutUrl: resource._links?.checkout?.href ?? null,
-    expiresAt: resource.expiresAt ? new Date(resource.expiresAt) : null,
-    paidAt: resource.paidAt ? new Date(resource.paidAt) : null,
+    expiresAt: parseOptionalDate(resource.expiresAt),
+    paidAt: parseOptionalDate(resource.paidAt),
     metadata: resource.metadata ?? {},
   };
 }
 
 function toProviderRefund(resource: MollieRefundResource): ProviderRefund {
+  if (
+    !resource ||
+    typeof resource.id !== "string" ||
+    resource.id.length === 0 ||
+    typeof resource.paymentId !== "string" ||
+    resource.paymentId.length === 0 ||
+    typeof resource.status !== "string" ||
+    !resource.amount ||
+    typeof resource.amount.value !== "string" ||
+    typeof resource.amount.currency !== "string"
+  ) {
+    throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Ongeldige terugbetalingsgegevens van provider.");
+  }
   const status = REFUND_STATUS_MAP[resource.status];
   if (!status) {
     throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Onbekende terugbetalingsstatus van provider.");
+  }
+  if (resource.amount.currency !== "EUR") {
+    throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Onverwachte valuta van provider.");
   }
   return {
     id: resource.id,

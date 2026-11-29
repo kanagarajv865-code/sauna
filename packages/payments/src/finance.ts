@@ -29,6 +29,7 @@ import {
   assertProviderAmount,
   type PaymentProvider,
   type ProviderPaymentStatus,
+  type ProviderRefund,
   type ProviderRefundStatus,
 } from "./provider";
 import { StubPaymentProvider } from "./stub-provider";
@@ -60,7 +61,7 @@ const PAYMENT_STATUS_BY_PROVIDER: Record<ProviderPaymentStatus, PaymentStatus> =
   expired: "EXPIRED",
 };
 
-const PROVIDER_STATUS_BY_PAYMENT: Record<PaymentStatus, ProviderPaymentStatus> = {
+const PROVIDER_PAYMENT_STATUS_BY_LOCAL: Record<PaymentStatus, ProviderPaymentStatus> = {
   OPEN: "open",
   PENDING: "pending",
   PAID: "paid",
@@ -68,40 +69,6 @@ const PROVIDER_STATUS_BY_PAYMENT: Record<PaymentStatus, ProviderPaymentStatus> =
   CANCELED: "canceled",
   EXPIRED: "expired",
 };
-
-function hydrateStubPaymentIfMissing(
-  provider: PaymentProvider,
-  payment: {
-    provider: string;
-    externalPaymentId: string;
-    status: PaymentStatus;
-    amountCents: number;
-    method: string | null;
-    checkoutUrl: string | null;
-    expiresAt: Date | null;
-    paidAt: Date | null;
-    bookingId: string;
-  },
-  refundedCents = 0,
-): void {
-  if (payment.provider !== "stub" || !(provider instanceof StubPaymentProvider)) {
-    return;
-  }
-  if (provider.hasPayment(payment.externalPaymentId)) {
-    return;
-  }
-  provider.hydratePayment({
-    id: payment.externalPaymentId,
-    status: PROVIDER_STATUS_BY_PAYMENT[payment.status],
-    amountCents: payment.amountCents,
-    method: payment.method,
-    checkoutUrl: payment.checkoutUrl,
-    expiresAt: payment.expiresAt,
-    paidAt: payment.paidAt,
-    metadata: { bookingId: payment.bookingId },
-    refundedCents,
-  });
-}
 
 const REFUND_STATUS_BY_PROVIDER: Record<ProviderRefundStatus, RefundStatus> = {
   queued: "PENDING",
@@ -111,6 +78,58 @@ const REFUND_STATUS_BY_PROVIDER: Record<ProviderRefundStatus, RefundStatus> = {
   failed: "FAILED",
   canceled: "FAILED",
 };
+
+const PROVIDER_REFUND_STATUS_BY_LOCAL: Record<RefundStatus, ProviderRefundStatus> = {
+  PENDING: "pending",
+  REFUNDED: "refunded",
+  FAILED: "failed",
+};
+
+function hydrateStubPaymentIfNeeded(
+  provider: PaymentProvider,
+  payment: {
+    provider: string;
+    externalPaymentId: string;
+    bookingId: string;
+    paymentType: PaymentType;
+    status: PaymentStatus;
+    amountCents: number;
+    method: string | null;
+    checkoutUrl: string | null;
+    expiresAt: Date | null;
+    paidAt: Date | null;
+    idempotencyKey: string;
+    refunds?: Array<{
+      externalRefundId: string | null;
+      status: RefundStatus;
+      amountCents: number;
+      idempotencyKey: string;
+    }>;
+  },
+): void {
+  if (!(provider instanceof StubPaymentProvider) || payment.provider !== "stub") {
+    return;
+  }
+  provider.hydratePayment({
+    id: payment.externalPaymentId,
+    status: PROVIDER_PAYMENT_STATUS_BY_LOCAL[payment.status],
+    amountCents: payment.amountCents,
+    method: payment.method,
+    checkoutUrl: payment.checkoutUrl,
+    expiresAt: payment.expiresAt,
+    paidAt: payment.paidAt,
+    idempotencyKey: payment.idempotencyKey,
+    metadata: { bookingId: payment.bookingId, paymentType: payment.paymentType },
+    refunds: (payment.refunds ?? [])
+      .filter((r): r is typeof r & { externalRefundId: string } => r.externalRefundId !== null)
+      .map((r) => ({
+        id: r.externalRefundId,
+        status: PROVIDER_REFUND_STATUS_BY_LOCAL[r.status],
+        amountCents: r.amountCents,
+        idempotencyKey: r.idempotencyKey,
+      })),
+  });
+}
 
 export interface CheckoutResult {
   paymentId: string;
@@ -148,11 +167,19 @@ export async function createBookingCheckout(input: CreateBookingCheckoutInput): 
   const scopedKey = `${booking.id}:${input.idempotencyKey}`;
   const sameRequest = booking.payments.find((payment) => payment.idempotencyKey === scopedKey);
   if (sameRequest) {
+    if (sameRequest.provider !== input.provider.provider) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Betaalprovider komt niet overeen met de oorspronkelijke betaling.",
+      );
+    }
     return toCheckoutResult(sameRequest, true);
   }
 
   const openPayment = booking.payments.find(
     (payment) =>
+      payment.provider === input.provider.provider &&
       (payment.status === "OPEN" || payment.status === "PENDING") &&
       (!payment.expiresAt || payment.expiresAt.getTime() > now.getTime()),
   );
@@ -160,7 +187,11 @@ export async function createBookingCheckout(input: CreateBookingCheckoutInput): 
     return toCheckoutResult(openPayment, true);
   }
 
-  const remainingCents = booking.totalCents - booking.amountPaidCents;
+  const grossPaidCents = booking.payments
+    .filter((payment) => payment.status === "PAID")
+    .reduce((sum, payment) => sum + payment.amountCents, 0);
+  const effectivePaidCents = Math.max(booking.amountPaidCents, grossPaidCents);
+  const remainingCents = booking.totalCents - effectivePaidCents;
   if (remainingCents <= 0) {
     throw new ApiError(409, "CONFLICT", "Deze boeking is al volledig betaald.");
   }
@@ -172,7 +203,7 @@ export async function createBookingCheckout(input: CreateBookingCheckoutInput): 
 
   let paymentType: PaymentType;
   let amountCents: number;
-  if (booking.status === "CONFIRMED" || booking.amountPaidCents > 0) {
+  if (booking.status === "CONFIRMED" || effectivePaidCents > 0) {
     paymentType = "BALANCE";
     amountCents = remainingCents;
   } else if (depositDueCents > 0 && depositDueCents < booking.totalCents) {
@@ -294,15 +325,16 @@ export async function reconcileProviderPayment(
 
   const local = await client.payment.findUnique({
     where: { externalPaymentId: input.externalPaymentId },
+    include: { refunds: true },
   });
-  if (!local) {
+  if (!local || local.provider !== input.provider.provider) {
     return finish(
-      { outcome: "UNKNOWN_PAYMENT", paymentStatus: null, bookingStatus: null, refundedCents: 0 },
+      { outcome: "UNKNOWN_PAYMENT", paymentStatus: local?.status ?? null, bookingStatus: null, refundedCents: 0 },
       null,
     );
   }
 
-  hydrateStubPaymentIfMissing(input.provider, local);
+  hydrateStubPaymentIfNeeded(input.provider, local);
 
   const remote = await input.provider.getPayment(input.externalPaymentId);
   const nextStatus = PAYMENT_STATUS_BY_PROVIDER[remote.status];
@@ -568,58 +600,109 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
   if (!booking) {
     throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
   }
-  if (booking.amountPaidCents <= 0) {
-    throw new ApiError(409, "CONFLICT", "Er is niets terug te betalen.", { refundableCents: 0 });
-  }
-
-  const requested = input.amountCents ?? booking.amountPaidCents;
-  assertIntegerCents(requested, "amountCents");
-  if (requested <= 0 || requested > booking.amountPaidCents) {
-    throw new ApiError(400, "VALIDATION_ERROR", "Terugbetalingsbedrag is ongeldig.", {
-      refundableCents: booking.amountPaidCents,
-    });
-  }
 
   const keyPrefix = `${booking.id}:${input.idempotencyKey}:`;
-  const chunks: Array<{
-    payment: (typeof booking.payments)[number];
-    paymentId: string;
-    externalPaymentId: string;
-    alreadyRefundedCents: number;
-    amountCents: number;
-    idempotencyKey: string;
-  }> = [];
-  let unallocated = requested;
-  for (const payment of booking.payments) {
-    if (unallocated === 0) break;
-    const refundedOnPayment = payment.refunds
+  const existingForKey = await client.refund.findMany({
+    where: { idempotencyKey: { startsWith: keyPrefix } },
+    include: { payment: { include: { refunds: true } } },
+    orderBy: { createdAt: "asc" },
+  });
+
+  const chunks: Array<{ paymentId: string; externalPaymentId: string; amountCents: number; idempotencyKey: string }> = [];
+  if (existingForKey.length > 0) {
+    const existingActiveTotal = existingForKey
       .filter((refund) => refund.status !== "FAILED")
       .reduce((sum, refund) => sum + refund.amountCents, 0);
-    const alreadyRefundedCents = payment.refunds
-      .filter((refund) => refund.status === "REFUNDED")
-      .reduce((sum, refund) => sum + refund.amountCents, 0);
-    const capacity = payment.amountCents - refundedOnPayment;
-    if (capacity <= 0) continue;
-    const amountCents = Math.min(capacity, unallocated);
-    chunks.push({
-      payment,
-      paymentId: payment.id,
-      externalPaymentId: payment.externalPaymentId,
-      alreadyRefundedCents,
-      amountCents,
-      idempotencyKey: `${keyPrefix}${payment.id}`,
-    });
-    unallocated -= amountCents;
-  }
-  if (unallocated > 0) {
-    throw new ApiError(409, "CONFLICT", "Terugbetaling overschrijdt het betaalde bedrag.", {
-      refundableCents: requested - unallocated,
-    });
+    if (input.amountCents !== undefined) {
+      assertIntegerCents(input.amountCents, "amountCents");
+      if (input.amountCents <= 0) {
+        throw new ApiError(400, "VALIDATION_ERROR", "Terugbetalingsbedrag is ongeldig.", {
+          refundableCents: booking.amountPaidCents,
+        });
+      }
+      if (existingActiveTotal > 0 && input.amountCents !== existingActiveTotal) {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "Idempotency-Key is al gebruikt voor een ander terugbetalingsbedrag.",
+          { existingAmountCents: existingActiveTotal, requestedAmountCents: input.amountCents },
+        );
+      }
+    }
+
+    for (const existing of existingForKey) {
+      if (existing.externalRefundId || existing.status === "FAILED") {
+        continue;
+      }
+      if (existing.payment.provider !== input.provider.provider) {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "Betaalprovider komt niet overeen met de oorspronkelijke betaling.",
+          { expectedProvider: existing.payment.provider, activeProvider: input.provider.provider },
+        );
+      }
+      hydrateStubPaymentIfNeeded(input.provider, existing.payment);
+      chunks.push({
+        paymentId: existing.paymentId,
+        externalPaymentId: existing.payment.externalPaymentId,
+        amountCents: existing.amountCents,
+        idempotencyKey: existing.idempotencyKey,
+      });
+    }
+  } else {
+    if (booking.amountPaidCents <= 0) {
+      throw new ApiError(409, "CONFLICT", "Er is niets terug te betalen.", { refundableCents: 0 });
+    }
+
+    const requested = input.amountCents ?? booking.amountPaidCents;
+    assertIntegerCents(requested, "amountCents");
+    if (requested <= 0 || requested > booking.amountPaidCents) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Terugbetalingsbedrag is ongeldig.", {
+        refundableCents: booking.amountPaidCents,
+      });
+    }
+
+    const eligiblePayments = booking.payments.filter(
+      (payment) => payment.provider === input.provider.provider,
+    );
+    if (booking.payments.length > 0 && eligiblePayments.length === 0) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Betaalprovider komt niet overeen met de oorspronkelijke betaling.",
+        { expectedProvider: booking.payments[0]!.provider, activeProvider: input.provider.provider },
+      );
+    }
+
+    let unallocated = requested;
+    for (const payment of eligiblePayments) {
+      if (unallocated === 0) break;
+      const refundedOnPayment = payment.refunds
+        .filter((refund) => refund.status !== "FAILED")
+        .reduce((sum, refund) => sum + refund.amountCents, 0);
+      const capacity = payment.amountCents - refundedOnPayment;
+      if (capacity <= 0) continue;
+      const amountCents = Math.min(capacity, unallocated);
+      hydrateStubPaymentIfNeeded(input.provider, payment);
+      chunks.push({
+        paymentId: payment.id,
+        externalPaymentId: payment.externalPaymentId,
+        amountCents,
+        idempotencyKey: `${keyPrefix}${payment.id}`,
+      });
+      unallocated -= amountCents;
+    }
+    if (unallocated > 0) {
+      throw new ApiError(409, "CONFLICT", "Terugbetaling overschrijdt het betaalde bedrag.", {
+        refundableCents: requested - unallocated,
+      });
+    }
   }
 
   for (const chunk of chunks) {
     const existing = await client.refund.findUnique({ where: { idempotencyKey: chunk.idempotencyKey } });
-    if (existing?.externalRefundId) continue;
+    if (existing?.externalRefundId || existing?.status === "FAILED") continue;
 
     let refundRow = existing;
     if (!refundRow) {
@@ -642,7 +725,7 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
           const raced = await client.refund.findUnique({
             where: { idempotencyKey: chunk.idempotencyKey },
           });
-          if (!raced || raced.externalRefundId) {
+          if (!raced || raced.externalRefundId || raced.status === "FAILED") {
             continue;
           }
           refundRow = raced;
@@ -652,14 +735,23 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
       }
     }
 
-    hydrateStubPaymentIfMissing(input.provider, chunk.payment, chunk.alreadyRefundedCents);
-
-    const remote = await input.provider.createRefund({
-      paymentId: chunk.externalPaymentId,
-      amountCents: chunk.amountCents,
-      description: `EigenSauna terugbetaling ${booking.bookingNumber}`,
-      idempotencyKey: chunk.idempotencyKey,
-    });
+    let remote: ProviderRefund;
+    try {
+      remote = await input.provider.createRefund({
+        paymentId: chunk.externalPaymentId,
+        amountCents: chunk.amountCents,
+        description: `EigenSauna terugbetaling ${booking.bookingNumber}`,
+        idempotencyKey: chunk.idempotencyKey,
+      });
+    } catch (error) {
+      if (error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500) {
+        await client.refund.updateMany({
+          where: { id: refundRow.id, externalRefundId: null, status: "PENDING" },
+          data: { status: "FAILED", updatedAt: now },
+        });
+      }
+      throw error;
+    }
 
     await client.$transaction(async (tx) => {
       const status = REFUND_STATUS_BY_PROVIDER[remote.status];
@@ -735,15 +827,48 @@ async function applyRefundLedger(
     data: { amountPaidCents: { decrement: input.amountCents }, updatedAt: input.now },
   });
 
-  const hasLedgerSnapshot = booking.partnerNetCents > 0;
-  const split = computeRefundSplit({
+  const bookingNetLine = await tx.payoutLineItem.findFirst({
+    where: { bookingId: booking.id, lineType: "BOOKING_NET" },
+  });
+
+  let split = computeRefundSplit({
     refundCents: input.amountCents,
     totalCents: booking.totalCents,
     vatCents: booking.vatCents,
-    commissionRateBps: hasLedgerSnapshot ? booking.commissionRateBps : 0,
+    commissionRateBps: bookingNetLine ? booking.commissionRateBps : 0,
   });
 
-  if (hasLedgerSnapshot) {
+  if (bookingNetLine) {
+    if (booking.amountPaidCents === 0) {
+      const priorAdjustments = await tx.payoutLineItem.findMany({
+        where: { bookingId: booking.id, lineType: "REFUND_ADJUSTMENT" },
+      });
+      const priorRefundedTotal = priorAdjustments.reduce((sum, line) => sum + line.refundCents, 0);
+      if (priorRefundedTotal + input.amountCents === booking.totalCents) {
+        const residualSubtotal =
+          bookingNetLine.grossCents +
+          priorAdjustments.reduce((sum, line) => sum + line.grossCents, 0);
+        const residualCommission =
+          bookingNetLine.commissionCents +
+          priorAdjustments.reduce((sum, line) => sum + line.commissionCents, 0);
+        const residualPartnerShare = residualSubtotal - residualCommission;
+        const residualVat = input.amountCents - residualSubtotal;
+        if (
+          residualSubtotal >= 0 &&
+          residualVat >= 0 &&
+          residualCommission >= 0 &&
+          residualPartnerShare >= 0
+        ) {
+          split = {
+            refundVatCents: residualVat,
+            refundSubtotalCents: residualSubtotal,
+            refundCommissionCents: residualCommission,
+            partnerShareCents: residualPartnerShare,
+          };
+        }
+      }
+    }
+
     await tx.payoutLineItem.create({
       data: {
         partnerOrgId: booking.partnerOrgId,
@@ -964,18 +1089,46 @@ export async function refreshRefundStatus(
   const now = input.now ?? new Date();
   const refund = await client.refund.findUniqueOrThrow({
     where: { id: input.refundId },
-    include: { payment: true },
+    include: { payment: { include: { refunds: true } } },
   });
   if (!refund.externalRefundId || refund.status !== "PENDING") {
     return { status: refund.status };
   }
+  if (refund.payment.provider !== input.provider.provider) {
+    throw new ApiError(
+      409,
+      "CONFLICT",
+      "Betaalprovider komt niet overeen met de oorspronkelijke betaling.",
+      { expectedProvider: refund.payment.provider, activeProvider: input.provider.provider },
+    );
+  }
+  hydrateStubPaymentIfNeeded(input.provider, refund.payment);
   const remote = await input.provider.getRefund(refund.payment.externalPaymentId, refund.externalRefundId);
   const status = REFUND_STATUS_BY_PROVIDER[remote.status];
   if (status !== refund.status) {
-    await client.refund.update({
-      where: { id: refund.id },
-      data: { status, processedAt: status === "REFUNDED" ? now : null, updatedAt: now },
-    });
+    if (status === "FAILED") {
+      await client.$transaction(async (tx) => {
+        const claimed = await tx.refund.updateMany({
+          where: { id: refund.id, status: "PENDING" },
+          data: { status: "FAILED", processedAt: null, updatedAt: now },
+        });
+        if (claimed.count === 0) {
+          return;
+        }
+        await tx.booking.update({
+          where: { id: refund.bookingId },
+          data: { amountPaidCents: { increment: refund.amountCents }, updatedAt: now },
+        });
+        await tx.payoutLineItem.deleteMany({
+          where: { refundId: refund.id, payoutId: null, lineType: "REFUND_ADJUSTMENT" },
+        });
+      });
+    } else {
+      await client.refund.update({
+        where: { id: refund.id },
+        data: { status, processedAt: status === "REFUNDED" ? now : null, updatedAt: now },
+      });
+    }
   }
   return { status };
 }
@@ -1147,6 +1300,7 @@ export async function reconcileStalePayments(
   const client = input.client ?? prisma;
   const stale = await client.payment.findMany({
     where: {
+      provider: input.provider.provider,
       status: { in: ["OPEN", "PENDING"] },
       createdAt: { lt: input.olderThan },
     },

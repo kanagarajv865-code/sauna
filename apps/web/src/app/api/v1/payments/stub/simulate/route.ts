@@ -19,6 +19,30 @@ const simulateSchema = z.object({
   sessionToken: z.string().min(8).max(128).optional(),
 });
 
+const TARGET_LOCAL_STATUS = {
+  paid: "PAID",
+  failed: "FAILED",
+  canceled: "CANCELED",
+  expired: "EXPIRED",
+} as const;
+
+const PROVIDER_PAYMENT_STATUS = {
+  OPEN: "open",
+  PENDING: "pending",
+  PAID: "paid",
+  FAILED: "failed",
+  CANCELED: "canceled",
+  EXPIRED: "expired",
+} as const;
+
+const PROVIDER_REFUND_STATUS = {
+  PENDING: "pending",
+  REFUNDED: "refunded",
+  FAILED: "failed",
+} as const;
+
+const TERMINAL_LOCAL_STATUSES = new Set(["PAID", "FAILED", "CANCELED", "EXPIRED"]);
+
 function hashSessionToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
@@ -45,6 +69,7 @@ export async function POST(request: Request) {
     const payment = await prisma.payment.findUnique({
       where: { externalPaymentId: parsed.data.externalPaymentId },
       include: {
+        refunds: true,
         booking: {
           include: {
             suite: { include: { location: true } },
@@ -73,24 +98,35 @@ export async function POST(request: Request) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze sandbox-betaling.");
     }
 
+    const targetStatus = TARGET_LOCAL_STATUS[parsed.data.outcome];
+    if (TERMINAL_LOCAL_STATUSES.has(payment.status) && payment.status !== targetStatus) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Deze sandbox-betaling heeft al een definitieve status en kan niet opnieuw worden gewijzigd.",
+        { currentStatus: payment.status, requestedStatus: targetStatus },
+      );
+    }
+
     const stub = getSharedStubProvider();
-    const statusMap = {
-      OPEN: "open",
-      PENDING: "pending",
-      PAID: "paid",
-      FAILED: "failed",
-      CANCELED: "canceled",
-      EXPIRED: "expired",
-    } as const;
     stub.hydratePayment({
       id: payment.externalPaymentId,
-      status: statusMap[payment.status],
+      status: PROVIDER_PAYMENT_STATUS[payment.status],
       amountCents: payment.amountCents,
       method: payment.method,
       checkoutUrl: payment.checkoutUrl,
       expiresAt: payment.expiresAt,
       paidAt: payment.paidAt,
-      metadata: { bookingId: payment.bookingId },
+      idempotencyKey: payment.idempotencyKey,
+      metadata: { bookingId: payment.bookingId, paymentType: payment.paymentType },
+      refunds: payment.refunds
+        .filter((r): r is typeof r & { externalRefundId: string } => r.externalRefundId !== null)
+        .map((r) => ({
+          id: r.externalRefundId,
+          status: PROVIDER_REFUND_STATUS[r.status],
+          amountCents: r.amountCents,
+          idempotencyKey: r.idempotencyKey,
+        })),
     });
     stub.setPaymentStatus(parsed.data.externalPaymentId, parsed.data.outcome, {
       ...(parsed.data.method ? { method: parsed.data.method } : {}),
@@ -102,7 +138,10 @@ export async function POST(request: Request) {
       storage: createObjectStorageWriter(env),
     });
 
-    if (parsed.data.outcome === "paid") {
+    if (
+      reconciled.outcome === "BOOKING_CONFIRMED" ||
+      reconciled.outcome === "LATE_PAYMENT_REACQUIRED"
+    ) {
       await notifyBookingConfirmed(payment.bookingId);
     }
 

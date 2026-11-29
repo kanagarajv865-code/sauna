@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_GLOBAL_COMMISSION_BPS,
   MollieProvider,
+  StubPaymentProvider,
   computeBookingLedger,
   computeDepositCents,
   computeRefundSplit,
   createPaymentProvider,
+  decimalStringToCents,
   renderInvoicePdf,
   resolveCommissionBps,
   type CommissionRuleInput,
@@ -151,6 +153,117 @@ describe("Mollie provider client", () => {
     expect(() => createPaymentProvider(parseEnv({ PAYMENTS_PROVIDER: "mollie", MOLLIE_API_KEY: "" }))).toThrow(ApiError);
     const provider = createPaymentProvider(parseEnv({ PAYMENTS_PROVIDER: "mollie", MOLLIE_API_KEY: "test_abc" }));
     expect(provider.provider).toBe("mollie");
+  });
+
+  it("rejects malformed 2xx payloads and non-EUR refund currencies cleanly", async () => {
+    const emptyFetch = vi.fn(async () => new Response("not-json", { status: 200 }));
+    const providerEmpty = new MollieProvider({
+      apiKey: "k",
+      fetchImpl: emptyFetch as unknown as typeof fetch,
+      baseUrl: "https://api.test/v2",
+    });
+    await expect(providerEmpty.getPayment("tr_bad")).rejects.toMatchObject({
+      statusCode: 502,
+      code: "PAYMENT_PROVIDER_ERROR",
+    });
+
+    const usdRefundFetch = vi.fn(async () =>
+      jsonResponse(201, {
+        id: "re_usd",
+        paymentId: "tr_1",
+        status: "refunded",
+        amount: { value: "10.00", currency: "USD" },
+      }),
+    );
+    const providerUsd = new MollieProvider({
+      apiKey: "k",
+      fetchImpl: usdRefundFetch as unknown as typeof fetch,
+      baseUrl: "https://api.test/v2",
+    });
+    await expect(
+      providerUsd.createRefund({
+        paymentId: "tr_1",
+        amountCents: 1000,
+        description: "Test refund",
+        idempotencyKey: "k1",
+      }),
+    ).rejects.toMatchObject({
+      statusCode: 502,
+      code: "PAYMENT_PROVIDER_ERROR",
+    });
+
+    expect(Object.is(decimalStringToCents("-0.00"), 0)).toBe(true);
+    expect(() => decimalStringToCents("99999999999999999999.00")).toThrow(ApiError);
+  });
+});
+
+describe("StubPaymentProvider resilience", () => {
+  it("appends stubPayment safely when redirectUrl already has query parameters", async () => {
+    const stub = new StubPaymentProvider();
+    const payment = await stub.createPayment({
+      amountCents: 10_000,
+      description: "Test",
+      redirectUrl: "http://localhost:3000/boekingen/bk_1?source=checkout",
+      webhookUrl: null,
+      idempotencyKey: "bk_1:k1",
+      metadata: { bookingId: "bk_1" },
+    });
+    expect(payment.checkoutUrl).toBe(
+      `http://localhost:3000/boekingen/bk_1?source=checkout&stubPayment=${payment.id}`,
+    );
+  });
+
+  it("prevents mutating terminal payment statuses while keeping same-status calls idempotent", async () => {
+    const stub = new StubPaymentProvider();
+    const payment = await stub.createPayment({
+      amountCents: 10_000,
+      description: "Test",
+      redirectUrl: "http://localhost:3000/boekingen/bk_1",
+      webhookUrl: null,
+      idempotencyKey: "bk_1:k2",
+      metadata: { bookingId: "bk_1" },
+    });
+    const paidAt = new Date("2026-12-01T10:00:00.000Z");
+    stub.setPaymentStatus(payment.id, "paid", { method: "ideal", paidAt });
+    const replayed = stub.setPaymentStatus(payment.id, "paid", { method: "bancontact" });
+    expect(replayed.paidAt?.toISOString()).toBe(paidAt.toISOString());
+    expect(replayed.method).toBe("ideal");
+
+    expect(() => stub.setPaymentStatus(payment.id, "failed")).toThrow(ApiError);
+  });
+
+  it("hydrates persisted stub payments and refunds without overwriting live memory", async () => {
+    const stub = new StubPaymentProvider();
+    stub.hydratePayment({
+      id: "tr_demo_es-demo-1001",
+      status: "paid",
+      amountCents: 19_400,
+      method: "ideal",
+      paidAt: new Date("2026-12-01T09:00:00.000Z"),
+      refunds: [{ id: "re_existing", status: "pending", amountCents: 5_000, idempotencyKey: "r1" }],
+    });
+
+    const fetched = await stub.getPayment("tr_demo_es-demo-1001");
+    expect(fetched.status).toBe("paid");
+    expect(fetched.amountCents).toBe(19_400);
+
+    await expect(
+      stub.createRefund({
+        paymentId: "tr_demo_es-demo-1001",
+        amountCents: 15_000,
+        description: "Too much",
+        idempotencyKey: "r2",
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    const refund = await stub.createRefund({
+      paymentId: "tr_demo_es-demo-1001",
+      amountCents: 14_400,
+      description: "Remaining",
+      idempotencyKey: "r3",
+    });
+    expect(refund.status).toBe("refunded");
+    expect(refund.amountCents).toBe(14_400);
   });
 });
 
