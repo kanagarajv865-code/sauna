@@ -1,12 +1,12 @@
-import { verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
+import { ApiError, parseEnv } from "@privesauna/shared";
 import {
-  ApiError,
-  canAccessPartnerOrg,
-  isAdminRole,
-  parseEnv,
-} from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+  assertBookingRouteAccess,
+  assertSessionOrAuth,
+  extractSessionToken,
+  getServerAuthPrincipal,
+  runApiHandler,
+} from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -25,15 +25,8 @@ export async function GET(
 
     const { id } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
-    const url = new URL(request.url);
-    const sessionToken =
-      request.headers.get("x-session-token")?.trim() ??
-      url.searchParams.get("session_token")?.trim() ??
-      null;
-
-    if (!principal && !sessionToken) {
-      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
-    }
+    const sessionToken = extractSessionToken(request, { allowQueryParam: true });
+    assertSessionOrAuth(principal, sessionToken);
 
     const booking = await prisma.booking.findUnique({
       where: { id },
@@ -52,19 +45,7 @@ export async function GET(
       throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
     }
 
-    const isOwner = principal !== null && booking.customerId === principal.userId;
-    const isPartner =
-      principal !== null &&
-      canAccessPartnerOrg(principal, booking.partnerOrgId) &&
-      canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId);
-    const isAdmin = principal !== null && isAdminRole(principal.platformRole);
-    const isGuest =
-      booking.customerId === null &&
-      verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
-
-    if (!isOwner && !isPartner && !isAdmin && !isGuest) {
-      throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze boeking.");
-    }
+    assertBookingRouteAccess(principal, booking, sessionToken);
 
     const env = parseEnv();
 

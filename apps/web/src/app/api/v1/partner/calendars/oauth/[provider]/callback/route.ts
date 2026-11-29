@@ -94,6 +94,7 @@ export async function GET(
     if (state.provider !== provider) {
       throw new ApiError(400, "INVALID_OAUTH_STATE", "OAuth-provider komt niet overeen met state.");
     }
+
     if (state.userId !== principal!.userId) {
       throw new ApiError(
         403,

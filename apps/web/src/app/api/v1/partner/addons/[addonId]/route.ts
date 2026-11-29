@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
+import {
+  ApiError,
+  assertAnyPartnerAccess,
+  assertPartnerOrgAccess,
+  PARTNER_MANAGER_ROLES,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +35,7 @@ export async function PATCH(
     if (!existing) {
       throw new ApiError(404, "NOT_FOUND", "Extra niet gevonden.");
     }
-    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateAddonSchema.safeParse(body);
@@ -71,7 +76,7 @@ export async function DELETE(
     if (!existing) {
       throw new ApiError(404, "NOT_FOUND", "Extra niet gevonden.");
     }
-    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     await prisma.addonExtra.delete({ where: { id: existing.id } });
     return { deleted: true, id: existing.id };

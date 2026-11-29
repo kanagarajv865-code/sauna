@@ -22,7 +22,9 @@ import type { BookingPolicyConfig, PricingSnapshot } from "./types";
 
 function hashSessionToken(token: string | null | undefined): string | null {
   if (!token) return null;
-  return crypto.createHash("sha256").update(token).digest("hex");
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+  return crypto.createHash("sha256").update(trimmed).digest("hex");
 }
 
 export function verifySessionTokenHash(
@@ -49,6 +51,7 @@ export interface HoldOwnershipCheckInput {
 /**
  * Enforces strict hold ownership so neither unauthenticated callers nor
  * mismatched users can hijack or release another actor's active hold.
+ * When `hold.userId` is set, guest `sessionToken` NEVER bypasses user ownership.
  */
 export function assertHoldOwnership(input: HoldOwnershipCheckInput): void {
   if (input.allowAdminOverride) {
@@ -78,7 +81,6 @@ export function assertHoldOwnership(input: HoldOwnershipCheckInput): void {
     throw new ApiError(403, "FORBIDDEN", "Geen geldige eigendomstoken voor deze reserveringshold.");
   }
 }
-
 /**
  * Enforces hold ownership for user-owned and guest-session-owned holds:
  * - User-owned holds (`userId !== null`) require matching `caller.userId`.
@@ -315,7 +317,7 @@ export async function createBookingHold(
         data: {
           suiteId: validated.suite.id,
           userId: input.userId ?? null,
-          sessionTokenHash: hashSessionToken(input.sessionToken),
+          sessionTokenHash: input.userId ? null : hashSessionToken(input.sessionToken),
           idempotencyKey: input.idempotencyKey,
           guestStartUtc: input.guestStartUtc,
           guestEndUtc: input.guestEndUtc,
@@ -411,8 +413,8 @@ export async function releaseBookingHold(
 
     assertHoldOwnership({
       hold,
-      actorUserId: input.actorUserId,
-      sessionToken: input.sessionToken,
+      actorUserId: input.actorUserId ?? null,
+      sessionToken: input.sessionToken ?? null,
       action: "release",
       allowAdminOverride: isAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,

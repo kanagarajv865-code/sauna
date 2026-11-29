@@ -1,5 +1,6 @@
 import { prisma } from "@privesauna/db";
 import { resolveCommissionBps } from "@privesauna/payments";
+import { PARTNER_MANAGER_ROLES } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
 
@@ -9,7 +10,11 @@ export async function GET(request: Request) {
   return runApiHandler(async () => {
     const principal = await getServerAuthPrincipal(request.headers);
     const url = new URL(request.url);
-    const membership = resolvePartnerOrgAccess(principal, url.searchParams.get("orgId"));
+    const membership = resolvePartnerOrgAccess(
+      principal,
+      url.searchParams.get("orgId"),
+      PARTNER_MANAGER_ROLES,
+    );
     const orgId = membership.partnerOrgId;
 
     const [org, commissionRules, payouts, unsettledItems, invoices, paidTotals] =

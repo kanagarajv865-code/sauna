@@ -1,19 +1,18 @@
 import { z } from "zod";
-import { verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
   createBookingCheckout,
   createObjectStorageWriter,
   createPaymentProvider,
 } from "@privesauna/payments";
+import { ApiError, parseEnv } from "@privesauna/shared";
 import {
-  ADMIN_MODERATION_ROLES,
-  ApiError,
-  canAccessPartnerOrg,
-  hasAdminPermission,
-  parseEnv,
-} from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+  assertBookingRouteAccess,
+  assertSessionOrAuth,
+  extractSessionToken,
+  getServerAuthPrincipal,
+  runApiHandler,
+} from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
 import { buildLocalizedUrl, parseLocaleCookieHeader } from "@/i18n/urls";
 
@@ -64,13 +63,8 @@ export async function POST(
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
-    const sessionToken =
-      parsed.data.sessionToken ??
-      request.headers.get("x-session-token")?.trim() ??
-      null;
-    if (!principal && !sessionToken) {
-      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
-    }
+    const sessionToken = extractSessionToken(request, { bodyToken: parsed.data.sessionToken });
+    assertSessionOrAuth(principal, sessionToken);
 
     const booking = await prisma.booking.findUnique({
       where: { id },
@@ -84,18 +78,7 @@ export async function POST(
       throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
     }
 
-    const isOwner = principal !== null && booking.customerId === principal.userId;
-    const isStaff =
-      principal !== null &&
-      ((canAccessPartnerOrg(principal, booking.partnerOrgId) &&
-        canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId)) ||
-        hasAdminPermission(principal, ADMIN_MODERATION_ROLES));
-    const isGuest =
-      booking.customerId === null &&
-      verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
-    if (!isOwner && !isStaff && !isGuest) {
-      throw new ApiError(403, "FORBIDDEN", "Geen toegang tot betaling van deze boeking.");
-    }
+    assertBookingRouteAccess(principal, booking, sessionToken);
 
     const env = parseEnv();
     const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");

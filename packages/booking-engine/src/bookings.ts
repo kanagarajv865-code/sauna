@@ -130,6 +130,7 @@ export interface CreateBookingFromHoldInput {
   idempotencyKey: string;
   customerUserId?: string | null;
   sessionToken?: string | null;
+  allowAdminOverride?: boolean;
   requireOwnershipProof?: boolean;
   customerName: string;
   customerEmail: string;
@@ -146,6 +147,7 @@ export interface BookingReplayOwnershipInput {
   };
   actorUserId?: string | null | undefined;
   sessionToken?: string | null | undefined;
+  allowAdminOverride?: boolean | undefined;
   requireOwnershipProof?: boolean | undefined;
 }
 
@@ -157,6 +159,10 @@ export interface BookingReplayOwnershipInput {
  * leaking booking PII.
  */
 export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput): void {
+  if (input.allowAdminOverride) {
+    return;
+  }
+
   const ownerUserId = input.booking.customerId ?? input.booking.hold?.userId ?? null;
   if (ownerUserId !== null) {
     if (!input.actorUserId || input.actorUserId !== ownerUserId) {
@@ -167,10 +173,14 @@ export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput)
 
   if (input.booking.hold) {
     assertHoldOwnership({
-      hold: input.booking.hold,
+      hold: {
+        userId: input.booking.customerId ?? input.booking.hold.userId,
+        sessionTokenHash: input.booking.hold.sessionTokenHash,
+      },
       actorUserId: input.actorUserId,
       sessionToken: input.sessionToken,
       action: "book",
+      allowAdminOverride: input.allowAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,
     });
     if (input.booking.hold.sessionTokenHash !== null) {
@@ -216,8 +226,9 @@ export async function createBookingFromHold(
   if (existing) {
     assertBookingReplayOwnership({
       booking: existing,
-      actorUserId: input.customerUserId,
-      sessionToken: input.sessionToken,
+      actorUserId: input.customerUserId ?? null,
+      sessionToken: input.sessionToken ?? null,
+      allowAdminOverride: input.allowAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,
     });
     return {
@@ -257,9 +268,10 @@ export async function createBookingFromHold(
 
     assertHoldOwnership({
       hold: freshHold,
-      actorUserId: input.customerUserId,
-      sessionToken: input.sessionToken,
+      actorUserId: input.customerUserId ?? null,
+      sessionToken: input.sessionToken ?? null,
       action: "book",
+      allowAdminOverride: input.allowAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,
     });
 
@@ -270,8 +282,9 @@ export async function createBookingFromHold(
     if (replay) {
       assertBookingReplayOwnership({
         booking: replay,
-        actorUserId: input.customerUserId,
-        sessionToken: input.sessionToken,
+        actorUserId: input.customerUserId ?? null,
+        sessionToken: input.sessionToken ?? null,
+        allowAdminOverride: input.allowAdminOverride,
         requireOwnershipProof: input.requireOwnershipProof,
       });
       return {

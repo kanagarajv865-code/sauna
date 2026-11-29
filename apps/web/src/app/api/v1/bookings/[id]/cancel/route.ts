@@ -9,9 +9,11 @@ import {
 import {
   ADMIN_MODERATION_ROLES,
   ApiError,
+  assertAdminAccess,
   assertAuthenticated,
   canAccessPartnerOrg,
   hasAdminPermission,
+  isAdminMfaRequired,
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -76,6 +78,10 @@ export async function POST(
     ) {
       cancelledBy = "PARTNER";
     } else if (hasAdminPermission(principal, ADMIN_MODERATION_ROLES)) {
+      assertAdminAccess(principal, {
+        allowedRoles: ADMIN_MODERATION_ROLES,
+        requireMfa: isAdminMfaRequired(),
+      });
       cancelledBy = "ADMIN";
     } else {
       throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");

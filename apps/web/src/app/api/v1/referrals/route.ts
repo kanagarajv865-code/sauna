@@ -1,11 +1,16 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertAuthenticated } from "@privesauna/shared";
+import { ApiError, assertAuthenticated, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit, enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateReferralCode } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+const REFERRAL_AUTH_REQUIRED_MESSAGE =
+  "Log in om een persoonlijke vriendencode aan te maken of te bekijken.";
+const REFERRAL_STUB_ACCEPTED_MESSAGE =
+  "Als dit e-mailadres in aanmerking komt, ontvang je je persoonlijke vriendencode per e-mail. Heb je al een account? Log in om je code direct te bekijken.";
 
 const createReferralSchema = z.object({
   ownerName: z.string().trim().min(2).max(120).optional(),
@@ -49,9 +54,7 @@ export async function GET(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
-    if (!principal) {
-      throw new ApiError(400, "VALIDATION_ERROR", "Geef een vriendencode op of log in om je eigen code te bekijken.");
-    }
+    assertAuthenticated(principal);
 
     const existing = await prisma.referralCode.findFirst({
       where: {
@@ -97,27 +100,24 @@ export async function POST(request: Request) {
       },
     ]);
 
-    const principal = await getServerAuthPrincipal(request.headers);
-    assertAuthenticated(principal);
-
-    const principalEmail = principal.email.toLowerCase();
     const body: unknown = await request.json().catch(() => null);
+    const principal = await getServerAuthPrincipal(request.headers);
 
     // Branch 1: Claim / register a friend attribution against an existing referral code
     const claimParsed = claimReferralSchema.safeParse(body);
     if (claimParsed.success) {
-      if (
-        claimParsed.data.referredEmail &&
-        claimParsed.data.referredEmail.toLowerCase() !== principalEmail
-      ) {
+      assertAuthenticated(principal);
+
+      const normalizedCode = claimParsed.data.code.toUpperCase();
+      const principalEmail = principal.email.toLowerCase();
+      const requestedEmail = claimParsed.data.referredEmail?.toLowerCase();
+      if (requestedEmail && requestedEmail !== principalEmail) {
         throw new ApiError(
           403,
           "FORBIDDEN",
-          "Je kunt een vriendencode alleen koppelen aan het e-mailadres van je eigen account.",
+          "Je kunt een vriendencode alleen koppelen aan je eigen e-mailadres.",
         );
       }
-
-      const normalizedCode = claimParsed.data.code.toUpperCase();
       const referredEmail = principalEmail;
 
       await enforceRateLimits([
@@ -147,7 +147,11 @@ export async function POST(request: Request) {
         referral.ownerUserId === principal.userId ||
         referral.ownerEmail.toLowerCase() === referredEmail
       ) {
-        throw new ApiError(400, "VALIDATION_ERROR", "Je kunt je eigen vriendencode niet voor jezelf gebruiken.");
+        throw new ApiError(
+          400,
+          "VALIDATION_ERROR",
+          "Je kunt je eigen vriendencode niet voor jezelf gebruiken.",
+        );
       }
 
       const attribution = await prisma.referralAttribution.upsert({
@@ -176,27 +180,108 @@ export async function POST(request: Request) {
       };
     }
 
-    // Branch 2: Issue or retrieve personal referral code (authenticated owner only)
+    // Branch 2: Issue or retrieve personal referral code.
+    // In non-stub/live mode, require authentication up front to eliminate any
+    // account or referral-code email enumeration oracle. In stub mode (used by the
+    // public GiftVoucherClient storefront sandbox), only create a code for fresh
+    // guest emails, and return an identical response for existing codes, existing
+    // accounts, and fresh emails so existence is never leaked.
+    const env = parseEnv();
+    const isStubMode = env.PAYMENTS_PROVIDER === "stub";
+    if (!principal && !isStubMode) {
+      throw new ApiError(401, "UNAUTHORIZED", REFERRAL_AUTH_REQUIRED_MESSAGE);
+    }
+
     const parsed = createReferralSchema.safeParse(body ?? {});
     if (!parsed.success) {
       throw new ApiError(400, "VALIDATION_ERROR", "Vul een geldige naam en e-mailadres in.");
     }
 
-    if (
-      parsed.data.ownerEmail &&
-      parsed.data.ownerEmail.toLowerCase() !== principalEmail
-    ) {
-      throw new ApiError(
-        403,
-        "FORBIDDEN",
-        "Je kunt alleen een vriendencode aanmaken of bekijken voor je eigen account.",
-      );
+    if (principal) {
+      const ownerEmail = principal.email.toLowerCase();
+      if (parsed.data.ownerEmail && parsed.data.ownerEmail.toLowerCase() !== ownerEmail) {
+        throw new ApiError(
+          403,
+          "FORBIDDEN",
+          "Je kunt alleen een vriendencode beheren voor je eigen account.",
+        );
+      }
+
+      const ownerName = parsed.data.ownerName ?? principal.name;
+      if (!ownerName) {
+        throw new ApiError(400, "VALIDATION_ERROR", "Naam is verplicht om een vriendencode aan te maken.");
+      }
+
+      await enforceRateLimit({
+        request,
+        scope: "referrals-issue-email",
+        limit: 5,
+        windowMs: 60 * 60_000,
+        subjectKey: hashRateLimitSubject(principal.userId),
+      });
+
+      const existing = await prisma.referralCode.findFirst({
+        where: {
+          OR: [{ ownerUserId: principal.userId }, { ownerEmail }],
+        },
+        include: { _count: { select: { attributions: true } } },
+      });
+
+      if (existing) {
+        if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
+          throw new ApiError(
+            403,
+            "FORBIDDEN",
+            "Deze vriendencode behoort tot een ander account.",
+          );
+        }
+
+        if (existing.ownerUserId === null) {
+          await prisma.referralCode.update({
+            where: { id: existing.id },
+            data: { ownerUserId: principal.userId },
+          });
+        }
+
+        return {
+          created: false,
+          code: existing.code,
+          ownerName: existing.ownerName,
+          rewardCents: existing.rewardCents,
+          friendRewardCents: existing.friendRewardCents,
+          referralCount: existing._count.attributions,
+        };
+      }
+
+      const created = await prisma.referralCode.create({
+        data: {
+          code: generateReferralCode(ownerName),
+          ownerUserId: principal.userId,
+          ownerEmail,
+          ownerName,
+          rewardCents: 1500,
+          friendRewardCents: 1500,
+        },
+      });
+
+      return {
+        created: true,
+        code: created.code,
+        ownerName: created.ownerName,
+        rewardCents: created.rewardCents,
+        friendRewardCents: created.friendRewardCents,
+        referralCount: 0,
+      };
     }
 
-    const ownerEmail = principalEmail;
-    const ownerName = parsed.data.ownerName ?? principal.name;
-    if (!ownerName) {
-      throw new ApiError(400, "VALIDATION_ERROR", "Naam is verplicht om een vriendencode aan te maken.");
+    const ownerEmail = parsed.data.ownerEmail?.toLowerCase();
+    const ownerName = parsed.data.ownerName;
+    if (!ownerEmail || !ownerName) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Naam en e-mailadres zijn verplicht om een vriendencode aan te maken.",
+      );
     }
 
     await enforceRateLimit({
@@ -204,60 +289,36 @@ export async function POST(request: Request) {
       scope: "referrals-issue-email",
       limit: 5,
       windowMs: 60 * 60_000,
-      subjectKey: hashRateLimitSubject(principal.userId),
+      subjectKey: hashRateLimitSubject(ownerEmail),
     });
 
-    const existing = await prisma.referralCode.findFirst({
-      where: {
-        OR: [{ ownerUserId: principal.userId }, { ownerEmail }],
-      },
-      include: { _count: { select: { attributions: true } } },
-    });
+    const [existing, registeredOwner] = await Promise.all([
+      prisma.referralCode.findFirst({
+        where: { ownerEmail },
+        select: { id: true },
+      }),
+      prisma.user.findUnique({
+        where: { email: ownerEmail },
+        select: { id: true },
+      }),
+    ]);
 
-    if (existing) {
-      if (existing.ownerUserId !== null && existing.ownerUserId !== principal.userId) {
-        throw new ApiError(
-          403,
-          "FORBIDDEN",
-          "Deze vriendencode behoort tot een ander account.",
-        );
-      }
-
-      if (existing.ownerUserId === null) {
-        await prisma.referralCode.update({
-          where: { id: existing.id },
-          data: { ownerUserId: principal.userId },
-        });
-      }
-
-      return {
-        created: false,
-        code: existing.code,
-        ownerName: existing.ownerName,
-        rewardCents: existing.rewardCents,
-        friendRewardCents: existing.friendRewardCents,
-        referralCount: existing._count.attributions,
-      };
+    if (!existing && !registeredOwner) {
+      await prisma.referralCode.create({
+        data: {
+          code: generateReferralCode(ownerName),
+          ownerUserId: null,
+          ownerEmail,
+          ownerName,
+          rewardCents: 1500,
+          friendRewardCents: 1500,
+        },
+      });
     }
 
-    const created = await prisma.referralCode.create({
-      data: {
-        code: generateReferralCode(ownerName),
-        ownerUserId: principal.userId,
-        ownerEmail,
-        ownerName,
-        rewardCents: 1500,
-        friendRewardCents: 1500,
-      },
-    });
-
     return {
-      created: true,
-      code: created.code,
-      ownerName: created.ownerName,
-      rewardCents: created.rewardCents,
-      friendRewardCents: created.friendRewardCents,
-      referralCount: 0,
+      accepted: true,
+      message: REFERRAL_STUB_ACCEPTED_MESSAGE,
     };
   });
 }

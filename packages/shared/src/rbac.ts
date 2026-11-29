@@ -1,3 +1,4 @@
+import { type AppEnv, parseEnv } from "./env";
 import { ApiError } from "./errors";
 
 export const PLATFORM_ROLES = [
@@ -21,6 +22,8 @@ export const ADMIN_OPERATIONS_ROLES: readonly PlatformRole[] = [
   "ADMIN",
   "SUPER_ADMIN",
 ] as const;
+
+export const ADMIN_PRIVILEGED_ROLES: readonly PlatformRole[] = ADMIN_OPERATIONS_ROLES;
 
 export const ADMIN_APPROVALS_READ_ROLES: readonly PlatformRole[] = [
   "ADMIN",
@@ -57,6 +60,10 @@ export const ADMIN_PROMO_WRITE_ROLES: readonly PlatformRole[] = [
   "ADMIN",
   "SUPER_ADMIN",
 ] as const;
+
+export function isAdminMfaRequired(env?: Pick<AppEnv, "REQUIRE_ADMIN_MFA">): boolean {
+  return Boolean((env ?? parseEnv()).REQUIRE_ADMIN_MFA);
+}
 
 export const PARTNER_MEMBER_ROLES = ["OWNER", "MANAGER", "STAFF"] as const;
 export type PartnerMemberRole = (typeof PARTNER_MEMBER_ROLES)[number];

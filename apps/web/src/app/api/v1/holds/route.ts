@@ -3,7 +3,12 @@ import { z } from "zod";
 import { createBookingHold, resolveBookingPolicy } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import { ApiError, extractClientIp, parseEnv } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import {
+  assertSessionOrAuth,
+  extractSessionToken,
+  getServerAuthPrincipal,
+  runApiHandler,
+} from "@/lib/rbac";
 import { enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -50,17 +55,16 @@ export async function POST(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
-    if (!principal && !parsed.data.sessionToken) {
-      throw new ApiError(
-        400,
-        "VALIDATION_ERROR",
-        "Een sessietoken of ingelogd account is verplicht om een tijdslot te reserveren.",
-      );
-    }
+    const sessionToken = extractSessionToken(request, { bodyToken: parsed.data.sessionToken });
+    assertSessionOrAuth(
+      principal,
+      sessionToken,
+      "Authenticatie of een geldige gast-sessietoken is verplicht om een tijdslot vast te houden.",
+    );
 
     const actorKey = principal
       ? `user:${principal.userId}`
-      : `session:${hashRateLimitSubject(parsed.data.sessionToken!)}`;
+      : `session:${hashRateLimitSubject(sessionToken!)}`;
 
     await enforceRateLimits([
       {
@@ -86,9 +90,10 @@ export async function POST(request: Request) {
 
     if (!existingReplay) {
       const now = new Date();
-      const sessionTokenHash = parsed.data.sessionToken
-        ? crypto.createHash("sha256").update(parsed.data.sessionToken).digest("hex")
-        : null;
+      const sessionTokenHash =
+        !principal && sessionToken
+          ? crypto.createHash("sha256").update(sessionToken).digest("hex")
+          : null;
       const activeHoldCount = await prisma.bookingHold.count({
         where: {
           status: "ACTIVE",
@@ -150,7 +155,7 @@ export async function POST(request: Request) {
       extrasCents,
       idempotencyKey,
       userId: principal?.userId ?? null,
-      sessionToken: principal ? null : (parsed.data.sessionToken ?? null),
+      sessionToken: principal ? null : sessionToken,
       policy: resolveBookingPolicy(env),
       redisUrl: env.REDIS_URL,
     });

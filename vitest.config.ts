@@ -19,6 +19,7 @@ if (fs.existsSync(rootEnvPath)) {
 export default defineConfig({
   resolve: {
     alias: {
+      "@": path.resolve(process.cwd(), "apps/web/src"),
       "@privesauna/shared": path.resolve(process.cwd(), "packages/shared/src/index.ts"),
       "@privesauna/db": path.resolve(process.cwd(), "packages/db/src/index.ts"),
       "@privesauna/ui": path.resolve(process.cwd(), "packages/ui/src/index.ts"),

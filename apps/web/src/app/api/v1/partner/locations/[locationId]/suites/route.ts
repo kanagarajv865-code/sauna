@@ -8,6 +8,7 @@ import {
   assertAnyPartnerAccess,
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
+  PARTNER_MANAGER_ROLES,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -50,7 +51,7 @@ export async function POST(
       throw new ApiError(404, "NOT_FOUND", "Locatie niet gevonden.");
     }
 
-    assertPartnerOrgAccess(principal, location.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, location.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = createSuiteSchema.safeParse(body);
