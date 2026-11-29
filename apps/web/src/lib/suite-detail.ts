@@ -51,6 +51,39 @@ export interface DepositBreakdown {
   remainingCents: number;
 }
 
+export interface CancellationPolicyTier {
+  label: string;
+  value: string;
+  tone: "sage" | "bronze" | "muted";
+}
+
+export function getCancellationPolicyTiers(
+  policyType: string,
+): readonly CancellationPolicyTier[] | null {
+  if (policyType === "CUSTOM") {
+    return null;
+  }
+  if (policyType === "FLEXIBLE") {
+    return [
+      { label: "Tot 24u vooraf", value: "100% gratis", tone: "sage" },
+      { label: "24u – 6u", value: "50% retour", tone: "bronze" },
+      { label: "< 6u", value: "Geen restitutie", tone: "muted" },
+    ];
+  }
+  if (policyType === "STRICT") {
+    return [
+      { label: "Tot 7 dagen", value: "100% gratis", tone: "sage" },
+      { label: "7 dagen – 48u", value: "50% retour", tone: "bronze" },
+      { label: "< 48u", value: "Geen restitutie", tone: "muted" },
+    ];
+  }
+  return [
+    { label: "Tot 48u vooraf", value: "100% gratis", tone: "sage" },
+    { label: "48u – 24u", value: "50% retour", tone: "bronze" },
+    { label: "< 24u", value: "Geen restitutie", tone: "muted" },
+  ];
+}
+
 const DEFAULT_NL_VAT_RATE_BPS = 2100;
 
 /**

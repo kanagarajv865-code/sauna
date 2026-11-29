@@ -7,12 +7,19 @@ import { Link } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import {
   computeReviewCategoryAverages,
-  formatDurationHoursLabel,
   formatReviewDateDutch,
   resolveInitialSuiteSelection,
   type VenueVisualVariant,
 } from "@/lib/suite-detail-helpers";
-import { getSuiteMinPriceCents } from "@/lib/suite-detail";
+import {
+  collectLocationAmenities,
+  dedupeFacilities,
+  formatDurationLabel,
+  formatGuestCapacity,
+  getCancellationPolicyTiers,
+  getEffectiveDurationOptions,
+  getSuiteMinPriceCents,
+} from "@/lib/suite-detail";
 import { SuiteBookingWidget } from "./suite-booking-widget";
 import { VenueVisual } from "./venue-visual";
 import {
@@ -37,30 +44,24 @@ const SUITE_VARIANTS: readonly VenueVisualVariant[] = [
   "courtyard",
 ];
 
+const TIER_TONE_CLASSES = {
+  sage: "bg-[var(--ps-sage)]",
+  bronze: "bg-bronze",
+  muted: "bg-border-strong",
+} as const;
+
 function CancellationTierVisual({ policyType }: { policyType: string }) {
-  const tiers =
-    policyType === "FLEXIBLE"
-      ? [
-          { label: "Tot 48u vooraf", value: "100% gratis", tone: "bg-[var(--ps-sage)]" },
-          { label: "48u – 24u", value: "50% retour", tone: "bg-bronze" },
-          { label: "< 24u", value: "Geen restitutie", tone: "bg-border-strong" },
-        ]
-      : policyType === "STRICT"
-        ? [
-            { label: "Tot 7 dagen", value: "100% gratis", tone: "bg-[var(--ps-sage)]" },
-            { label: "< 7 dagen", value: "Geen restitutie", tone: "bg-border-strong" },
-          ]
-        : [
-            { label: "Tot 72u vooraf", value: "100% gratis", tone: "bg-[var(--ps-sage)]" },
-            { label: "72u – 24u", value: "50% retour", tone: "bg-bronze" },
-            { label: "< 24u", value: "Geen restitutie", tone: "bg-border-strong" },
-          ];
+  const tiers = getCancellationPolicyTiers(policyType);
+  if (!tiers) return null;
 
   return (
     <div className="mt-4 space-y-2">
       <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface">
         {tiers.map((tier) => (
-          <div key={tier.label} className={`h-full flex-1 ${tier.tone} first:rounded-l-full last:rounded-r-full`} />
+          <div
+            key={tier.label}
+            className={`h-full flex-1 ${TIER_TONE_CLASSES[tier.tone]} first:rounded-l-full last:rounded-r-full`}
+          />
         ))}
       </div>
       <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
@@ -117,6 +118,7 @@ export function SuiteDetailWorkspace({
     () => computeReviewCategoryAverages(location.reviews),
     [location.reviews],
   );
+  const amenities = React.useMemo(() => collectLocationAmenities(location), [location]);
 
   function handleSelectSuiteAndFocus(suiteId: string, shouldScroll = false) {
     setSelectedSuiteId(suiteId);
@@ -214,10 +216,9 @@ export function SuiteDetailWorkspace({
                 {location.suites.map((suite, idx) => {
                   const isSelected = suite.id === selectedSuite?.id;
                   const variant = SUITE_VARIANTS[idx % SUITE_VARIANTS.length]!;
-                  const minSuitePrice =
-                    suite.durationOptions.length > 0
-                      ? Math.min(...suite.durationOptions.map((d) => d.priceCents))
-                      : suite.basePriceCents;
+                  const minSuitePrice = getSuiteMinPriceCents(suite);
+                  const suiteFacilities = dedupeFacilities(suite.facilities);
+                  const suiteDurations = getEffectiveDurationOptions(suite);
 
                   return (
                     <article
@@ -255,7 +256,7 @@ export function SuiteDetailWorkspace({
                                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
                                   <span className="inline-flex items-center gap-1">
                                     <UsersIcon className="h-3.5 w-3.5 text-bronze" />
-                                    {suite.minGuests}–{suite.maxGuests} gasten
+                                    {formatGuestCapacity(suite.minGuests, suite.maxGuests)}
                                   </span>
                                   <span className="inline-flex items-center gap-1">
                                     <ClockIcon className="h-3.5 w-3.5 text-bronze" />
@@ -279,9 +280,9 @@ export function SuiteDetailWorkspace({
                               </p>
                             ) : null}
 
-                            {suite.facilities.length > 0 ? (
+                            {suiteFacilities.length > 0 ? (
                               <div className="flex flex-wrap gap-1.5 pt-1">
-                                {suite.facilities.map((fac) => (
+                                {suiteFacilities.map((fac) => (
                                   <span
                                     key={fac}
                                     className="inline-flex items-center gap-1.5 rounded-full border border-border bg-canvas px-2.5 py-1 text-[11px] font-medium text-charcoal-soft"
@@ -296,12 +297,12 @@ export function SuiteDetailWorkspace({
 
                           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3.5">
                             <div className="flex flex-wrap gap-1.5">
-                              {suite.durationOptions.map((opt) => (
+                              {suiteDurations.map((opt) => (
                                 <span
                                   key={opt.durationMins}
                                   className="rounded-lg bg-surface/80 px-2.5 py-1 text-[11px] text-charcoal-soft tabular-nums"
                                 >
-                                  {formatDurationHoursLabel(opt.durationMins)} ·{" "}
+                                  {formatDurationLabel(opt.durationMins)} ·{" "}
                                   <strong className="font-medium text-charcoal">
                                     {formatEuroCents(opt.priceCents)}
                                   </strong>
@@ -327,7 +328,7 @@ export function SuiteDetailWorkspace({
           ) : null}
 
           {/* Facilities & Rituals Grid */}
-          {location.facilities.length > 0 ? (
+          {amenities.length > 0 ? (
             <section id="faciliteiten" className="scroll-mt-24 space-y-5">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
@@ -338,20 +339,18 @@ export function SuiteDetailWorkspace({
                 </h2>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
-                {location.facilities.map((fac) => (
+                {amenities.map(({ slug, label }) => (
                   <div
-                    key={fac}
+                    key={slug}
                     className="flex items-start gap-3.5 rounded-2xl border border-border bg-surface-elevated p-4 transition-colors hover:border-border-strong"
                   >
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-bronze-soft/55 text-bronze-ink">
-                      <FacilityIcon slug={fac} className="h-5 w-5" />
+                      <FacilityIcon slug={slug} className="h-5 w-5" />
                     </div>
                     <div>
-                      <p className="text-sm font-semibold text-charcoal">
-                        {getFacilityLabel(fac)}
-                      </p>
+                      <p className="text-sm font-semibold text-charcoal">{label}</p>
                       <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
-                        {FACILITY_DESCRIPTIONS[fac] ??
+                        {FACILITY_DESCRIPTIONS[slug] ??
                           "Beschikbaar in deze privé wellness-locatie"}
                       </p>
                     </div>

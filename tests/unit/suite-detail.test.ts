@@ -20,6 +20,7 @@ import {
   formatDurationLabel,
   formatGuestCapacity,
   formatUnavailableReason,
+  getCancellationPolicyTiers,
   getEffectiveDurationOptions,
   getLocationMinPriceSummary,
   getSuiteMinPriceCents,
@@ -406,6 +407,29 @@ describe("Suite detail pricing, duration, deposit & policy helpers", () => {
     expect(CANCELLATION_POLICY_SUMMARY.STRICT?.summary).toContain(
       `${strict.partialCancelHoursBefore} uur`,
     );
+
+    const flexTiers = getCancellationPolicyTiers("FLEXIBLE");
+    expect(flexTiers?.map((t) => t.label)).toEqual([
+      `Tot ${flex.freeCancelHoursBefore}u vooraf`,
+      `${flex.freeCancelHoursBefore}u – ${flex.partialCancelHoursBefore}u`,
+      `< ${flex.partialCancelHoursBefore}u`,
+    ]);
+
+    const modTiers = getCancellationPolicyTiers("MODERATE");
+    expect(modTiers?.map((t) => t.label)).toEqual([
+      `Tot ${mod.freeCancelHoursBefore}u vooraf`,
+      `${mod.freeCancelHoursBefore}u – ${mod.partialCancelHoursBefore}u`,
+      `< ${mod.partialCancelHoursBefore}u`,
+    ]);
+
+    const strictTiers = getCancellationPolicyTiers("STRICT");
+    expect(strictTiers?.map((t) => t.label)).toEqual([
+      "Tot 7 dagen",
+      `7 dagen – ${strict.partialCancelHoursBefore}u`,
+      `< ${strict.partialCancelHoursBefore}u`,
+    ]);
+
+    expect(getCancellationPolicyTiers("CUSTOM")).toBeNull();
   });
 
   it("clamps guest count and initial duration safely, including suites with minGuests > 2", () => {
@@ -413,6 +437,12 @@ describe("Suite detail pricing, duration, deposit & policy helpers", () => {
     expect(clampGuestCount(1, { minGuests: 3, maxGuests: 6, includedGuests: 3 })).toBe(3);
     expect(clampGuestCount(10, { minGuests: 2, maxGuests: 4, includedGuests: 2 })).toBe(4);
     expect(clampGuestCount(undefined, { minGuests: 1, maxGuests: 1, includedGuests: 1 })).toBe(1);
+
+    // Stepping after switching from a 6-guest suite to a 1-2 guest suite must step from clamped value
+    const smallSuite = { minGuests: 1, maxGuests: 2, includedGuests: 2 };
+    expect(Math.max(smallSuite.minGuests, clampGuestCount(6, smallSuite) - 1)).toBe(1);
+    const largeSuite = { minGuests: 3, maxGuests: 6, includedGuests: 3 };
+    expect(Math.min(largeSuite.maxGuests, clampGuestCount(1, largeSuite) + 1)).toBe(4);
 
     const suite = makeSuite();
     expect(resolveInitialDurationMins(suite, 180)).toBe(180);

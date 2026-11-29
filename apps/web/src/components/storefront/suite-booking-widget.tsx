@@ -8,7 +8,6 @@ import { useRouter } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import {
   buildQuickDateOptions,
-  formatDurationHoursLabel,
   formatShortDutchDate,
   groupSlotsByDaypart,
   resolveInitialSuiteSelection,
@@ -25,6 +24,7 @@ import {
   computeClientQuotePreview,
   computeDepositBreakdown,
   dedupeFacilities,
+  formatDurationLabel,
   formatGuestCapacity,
   formatUnavailableReason,
   getEffectiveDurationOptions,
@@ -223,6 +223,24 @@ export function SuiteBookingWidget({
     ? `${selectedSuite.id}:${effectiveDurationMins}:${effectiveGuestCount}:${selectedExtrasCents}`
     : "";
 
+  const prevSuiteIdRef = React.useRef<string | undefined>(selectedSuite?.id);
+
+  // Sync raw widget state whenever selectedSuite changes from either the widget
+  // selector or an external suite card in SuiteDetailWorkspace.
+  React.useEffect(() => {
+    if (!selectedSuite || prevSuiteIdRef.current === selectedSuite.id) return;
+    prevSuiteIdRef.current = selectedSuite.id;
+    setDurationMins((prev) => resolveInitialDurationMins(selectedSuite, prev));
+    setGuestCount((prev) => clampGuestCount(prev, selectedSuite));
+    setSelectedAddonIds((prev) =>
+      prev.filter((id) =>
+        location.addonExtras.some(
+          (a) => a.id === id && (a.suiteId === null || a.suiteId === selectedSuite.id),
+        ),
+      ),
+    );
+  }, [selectedSuite, location.addonExtras]);
+
   const handleSelectSuite = React.useCallback(
     (suiteId: string) => {
       const nextSuite = location.suites.find((s) => s.id === suiteId);
@@ -231,6 +249,7 @@ export function SuiteBookingWidget({
       }
       onSelectSuite?.(suiteId);
       if (nextSuite) {
+        prevSuiteIdRef.current = nextSuite.id;
         setDurationMins((prev) => resolveInitialDurationMins(nextSuite, prev));
         setGuestCount((prev) => clampGuestCount(prev, nextSuite));
         setSelectedAddonIds((prev) =>
@@ -655,7 +674,7 @@ export function SuiteBookingWidget({
                     }`}
                   >
                     <div className="text-xs font-semibold text-charcoal">
-                      {formatDurationHoursLabel(opt.durationMins)}
+                      {formatDurationLabel(opt.durationMins)}
                     </div>
                     <div className="text-[11px] text-ink-muted">
                       {formatEuroCents(opt.priceCents)}
@@ -675,7 +694,11 @@ export function SuiteBookingWidget({
                 type="button"
                 aria-label="Minder gasten"
                 disabled={effectiveGuestCount <= selectedSuite.minGuests}
-                onClick={() => setGuestCount((c) => Math.max(selectedSuite.minGuests, c - 1))}
+                onClick={() =>
+                  setGuestCount((c) =>
+                    Math.max(selectedSuite.minGuests, clampGuestCount(c, selectedSuite) - 1),
+                  )
+                }
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal disabled:cursor-not-allowed disabled:opacity-35"
               >
                 −
@@ -696,7 +719,11 @@ export function SuiteBookingWidget({
                 type="button"
                 aria-label="Meer gasten"
                 disabled={effectiveGuestCount >= selectedSuite.maxGuests}
-                onClick={() => setGuestCount((c) => Math.min(selectedSuite.maxGuests, c + 1))}
+                onClick={() =>
+                  setGuestCount((c) =>
+                    Math.min(selectedSuite.maxGuests, clampGuestCount(c, selectedSuite) + 1),
+                  )
+                }
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-surface-elevated text-base font-medium text-charcoal transition hover:border-charcoal disabled:cursor-not-allowed disabled:opacity-35"
               >
                 +
@@ -848,7 +875,7 @@ export function SuiteBookingWidget({
           >
             <div className="flex justify-between gap-3 text-xs text-charcoal-soft">
               <span>
-                {selectedSuite.name} · {formatDurationHoursLabel(effectiveDurationMins)} (incl.{" "}
+                {selectedSuite.name} · {formatDurationLabel(effectiveDurationMins)} (incl.{" "}
                 {activeQuote.includedGuests}{" "}
                 {activeQuote.includedGuests === 1 ? "persoon" : "personen"})
               </span>

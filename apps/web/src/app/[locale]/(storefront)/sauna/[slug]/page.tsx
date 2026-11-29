@@ -24,6 +24,8 @@ import {
 } from "@/lib/seo";
 import { buildGallerySlides } from "@/lib/suite-detail-helpers";
 import {
+  collectLocationAmenities,
+  formatDepositPercentage,
   getLocationMinPriceSummary,
   parseRequestedBookingDate,
 } from "@/lib/suite-detail";
@@ -85,6 +87,8 @@ export default async function LocationDetailPage({
 
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   const minPriceSummary = getLocationMinPriceSummary(location);
+  const depositPercentLabel = formatDepositPercentage(location.depositBps);
+  const hasAmenities = collectLocationAmenities(location).length > 0;
   const policy =
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
@@ -214,10 +218,8 @@ export default async function LocationDetailPage({
               ) : (
                 <Badge tone="sand">Nieuw op EigenSauna</Badge>
               )}
-              {location.depositBps > 0 ? (
-                <Badge tone="sand">
-                  {(location.depositBps / 100).toFixed(0)}% aanbetaling mogelijk
-                </Badge>
+              {depositPercentLabel ? (
+                <Badge tone="sand">{depositPercentLabel} aanbetaling mogelijk</Badge>
               ) : null}
             </div>
             <h1 className="type-display text-3xl font-normal leading-[1.12] tracking-tight text-charcoal sm:text-4xl lg:text-[2.75rem]">
@@ -255,12 +257,14 @@ export default async function LocationDetailPage({
             >
               Suites ({location.suites.length})
             </a>
-            <a
-              href="#faciliteiten"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
-            >
-              Faciliteiten
-            </a>
+            {hasAmenities ? (
+              <a
+                href="#faciliteiten"
+                className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+              >
+                Faciliteiten
+              </a>
+            ) : null}
             <a
               href="#voorwaarden"
               className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
