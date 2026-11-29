@@ -1,22 +1,14 @@
 "use client";
 
 import * as React from "react";
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-} from "@privesauna/ui";
-import { formatEuroCents } from "@privesauna/shared";
-import { Link, useRouter } from "@/i18n/navigation";
-import { VenueVisual } from "./venue-visual";
+import { Button, Input, Label } from "@privesauna/ui";
+import { useRouter } from "@/i18n/navigation";
+import { LocationEditorialRow } from "./location-editorial-row";
+import { NetherlandsMapPanel } from "./netherlands-map-panel";
 import {
   FACILITY_OPTIONS,
+  formatDurationLabel,
+  formatShortDutchDate,
   getFacilityLabel,
   type PublicLocationCard,
 } from "@/lib/storefront-shared";
@@ -33,22 +25,15 @@ export interface SearchExplorerInitialState {
   sort: "recommended" | "price_asc" | "price_desc" | "rating";
 }
 
-// Bounding box covering the Netherlands for clean pin projection on the map panel.
-const NL_BOUNDS = {
-  minLat: 50.7,
-  maxLat: 53.6,
-  minLng: 3.3,
-  maxLng: 7.25,
-};
+const BUDGET_PRESETS = [
+  { value: "", label: "Alle budgetten" },
+  { value: "110", label: "Tot € 110" },
+  { value: "130", label: "Tot € 130" },
+  { value: "160", label: "Tot € 160" },
+  { value: "200", label: "Tot € 200" },
+] as const;
 
-function projectToMap(lat: number, lng: number): { x: number; y: number } {
-  const x = ((lng - NL_BOUNDS.minLng) / (NL_BOUNDS.maxLng - NL_BOUNDS.minLng)) * 360 + 20;
-  const y = ((NL_BOUNDS.maxLat - lat) / (NL_BOUNDS.maxLat - NL_BOUNDS.minLat)) * 420 + 20;
-  return {
-    x: Math.min(380, Math.max(20, x)),
-    y: Math.min(440, Math.max(20, y)),
-  };
-}
+const QUICK_CITIES = ["Utrecht", "Amsterdam", "Rotterdam", "Eindhoven"] as const;
 
 export function SearchExplorer({
   initialLocations,
@@ -69,9 +54,19 @@ export function SearchExplorer({
   const [selectedMapSlug, setSelectedMapSlug] = React.useState<string | null>(
     initialLocations[0]?.slug ?? null,
   );
+  const [hoveredSlug, setHoveredSlug] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [filtersOpenMobile, setFiltersOpenMobile] = React.useState(false);
+  const [drawerOpen, setDrawerOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!drawerOpen) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") setDrawerOpen(false);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
 
   const runSearch = React.useCallback(
     async (next: SearchExplorerInitialState) => {
@@ -130,16 +125,19 @@ export function SearchExplorer({
     [router],
   );
 
+  function applyFilterPatch(patch: Partial<SearchExplorerInitialState>) {
+    const next: SearchExplorerInitialState = { ...filters, ...patch };
+    setFilters(next);
+    void runSearch(next);
+  }
+
   function toggleFacility(slug: string) {
     const exists = filters.facilities.includes(slug);
-    const next: SearchExplorerInitialState = {
-      ...filters,
+    applyFilterPatch({
       facilities: exists
         ? filters.facilities.filter((f) => f !== slug)
         : [...filters.facilities, slug],
-    };
-    setFilters(next);
-    void runSearch(next);
+    });
   }
 
   function handleReset() {
@@ -158,227 +156,651 @@ export function SearchExplorer({
     void runSearch(clean);
   }
 
-  const selectedMapLocation =
-    locations.find((loc) => loc.slug === selectedMapSlug) ?? locations[0] ?? null;
+  // Active filter chips for clear single-click dismissal
+  const activeChips: Array<{ key: string; label: string; onClear: () => void }> = [];
+  if (filters.q.trim() || filters.city.trim()) {
+    const label = filters.city.trim() || filters.q.trim();
+    activeChips.push({
+      key: "place",
+      label,
+      onClear: () => applyFilterPatch({ q: "", city: "" }),
+    });
+  }
+  if (filters.availableToday) {
+    activeChips.push({
+      key: "today",
+      label: "Vandaag beschikbaar",
+      onClear: () => applyFilterPatch({ availableToday: false, date: "" }),
+    });
+  } else if (filters.date) {
+    activeChips.push({
+      key: "date",
+      label: formatShortDutchDate(filters.date),
+      onClear: () => applyFilterPatch({ date: "" }),
+    });
+  }
+  if (filters.guests) {
+    activeChips.push({
+      key: "guests",
+      label: `${filters.guests} ${filters.guests === "1" ? "gast" : "gasten"}`,
+      onClear: () => applyFilterPatch({ guests: "" }),
+    });
+  }
+  if (filters.durationMins) {
+    activeChips.push({
+      key: "duration",
+      label: formatDurationLabel(Number(filters.durationMins)),
+      onClear: () => applyFilterPatch({ durationMins: "" }),
+    });
+  }
+  if (filters.maxPriceEur) {
+    activeChips.push({
+      key: "budget",
+      label: `Tot € ${filters.maxPriceEur}`,
+      onClear: () => applyFilterPatch({ maxPriceEur: "" }),
+    });
+  }
+  for (const fac of filters.facilities) {
+    activeChips.push({
+      key: `fac-${fac}`,
+      label: getFacilityLabel(fac),
+      onClear: () => toggleFacility(fac),
+    });
+  }
 
-  function buildLocationHref(slug: string): string {
+  const placeHeading = filters.city.trim() || filters.q.trim();
+  const activeFilterCount = activeChips.length;
+
+  function buildLocationHref(slug: string, time?: string): string {
     const params = new URLSearchParams();
     if (effectiveDate) params.set("date", effectiveDate);
     if (filters.guests) params.set("guests", filters.guests);
     if (filters.durationMins) params.set("duration_mins", filters.durationMins);
+    if (time) params.set("time", time);
     const qs = params.toString();
     return qs ? `/sauna/${slug}?${qs}` : `/sauna/${slug}`;
   }
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="flex flex-col gap-4 border-b border-border pb-6 md:flex-row md:items-end md:justify-between">
-        <div>
-          <Badge tone="bronze">Live beschikbaarheid</Badge>
-          <h1 className="mt-2 font-serif text-3xl text-charcoal md:text-4xl">
-            Privé sauna&apos;s zoeken
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            {loading
-              ? "Beschikbaarheid wordt opgehaald..."
-              : `${locations.length} ${locations.length === 1 ? "locatie" : "locaties"} gevonden${
-                  effectiveDate ? ` met vrije tijdslots op ${effectiveDate}` : ""
-                }.`}
-          </p>
-        </div>
+    <div className="bg-canvas">
+      {/* Calm editorial header */}
+      <section className="border-b border-border bg-gradient-to-b from-surface/75 to-canvas">
+        <div className="mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 md:pt-12">
+          <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
+                Live suite-beschikbaarheid
+              </p>
+              <h1 className="font-serif text-3xl font-normal tracking-tight text-charcoal sm:text-4xl">
+                {placeHeading
+                  ? `Privé sauna's in ${placeHeading}`
+                  : "Privé sauna's in Nederland"}
+              </h1>
+              <p className="max-w-2xl text-sm text-ink-muted">
+                Altijd transparante all-in prijzen inclusief 21% BTW en gegarandeerde schoonmaaktijd
+                tussen elke reservering.
+              </p>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="lg:hidden"
-            onClick={() => setFiltersOpenMobile((open) => !open)}
-          >
-            {filtersOpenMobile ? "Verberg filters" : "Filters"}
-          </Button>
-          <div className="inline-flex rounded-md border border-border-strong bg-surface-elevated p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode("list")}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                viewMode === "list"
-                  ? "bg-charcoal text-surface-elevated"
-                  : "text-charcoal-soft hover:text-charcoal"
-              }`}
-            >
-              Lijst
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("map")}
-              className={`rounded px-3 py-1.5 text-xs font-medium transition-colors ${
-                viewMode === "map"
-                  ? "bg-charcoal text-surface-elevated"
-                  : "text-charcoal-soft hover:text-charcoal"
-              }`}
-            >
-              Kaart
-            </button>
-          </div>
-          <select
-            aria-label="Sorteer resultaten"
-            value={filters.sort}
-            onChange={(e) => {
-              const next = {
-                ...filters,
-                sort: e.target.value as SearchExplorerInitialState["sort"],
-              };
-              setFilters(next);
-              void runSearch(next);
-            }}
-            className="h-9 rounded-md border border-border-strong bg-surface-elevated px-3 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
-          >
-            <option value="recommended">Aanbevolen</option>
-            <option value="price_asc">Prijs: laag naar hoog</option>
-            <option value="price_desc">Prijs: hoog naar laag</option>
-            <option value="rating">Best beoordeeld</option>
-          </select>
-        </div>
-      </div>
-
-      <div className="mt-6 grid gap-8 lg:grid-cols-[280px_1fr]">
-        <aside className={`${filtersOpenMobile ? "block" : "hidden"} lg:block`}>
-          <Card>
-            <CardHeader className="pb-4">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-lg">Filters</CardTitle>
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="text-xs text-bronze-ink underline-offset-2 hover:underline"
-                >
-                  Wis alles
-                </button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-5">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void runSearch(filters);
-                }}
-                className="space-y-4"
+            <div className="flex items-center gap-3 text-xs text-ink-muted" aria-live="polite">
+              <span className="font-medium text-charcoal">
+                {loading
+                  ? "Beschikbaarheid bijwerken..."
+                  : `${locations.length} ${locations.length === 1 ? "locatie" : "locaties"}`}
+              </span>
+              {effectiveDate && !loading ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-sage">
+                    Vrije tijden op {formatShortDutchDate(effectiveDate)}
+                  </span>
+                </>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="lg:hidden"
+                onClick={() => setDrawerOpen(true)}
               >
-                <div className="space-y-1.5">
-                  <Label htmlFor="filter-q">Plaats, postcode of naam</Label>
-                  <Input
-                    id="filter-q"
-                    value={filters.q}
-                    onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
-                    placeholder="Bijv. Utrecht, 1017"
-                  />
-                </div>
+                Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
+              </Button>
+            </div>
+          </div>
 
-                <div className="space-y-1.5">
-                  <Label htmlFor="filter-date">Datum</Label>
-                  <Input
-                    id="filter-date"
+          {/* Unified concierge search strip — clean single bar, no card soup */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void runSearch(filters);
+            }}
+            className="mt-7 rounded-2xl border border-border-strong/70 bg-surface-elevated p-2 shadow-soft"
+          >
+            <div className="grid gap-2 md:grid-cols-[1.5fr_1.15fr_0.75fr_0.75fr_0.85fr_auto] md:items-center md:gap-0 md:divide-x md:divide-border">
+              {/* Place / postcode */}
+              <div className="px-3 py-1.5">
+                <label
+                  htmlFor="search-place"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                >
+                  Waar
+                </label>
+                <input
+                  id="search-place"
+                  type="text"
+                  value={filters.q}
+                  onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
+                  placeholder="Stad, regio of postcode"
+                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal placeholder:text-ink-muted/70 focus:outline-none"
+                />
+              </div>
+
+              {/* Date + Vandaag quick toggle */}
+              <div className="flex items-center justify-between gap-2 px-3 py-1.5">
+                <div className="min-w-0 flex-1">
+                  <label
+                    htmlFor="search-date"
+                    className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                  >
+                    Datum
+                  </label>
+                  <input
+                    id="search-date"
                     type="date"
                     min={todayAmsterdam}
                     value={filters.availableToday ? todayAmsterdam : filters.date}
                     onChange={(e) =>
-                      setFilters({
-                        ...filters,
+                      applyFilterPatch({
                         date: e.target.value,
                         availableToday: false,
                       })
                     }
+                    className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
                   />
                 </div>
+                <button
+                  type="button"
+                  aria-pressed={filters.availableToday}
+                  onClick={() =>
+                    applyFilterPatch({
+                      availableToday: !filters.availableToday,
+                      date: !filters.availableToday ? todayAmsterdam : "",
+                    })
+                  }
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    filters.availableToday
+                      ? "border-charcoal bg-charcoal text-surface-elevated"
+                      : "border-bronze/40 bg-bronze-soft/70 text-bronze-ink hover:border-bronze"
+                  }`}
+                >
+                  Vandaag
+                </button>
+              </div>
 
-                <label className="flex cursor-pointer items-center gap-2.5 text-sm text-charcoal">
+              {/* Guests */}
+              <div className="px-3 py-1.5">
+                <label
+                  htmlFor="search-guests"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                >
+                  Gasten
+                </label>
+                <select
+                  id="search-guests"
+                  value={filters.guests}
+                  onChange={(e) => applyFilterPatch({ guests: e.target.value })}
+                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                >
+                  <option value="">Alle</option>
+                  <option value="1">1 gast</option>
+                  <option value="2">2 gasten</option>
+                  <option value="3">3 gasten</option>
+                  <option value="4">4 gasten</option>
+                  <option value="5">5 gasten</option>
+                  <option value="6">6 gasten</option>
+                </select>
+              </div>
+
+              {/* Duration */}
+              <div className="px-3 py-1.5">
+                <label
+                  htmlFor="search-duration"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                >
+                  Duur
+                </label>
+                <select
+                  id="search-duration"
+                  value={filters.durationMins}
+                  onChange={(e) => applyFilterPatch({ durationMins: e.target.value })}
+                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                >
+                  <option value="">Alle</option>
+                  <option value="120">2 uur</option>
+                  <option value="180">3 uur</option>
+                  <option value="240">4 uur</option>
+                </select>
+              </div>
+
+              {/* Budget */}
+              <div className="px-3 py-1.5">
+                <label
+                  htmlFor="search-budget"
+                  className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                >
+                  Budget
+                </label>
+                <select
+                  id="search-budget"
+                  value={filters.maxPriceEur}
+                  onChange={(e) => applyFilterPatch({ maxPriceEur: e.target.value })}
+                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                >
+                  {BUDGET_PRESETS.map((preset) => (
+                    <option key={preset.label} value={preset.value}>
+                      {preset.label}
+                    </option>
+                  ))}
+                  {filters.maxPriceEur &&
+                  !BUDGET_PRESETS.some((p) => p.value === filters.maxPriceEur) ? (
+                    <option value={filters.maxPriceEur}>Tot € {filters.maxPriceEur}</option>
+                  ) : null}
+                </select>
+              </div>
+
+              {/* Submit */}
+              <div className="pt-1 md:pl-2 md:pt-0">
+                <Button
+                  type="submit"
+                  variant="charcoal"
+                  size="md"
+                  className="w-full rounded-xl md:w-auto"
+                  disabled={loading}
+                >
+                  {loading ? "Zoeken..." : "Zoeken"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      {/* Sticky quiet refinement bar: facilities + sort + view toggle */}
+      <div className="sticky top-20 z-20 border-b border-border bg-canvas/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          {/* Scrollable facility chips */}
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"
+            role="group"
+            aria-label="Filter op faciliteiten"
+          >
+            {FACILITY_OPTIONS.map((fac) => {
+              const active = filters.facilities.includes(fac.slug);
+              return (
+                <button
+                  key={fac.slug}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => toggleFacility(fac.slug)}
+                  className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-charcoal bg-charcoal text-surface-elevated"
+                      : "border-border bg-surface-elevated/80 text-charcoal-soft hover:border-charcoal/50 hover:text-charcoal"
+                  }`}
+                >
+                  {fac.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right toolbar controls: All filters drawer, Sort, List/Map switch */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 lg:justify-end">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal"
+            >
+              <span>Alle filters</span>
+              {activeFilterCount > 0 ? (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-bronze px-1 text-[10px] font-semibold text-surface-elevated">
+                  {activeFilterCount}
+                </span>
+              ) : null}
+            </button>
+
+            <select
+              aria-label="Sorteer resultaten"
+              value={filters.sort}
+              onChange={(e) =>
+                applyFilterPatch({
+                  sort: e.target.value as SearchExplorerInitialState["sort"],
+                })
+              }
+              className="h-9 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+            >
+              <option value="recommended">Aanbevolen</option>
+              <option value="price_asc">Prijs: laag → hoog</option>
+              <option value="price_desc">Prijs: hoog → laag</option>
+              <option value="rating">Best beoordeeld</option>
+            </select>
+
+            <div
+              className="inline-flex rounded-full border border-border-strong bg-surface-elevated p-0.5"
+              role="group"
+              aria-label="Weergave"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                onClick={() => setViewMode("list")}
+                className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
+                  viewMode === "list"
+                    ? "bg-charcoal text-surface-elevated"
+                    : "text-charcoal-soft hover:text-charcoal"
+                }`}
+              >
+                Lijst
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "map"}
+                onClick={() => setViewMode("map")}
+                className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
+                  viewMode === "map"
+                    ? "bg-charcoal text-surface-elevated"
+                    : "text-charcoal-soft hover:text-charcoal"
+                }`}
+              >
+                Kaart
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Main results stage */}
+      <div className="mx-auto max-w-6xl px-4 pb-16 pt-6 sm:px-6">
+        {/* Active filter summary strip */}
+        {activeChips.length > 0 ? (
+          <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border/70 pb-4">
+            <span className="text-xs text-ink-muted">Actief:</span>
+            {activeChips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                onClick={chip.onClear}
+                className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs font-medium text-charcoal transition-colors hover:bg-surface-muted"
+              >
+                <span>{chip.label}</span>
+                <span aria-hidden="true" className="text-ink-muted">
+                  ×
+                </span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={handleReset}
+              className="ml-1 text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
+            >
+              Wis alles
+            </button>
+          </div>
+        ) : null}
+
+        {error ? (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta"
+          >
+            {error}
+          </div>
+        ) : null}
+
+        {locations.length === 0 ? (
+          <div className="my-8 rounded-2xl border border-border bg-surface/50 px-6 py-14 text-center">
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-bronze-ink">
+              Geen overeenkomsten
+            </p>
+            <h2 className="mt-2 font-serif text-2xl font-normal text-charcoal sm:text-3xl">
+              Geen privé sauna&apos;s voor deze selectie
+            </h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">
+              Verruim je datum, budget of faciliteiten, of verken direct een van onze populaire
+              steden.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+              <Button type="button" variant="charcoal" size="sm" onClick={handleReset}>
+                Toon alle locaties
+              </Button>
+              {QUICK_CITIES.map((city) => (
+                <button
+                  key={city}
+                  type="button"
+                  onClick={() =>
+                    applyFilterPatch({
+                      q: city,
+                      city,
+                      facilities: [],
+                      maxPriceEur: "",
+                    })
+                  }
+                  className="rounded-full border border-border-strong bg-surface-elevated px-3.5 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal"
+                >
+                  {city}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : viewMode === "map" ? (
+          <div
+            className={`grid gap-8 lg:grid-cols-[minmax(0,1fr)_430px] xl:grid-cols-[minmax(0,1fr)_470px] ${
+              loading ? "opacity-60 transition-opacity" : ""
+            }`}
+          >
+            <div className="divide-y divide-border">
+              {locations.map((loc) => (
+                <LocationEditorialRow
+                  key={loc.id}
+                  location={loc}
+                  effectiveDate={effectiveDate}
+                  buildDetailHref={buildLocationHref}
+                  compact
+                  highlighted={hoveredSlug === loc.slug || selectedMapSlug === loc.slug}
+                  onHighlight={setHoveredSlug}
+                  onSelectMap={(slug) => setSelectedMapSlug(slug)}
+                />
+              ))}
+            </div>
+
+            <div className="order-first lg:order-last">
+              <div className="lg:sticky lg:top-36">
+                <NetherlandsMapPanel
+                  locations={locations}
+                  effectiveDate={effectiveDate}
+                  buildDetailHref={(slug) => buildLocationHref(slug)}
+                  selectedSlug={selectedMapSlug}
+                  hoveredSlug={hoveredSlug}
+                  onSelect={setSelectedMapSlug}
+                  onHover={setHoveredSlug}
+                />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div
+            className={`divide-y divide-border ${
+              loading ? "opacity-60 transition-opacity" : ""
+            }`}
+          >
+            {locations.map((loc) => (
+              <LocationEditorialRow
+                key={loc.id}
+                location={loc}
+                effectiveDate={effectiveDate}
+                buildDetailHref={buildLocationHref}
+              />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Slide-over "Alle filters" drawer (calm, zero nested card clutter) */}
+      {drawerOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-charcoal/40 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Alle zoekfilters"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDrawerOpen(false);
+          }}
+        >
+          <div className="flex h-full w-full max-w-md flex-col bg-canvas shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border px-6 py-5">
+              <div>
+                <h2 className="font-serif text-2xl font-normal text-charcoal">Alle filters</h2>
+                <p className="text-xs text-ink-muted">
+                  {locations.length} {locations.length === 1 ? "locatie" : "locaties"} beschikbaar
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Sluit filters"
+                className="rounded-full border border-border px-3 py-1 text-xs font-medium text-charcoal hover:border-charcoal"
+              >
+                Sluiten
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
+              <div className="space-y-2">
+                <Label htmlFor="drawer-q">Plaats, regio of postcode</Label>
+                <Input
+                  id="drawer-q"
+                  value={filters.q}
+                  onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
+                  placeholder="Bijv. Utrecht, 1017, Eindhoven"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {QUICK_CITIES.map((city) => (
+                    <button
+                      key={city}
+                      type="button"
+                      onClick={() => setFilters({ ...filters, q: city, city })}
+                      className="rounded-full border border-border bg-surface/60 px-2.5 py-1 text-[11px] text-charcoal-soft hover:border-charcoal hover:text-charcoal"
+                    >
+                      {city}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-border pt-5">
+                <Label htmlFor="drawer-date">Datum &amp; live beschikbaarheid</Label>
+                <Input
+                  id="drawer-date"
+                  type="date"
+                  min={todayAmsterdam}
+                  value={filters.availableToday ? todayAmsterdam : filters.date}
+                  onChange={(e) =>
+                    setFilters({
+                      ...filters,
+                      date: e.target.value,
+                      availableToday: false,
+                    })
+                  }
+                />
+                <label className="flex cursor-pointer items-center gap-2.5 pt-1 text-sm text-charcoal">
                   <input
                     type="checkbox"
                     checked={filters.availableToday}
-                    onChange={(e) => {
-                      const next = {
+                    onChange={(e) =>
+                      setFilters({
                         ...filters,
                         availableToday: e.target.checked,
-                        date: e.target.checked ? todayAmsterdam : filters.date,
-                      };
-                      setFilters(next);
-                      void runSearch(next);
-                    }}
+                        date: e.target.checked ? todayAmsterdam : "",
+                      })
+                    }
                     className="h-4 w-4 accent-[var(--ps-bronze)]"
                   />
-                  <span>Vandaag beschikbaar</span>
+                  <span>Alleen vandaag beschikbare suites tonen</span>
                 </label>
+              </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="filter-guests">Gasten</Label>
-                    <select
-                      id="filter-guests"
-                      value={filters.guests}
-                      onChange={(e) => setFilters({ ...filters, guests: e.target.value })}
-                      className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-2.5 text-sm text-charcoal"
-                    >
-                      <option value="">Alle</option>
-                      <option value="1">1 gast</option>
-                      <option value="2">2 gasten</option>
-                      <option value="3">3 gasten</option>
-                      <option value="4">4 gasten</option>
-                      <option value="5">5 gasten</option>
-                      <option value="6">6 gasten</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="filter-duration">Duur</Label>
-                    <select
-                      id="filter-duration"
-                      value={filters.durationMins}
-                      onChange={(e) => setFilters({ ...filters, durationMins: e.target.value })}
-                      className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-2.5 text-sm text-charcoal"
-                    >
-                      <option value="">Alle</option>
-                      <option value="120">2 uur</option>
-                      <option value="180">3 uur</option>
-                      <option value="240">4 uur</option>
-                    </select>
-                  </div>
+              <div className="grid grid-cols-2 gap-4 border-t border-border pt-5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="drawer-guests">Aantal gasten</Label>
+                  <select
+                    id="drawer-guests"
+                    value={filters.guests}
+                    onChange={(e) => setFilters({ ...filters, guests: e.target.value })}
+                    className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-3 text-sm text-charcoal"
+                  >
+                    <option value="">Alle</option>
+                    <option value="1">1 gast</option>
+                    <option value="2">2 gasten</option>
+                    <option value="3">3 gasten</option>
+                    <option value="4">4 gasten</option>
+                    <option value="5">5 gasten</option>
+                    <option value="6">6 gasten</option>
+                  </select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="filter-max-price">Max. vanafprijs (€)</Label>
-                  <Input
-                    id="filter-max-price"
-                    type="number"
-                    min={50}
-                    step={10}
-                    value={filters.maxPriceEur}
-                    onChange={(e) => setFilters({ ...filters, maxPriceEur: e.target.value })}
-                    placeholder="Bijv. 150"
-                  />
+                  <Label htmlFor="drawer-duration">Verblijfsduur</Label>
+                  <select
+                    id="drawer-duration"
+                    value={filters.durationMins}
+                    onChange={(e) => setFilters({ ...filters, durationMins: e.target.value })}
+                    className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-3 text-sm text-charcoal"
+                  >
+                    <option value="">Alle</option>
+                    <option value="120">2 uur</option>
+                    <option value="180">3 uur</option>
+                    <option value="240">4 uur</option>
+                  </select>
                 </div>
+              </div>
 
-                <Button type="submit" className="w-full" disabled={loading}>
-                  {loading ? "Zoeken..." : "Filters toepassen"}
-                </Button>
-              </form>
+              <div className="space-y-2 border-t border-border pt-5">
+                <Label htmlFor="drawer-max-price">Maximum all-in prijs (€)</Label>
+                <Input
+                  id="drawer-max-price"
+                  type="number"
+                  min={50}
+                  step={10}
+                  value={filters.maxPriceEur}
+                  onChange={(e) => setFilters({ ...filters, maxPriceEur: e.target.value })}
+                  placeholder="Bijv. 150"
+                />
+              </div>
 
-              <div className="space-y-2 border-t border-border pt-4">
-                <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">
+              <div className="space-y-3 border-t border-border pt-5">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
                   Faciliteiten
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {FACILITY_OPTIONS.map((fac) => {
                     const active = filters.facilities.includes(fac.slug);
                     return (
                       <button
                         key={fac.slug}
                         type="button"
-                        onClick={() => toggleFacility(fac.slug)}
-                        className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                        aria-pressed={active}
+                        onClick={() =>
+                          setFilters({
+                            ...filters,
+                            facilities: active
+                              ? filters.facilities.filter((f) => f !== fac.slug)
+                              : [...filters.facilities, fac.slug],
+                          })
+                        }
+                        className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
                           active
-                            ? "border-bronze bg-bronze text-surface-elevated"
-                            : "border-border bg-surface/60 text-charcoal-soft hover:border-bronze"
+                            ? "border-charcoal bg-charcoal text-surface-elevated"
+                            : "border-border bg-surface-elevated text-charcoal-soft hover:border-charcoal"
                         }`}
                       >
                         {fac.label}
@@ -387,234 +809,34 @@ export function SearchExplorer({
                   })}
                 </div>
               </div>
-            </CardContent>
-          </Card>
-        </aside>
-
-        <div>
-          {error ? (
-            <div className="mb-4 rounded-md border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta">
-              {error}
             </div>
-          ) : null}
 
-          {locations.length === 0 ? (
-            <Card>
-              <CardContent className="space-y-3 p-10 text-center">
-                <p className="font-serif text-2xl text-charcoal">
-                  Geen privé sauna&apos;s voor deze selectie
-                </p>
-                <p className="text-sm text-ink-muted">
-                  Pas je datum, plaats of faciliteiten aan om beschikbare suites te bekijken.
-                </p>
-                <Button type="button" variant="outline" onClick={handleReset}>
-                  Toon alle locaties
-                </Button>
-              </CardContent>
-            </Card>
-          ) : viewMode === "map" ? (
-            <div className="grid gap-6 md:grid-cols-[1.15fr_0.85fr]">
-              <Card className="overflow-hidden">
-                <CardContent className="p-4">
-                  <div className="relative rounded-lg border border-border bg-surface/60 p-3">
-                    <svg
-                      viewBox="0 0 400 460"
-                      className="h-[420px] w-full"
-                      role="img"
-                      aria-label="Kaart van Nederland met beschikbare privé sauna locaties"
-                    >
-                      <path
-                        d="M155,48 L225,38 L315,62 L342,145 L330,220 L292,292 L262,385 L228,415 L205,355 L140,340 L76,305 L82,235 L118,160 L132,96 Z"
-                        fill="var(--ps-canvas)"
-                        stroke="var(--ps-border-strong)"
-                        strokeWidth="2"
-                      />
-                      {locations.map((loc) => {
-                        if (loc.latitude === null || loc.longitude === null) return null;
-                        const { x, y } = projectToMap(loc.latitude, loc.longitude);
-                        const active = loc.slug === selectedMapLocation?.slug;
-                        return (
-                          <g
-                            key={loc.id}
-                            transform={`translate(${x}, ${y})`}
-                            onClick={() => setSelectedMapSlug(loc.slug)}
-                            className="cursor-pointer"
-                          >
-                            <rect
-                              x={-34}
-                              y={-15}
-                              width={68}
-                              height={28}
-                              rx={14}
-                              fill={active ? "var(--ps-charcoal)" : "var(--ps-bronze)"}
-                              stroke="var(--ps-canvas)"
-                              strokeWidth="2"
-                            />
-                            <text
-                              x={0}
-                              y={4}
-                              textAnchor="middle"
-                              fontSize="11"
-                              fontWeight="600"
-                              fontFamily="var(--ps-font-sans)"
-                              fill="var(--ps-canvas)"
-                            >
-                              {formatEuroCents(loc.minPriceCents)}
-                            </text>
-                            <text
-                              x={0}
-                              y={26}
-                              textAnchor="middle"
-                              fontSize="10"
-                              fontFamily="var(--ps-font-sans)"
-                              fill="var(--ps-charcoal-soft)"
-                            >
-                              {loc.city}
-                            </text>
-                          </g>
-                        );
-                      })}
-                    </svg>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <div>
-                {selectedMapLocation ? (
-                  <Card className="overflow-hidden">
-                    <VenueVisual
-                      slug={selectedMapLocation.slug}
-                      label={selectedMapLocation.name}
-                      imageUrl={selectedMapLocation.coverImageUrl}
-                      className="h-44 w-full"
-                    />
-                    <CardHeader>
-                      <div className="flex items-center justify-between text-xs text-ink-muted">
-                        <span>{selectedMapLocation.city}</span>
-                        <span>Tot {selectedMapLocation.maxGuests} gasten</span>
-                      </div>
-                      <CardTitle>{selectedMapLocation.name}</CardTitle>
-                      {selectedMapLocation.summary ? (
-                        <CardDescription>{selectedMapLocation.summary}</CardDescription>
-                      ) : null}
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="flex flex-wrap gap-1.5">
-                        {selectedMapLocation.facilities.map((fac) => (
-                          <span
-                            key={fac}
-                            className="rounded-full bg-surface px-2.5 py-0.5 text-xs text-charcoal-soft"
-                          >
-                            {getFacilityLabel(fac)}
-                          </span>
-                        ))}
-                      </div>
-                      <div className="flex items-center justify-between border-t border-border pt-4">
-                        <div>
-                          <p className="text-[11px] text-ink-muted">Vanaf (incl. BTW)</p>
-                          <p className="font-serif text-2xl text-charcoal">
-                            {formatEuroCents(selectedMapLocation.minPriceCents)}
-                          </p>
-                        </div>
-                        <Button asChild variant="charcoal">
-                          <Link href={buildLocationHref(selectedMapLocation.slug)}>
-                            Bekijk suites
-                          </Link>
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ) : null}
-              </div>
+            <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/50 px-6 py-4">
+              <button
+                type="button"
+                onClick={() => {
+                  handleReset();
+                  setDrawerOpen(false);
+                }}
+                className="text-xs font-medium text-ink-muted underline-offset-4 hover:text-charcoal hover:underline"
+              >
+                Wis alles
+              </button>
+              <Button
+                type="button"
+                variant="charcoal"
+                onClick={() => {
+                  void runSearch(filters);
+                  setDrawerOpen(false);
+                }}
+                disabled={loading}
+              >
+                {loading ? "Zoeken..." : "Toon resultaten"}
+              </Button>
             </div>
-          ) : (
-            <div className="grid gap-5 md:grid-cols-2">
-              {locations.map((loc) => (
-                <Card
-                  key={loc.id}
-                  className="ps-card-interactive group flex flex-col overflow-hidden"
-                >
-                  <Link
-                    href={buildLocationHref(loc.slug)}
-                    className="block overflow-hidden"
-                  >
-                    <VenueVisual
-                      slug={loc.slug}
-                      label={loc.name}
-                      imageUrl={loc.coverImageUrl}
-                      className="ps-media-drift h-44 w-full"
-                    />
-                  </Link>
-                  <CardHeader className="flex-1 space-y-2 pb-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted">
-                      <span>
-                        {loc.city} · {loc.suiteCount}{" "}
-                        {loc.suiteCount === 1 ? "suite" : "suites"} · max {loc.maxGuests} gasten
-                      </span>
-                      {loc.reviewCount > 0 ? (
-                        <Badge tone="sage" className="ps-tabular">
-                          ★ {loc.ratingAvg.toFixed(1)} ({loc.reviewCount})
-                        </Badge>
-                      ) : (
-                        <Badge tone="sand">Nieuw</Badge>
-                      )}
-                    </div>
-                    <CardTitle className="text-xl">
-                      <Link
-                        href={buildLocationHref(loc.slug)}
-                        className="transition-colors hover:text-bronze"
-                      >
-                        {loc.name}
-                      </Link>
-                    </CardTitle>
-                    {loc.summary ? (
-                      <CardDescription className="line-clamp-2">{loc.summary}</CardDescription>
-                    ) : null}
-
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {loc.availableSlotCount !== null ? (
-                        <Badge tone="sage" className="ps-tabular">
-                          <span className="ps-live-dot" aria-hidden="true" />
-                          {loc.availableSlotCount} tijden vrij
-                          {loc.earliestSlotTime ? ` vanaf ${loc.earliestSlotTime}` : ""}
-                        </Badge>
-                      ) : null}
-                      {loc.depositBps > 0 ? (
-                        <Badge tone="bronze" className="ps-tabular">
-                          {(loc.depositBps / 100).toFixed(0)}% aanbetaling
-                        </Badge>
-                      ) : null}
-                      {loc.facilities.slice(0, 4).map((fac) => (
-                        <span
-                          key={fac}
-                          className="rounded-full border border-border/70 bg-surface/80 px-2.5 py-0.5 text-[11px] text-charcoal-soft"
-                        >
-                          {getFacilityLabel(fac)}
-                        </span>
-                      ))}
-                    </div>
-                  </CardHeader>
-                  <CardContent className="flex items-center justify-between border-t border-border/70 pt-4">
-                    <div>
-                      <p className="type-kicker text-[0.65rem] text-ink-muted">
-                        Vanaf (incl. BTW)
-                      </p>
-                      <p className="type-price ps-tabular text-2xl font-normal text-charcoal">
-                        {formatEuroCents(loc.minPriceCents)}
-                      </p>
-                    </div>
-                    <Button asChild size="sm" variant="charcoal">
-                      <Link href={buildLocationHref(loc.slug)}>
-                        Bekijk suites &amp; tijden
-                      </Link>
-                    </Button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          )}
+          </div>
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

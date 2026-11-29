@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
-import { formatEuroCents, parseEnv, serializeJsonLd } from "@privesauna/shared";
+import { Button } from "@privesauna/ui";
+import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
-import { VenueVisual } from "@/components/storefront/venue-visual";
+import { LocationEditorialRow } from "@/components/storefront/location-editorial-row";
 import { searchPublicLocations } from "@/lib/storefront";
 import {
   buildBreadcrumbJsonLd,
@@ -63,100 +63,113 @@ export default async function RegionLandingPage({
   ]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6">
+    <div className="bg-canvas">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
-      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-ink-muted">
-        <Link href="/" className="hover:text-charcoal">
-          EigenSauna
-        </Link>
-        <span>/</span>
-        <Link href="/zoeken" className="hover:text-charcoal">
-          Zoeken
-        </Link>
-        <span>/</span>
-        <span className="text-charcoal">{region.name}</span>
-      </nav>
-
-      <header className="ps-reveal max-w-3xl space-y-3">
-        <Badge tone="bronze" className="type-kicker">{region.province}</Badge>
-        <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">{region.headline}</h1>
-        <p className="type-lead text-base text-ink-muted">{region.intro}</p>
-      </header>
-
-      {results.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Nog geen aangesloten locaties binnen {region.radiusKm} km van {region.name}</CardTitle>
-            <CardDescription>
-              Bekijk alle beschikbare privé sauna suites in heel Nederland of meld jouw locatie aan als partner.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-3">
-            <Button asChild>
-              <Link href="/zoeken">Bekijk alle locaties</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/partner/onboarding">Meld je locatie aan</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {results.map((loc) => (
-            <Card key={loc.id} className="ps-card-interactive group overflow-hidden">
-              <Link href={`/sauna/${loc.slug}`} className="block overflow-hidden">
-                <VenueVisual
-                  slug={loc.slug}
-                  label={loc.name}
-                  imageUrl={loc.coverImageUrl}
-                  className="ps-media-drift h-44 w-full"
-                />
-              </Link>
-              <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <Badge tone="sand">{loc.city}</Badge>
-                  {loc.distanceKm !== null && (
-                    <span className="ps-tabular text-xs text-ink-muted">{loc.distanceKm.toFixed(1)} km</span>
-                  )}
-                </div>
-                <CardTitle className="pt-1">
-                  <Link href={`/sauna/${loc.slug}`} className="transition-colors hover:text-bronze">
-                    {loc.name}
-                  </Link>
-                </CardTitle>
-                <CardDescription className="ps-tabular">
-                  {loc.suiteCount} privé suite(s) · Vanaf{" "}
-                  {loc.minPriceCents !== null ? formatEuroCents(loc.minPriceCents) : "Op aanvraag"}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Button asChild className="w-full">
-                  <Link href={`/sauna/${loc.slug}`}>Bekijk live beschikbaarheid</Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      <section className="border-t border-border pt-8">
-        <h2 className="font-serif text-xl text-charcoal">Populaire wellness-regio&apos;s</h2>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {DUTCH_SEO_REGIONS.map((r) => (
-            <Link
-              key={r.slug}
-              href={`/regio/${r.slug}`}
-              className="rounded-full border border-border bg-surface-elevated px-4 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50"
-            >
-              Privé sauna {r.name}
+      {/* Editorial regional header */}
+      <section className="border-b border-border bg-gradient-to-b from-surface/75 to-canvas">
+        <div className="mx-auto max-w-6xl px-4 pb-10 pt-10 sm:px-6">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-ink-muted">
+            <Link href="/" className="hover:text-charcoal">
+              EigenSauna
             </Link>
-          ))}
+            <span aria-hidden="true">/</span>
+            <Link href="/zoeken" className="hover:text-charcoal">
+              Zoeken
+            </Link>
+            <span aria-hidden="true">/</span>
+            <span className="text-charcoal">{region.name}</span>
+          </nav>
+
+          <div className="mt-6 flex flex-col gap-6 md:flex-row md:items-end md:justify-between">
+            <header className="max-w-3xl space-y-2.5">
+              <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
+                {region.province} · Binnen {region.radiusKm} km
+              </p>
+              <h1 className="font-serif text-3xl font-normal tracking-tight text-charcoal sm:text-4xl">
+                {region.headline}
+              </h1>
+              <p className="text-sm leading-relaxed text-ink-muted sm:text-base">{region.intro}</p>
+            </header>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <Button asChild variant="charcoal" size="sm">
+                <Link href={`/zoeken?q=${encodeURIComponent(region.name)}&available_today=true`}>
+                  Vandaag vrij in {region.name}
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/zoeken?q=${encodeURIComponent(region.name)}`}>
+                  Filter op datum &amp; kaart
+                </Link>
+              </Button>
+            </div>
+          </div>
         </div>
       </section>
+
+      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {results.length === 0 ? (
+          <div className="my-6 rounded-2xl border border-border bg-surface/50 px-6 py-12 text-center">
+            <h2 className="font-serif text-2xl font-normal text-charcoal">
+              Nog geen aangesloten locaties binnen {region.radiusKm} km van {region.name}
+            </h2>
+            <p className="mx-auto mt-2 max-w-md text-sm text-ink-muted">
+              Bekijk alle beschikbare privé sauna suites in heel Nederland of meld jouw locatie aan
+              als partner.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Button asChild variant="charcoal" size="sm">
+                <Link href="/zoeken">Bekijk alle locaties</Link>
+              </Button>
+              <Button asChild variant="outline" size="sm">
+                <Link href="/partner/onboarding">Meld je locatie aan</Link>
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {results.map((loc) => (
+              <LocationEditorialRow key={loc.id} location={loc} />
+            ))}
+          </div>
+        )}
+
+        <section className="mt-12 border-t border-border pt-8">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="font-serif text-xl font-normal text-charcoal">
+              Andere wellness-regio&apos;s in Nederland
+            </h2>
+            <Link
+              href="/zoeken"
+              className="text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
+            >
+              Alle locaties op kaart bekijken →
+            </Link>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {DUTCH_SEO_REGIONS.map((r) => {
+              const isCurrent = r.slug === region.slug;
+              return (
+                <Link
+                  key={r.slug}
+                  href={`/regio/${r.slug}`}
+                  className={`rounded-full border px-4 py-1.5 text-xs font-medium transition-colors ${
+                    isCurrent
+                      ? "border-charcoal bg-charcoal text-surface-elevated"
+                      : "border-border bg-surface-elevated text-charcoal-soft hover:border-charcoal hover:text-charcoal"
+                  }`}
+                >
+                  Privé sauna {r.name}
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
