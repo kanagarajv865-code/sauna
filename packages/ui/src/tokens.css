@@ -31,8 +31,10 @@
 
   /* Muted Bronze & Warm Cedar Accents */
   --ps-bronze: #9a7448;
+  --ps-bronze-rgb: 154 116 72;
   --ps-bronze-hover: #7f5d36;
   --ps-bronze-soft: #f2e7d7;
+  --ps-bronze-soft-rgb: 242 231 215;
   --ps-bronze-subtle: rgba(154, 116, 72, 0.12);
   --ps-bronze-border: rgba(154, 116, 72, 0.28);
   --ps-bronze-ink: #5b4122;

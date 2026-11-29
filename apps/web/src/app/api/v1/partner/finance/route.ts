@@ -84,6 +84,7 @@ export async function GET(request: Request) {
         unsettledItemsCount: unsettledItems._count.id,
         unsettledGrossCents: unsettledItems._sum.grossCents ?? 0,
         unsettledCommissionCents: unsettledItems._sum.commissionCents ?? 0,
+        unsettledRefundCents: unsettledItems._sum.refundCents ?? 0,
         unsettledNetCents: unsettledItems._sum.netCents ?? 0,
       },
       payouts: payouts.map((p) => ({
