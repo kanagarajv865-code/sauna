@@ -2,12 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  amsterdamWallClockToUtcIso,
   computePayoutComposition,
   extractOutboundIcalUrl,
   formatAmsterdamShortTime,
   formatDutchDateRange,
   formatDutchDayHeader,
   formatDutchDuration,
+  formatDutchShortDate,
   getAddonCategoryLabel,
   getBookingStatusMeta,
   getCalendarDayRange,
@@ -71,6 +73,30 @@ describe("partner dashboard Dutch formatting & calendar helpers", () => {
     // 23:15 UTC in winter (CET = UTC+1) is 00:15 the next day in Amsterdam
     expect(getEventLocalDateAmsterdam("2026-12-01T23:15:00.000Z")).toBe("2026-12-02");
     expect(formatAmsterdamShortTime("2026-12-01T23:15:00.000Z")).toBe("00:15");
+  });
+
+  it("converts full ISO UTC timestamps to Europe/Amsterdam before formatting Dutch dates and ranges", () => {
+    // 22:30 UTC in summer (CEST) belongs to 16 jul 2026 in Amsterdam, not 15 jul 2026
+    expect(formatDutchShortDate("2026-07-15T22:30:00.000Z")).toContain("16");
+    expect(formatDutchShortDate("2026-07-15T22:30:00.000Z")).not.toContain("15");
+
+    // 23:15 UTC in winter (CET) belongs to 2 dec 2026 in Amsterdam, not 1 dec 2026
+    expect(formatDutchShortDate("2026-12-01T23:15:00.000Z")).toContain("2");
+    expect(formatDutchDateRange("2026-07-15T22:30:00.000Z", "2026-07-20T22:30:00.000Z")).toContain(
+      "16",
+    );
+    expect(formatDutchDateRange("2026-07-15T22:30:00.000Z", "2026-07-20T22:30:00.000Z")).toContain(
+      "21",
+    );
+  });
+
+  it("parses datetime-local wall-clock inputs explicitly in Europe/Amsterdam (CET and CEST)", () => {
+    // Summer time (CEST = UTC+2): 12:00 Amsterdam -> 10:00 UTC
+    expect(amsterdamWallClockToUtcIso("2026-07-15T12:00")).toBe("2026-07-15T10:00:00.000Z");
+    // Winter time (CET = UTC+1): 12:00 Amsterdam -> 11:00 UTC
+    expect(amsterdamWallClockToUtcIso("2026-12-01T12:00")).toBe("2026-12-01T11:00:00.000Z");
+    // Invalid input returns null
+    expect(amsterdamWallClockToUtcIso("not-a-date")).toBeNull();
   });
 
   it("shifts ISO calendar dates cleanly across month and leap-year boundaries", () => {

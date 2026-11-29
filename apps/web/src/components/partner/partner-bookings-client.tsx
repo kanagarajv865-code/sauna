@@ -172,6 +172,8 @@ export function PartnerBookingsClient() {
       }
 
       await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Boekingsactie mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -204,6 +206,8 @@ export function PartnerBookingsClient() {
       });
       setNotice("Reactie geplaatst onder geverifieerde beoordeling.");
       await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reactie plaatsen mislukt.");
     } finally {
       setBusyAction(null);
     }

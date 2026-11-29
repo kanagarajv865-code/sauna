@@ -14,6 +14,7 @@ import {
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import {
+  amsterdamWallClockToUtcIso,
   extractOutboundIcalUrl,
   formatAmsterdamShortTime,
   formatDutchDateRange,
@@ -156,13 +157,13 @@ export function PartnerCalendarClient() {
   async function handleCreateBlock(e: React.FormEvent) {
     e.preventDefault();
     if (!blockSuiteId || !blockStart || !blockEnd) return;
-    const startDate = new Date(blockStart);
-    const endDate = new Date(blockEnd);
-    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
-      setError("Voer een geldige start- en eindtijd in.");
+    const startUtc = amsterdamWallClockToUtcIso(blockStart);
+    const endUtc = amsterdamWallClockToUtcIso(blockEnd);
+    if (!startUtc || !endUtc) {
+      setError("Voer een geldige start- en eindtijd in (tijdzone Amsterdam).");
       return;
     }
-    if (endDate.getTime() <= startDate.getTime()) {
+    if (Date.parse(endUtc) <= Date.parse(startUtc)) {
       setError("De eindtijd moet na de starttijd liggen.");
       return;
     }
@@ -175,8 +176,8 @@ export function PartnerCalendarClient() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          startUtc: startDate.toISOString(),
-          endUtc: endDate.toISOString(),
+          startUtc,
+          endUtc,
           reason: blockReason,
         }),
       });
@@ -189,6 +190,8 @@ export function PartnerCalendarClient() {
       setBlockStart("");
       setBlockEnd("");
       await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Blokkade aanmaken mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -210,6 +213,8 @@ export function PartnerCalendarClient() {
       }
       setNotice("Handmatige blokkade vrijgegeven. Tijdslot is weer beschikbaar.");
       await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Blokkade vrijgeven mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -290,6 +295,8 @@ export function PartnerCalendarClient() {
       setIcalUrl("");
       setNotice("iCal-feed gekoppeld (alleen-lezen import) en gesynchroniseerd.");
       await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "iCal-koppeling mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -354,6 +361,8 @@ export function PartnerCalendarClient() {
       }
       setNotice("Agendasynchronisatie uitgevoerd.");
       await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Handmatige synchronisatie mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -373,6 +382,8 @@ export function PartnerCalendarClient() {
       setConfirmDisconnectId(null);
       setNotice("Agendakoppeling ontkoppeld.");
       await loadCalendar();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Ontkoppelen mislukt.");
     } finally {
       setBusyAction(null);
     }

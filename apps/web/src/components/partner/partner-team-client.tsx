@@ -91,6 +91,8 @@ export function PartnerTeamClient() {
       setName("");
       setNotice("Medewerker toegevoegd aan partnerorganisatie.");
       await loadStaff();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Teamlid toevoegen mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -113,6 +115,8 @@ export function PartnerTeamClient() {
       }
       setNotice(`Rol bijgewerkt naar ${getPartnerRoleLabel(nextRole)}.`);
       await loadStaff();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Rol wijzigen mislukt.");
     } finally {
       setBusyAction(null);
     }
@@ -134,6 +138,8 @@ export function PartnerTeamClient() {
       setConfirmRemoveId(null);
       setNotice("Teamlid verwijderd.");
       await loadStaff();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Verwijderen mislukt.");
     } finally {
       setBusyAction(null);
     }

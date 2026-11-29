@@ -1,6 +1,7 @@
 import {
   EUROPE_AMSTERDAM_TZ,
   formatAmsterdamTime,
+  localDateTimeToUtc,
   utcToLocalDateString,
 } from "@privesauna/shared";
 
@@ -264,8 +265,18 @@ export function formatDutchDayHeader(
   };
 }
 
+function resolveAmsterdamLocalDate(isoDateOrUtc: string): string {
+  if (isoDateOrUtc.includes("T")) {
+    const dt = new Date(isoDateOrUtc);
+    if (!Number.isNaN(dt.getTime())) {
+      return utcToLocalDateString(dt, EUROPE_AMSTERDAM_TZ);
+    }
+  }
+  return isoDateOrUtc.slice(0, 10);
+}
+
 export function formatDutchShortDate(isoDateOrUtc: string): string {
-  const datePart = isoDateOrUtc.slice(0, 10);
+  const datePart = resolveAmsterdamLocalDate(isoDateOrUtc);
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(datePart);
   if (!match) return isoDateOrUtc;
   const dt = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12));
@@ -278,8 +289,8 @@ export function formatDutchShortDate(isoDateOrUtc: string): string {
 }
 
 export function formatDutchDateRange(startIso: string, endIso: string): string {
-  const s = startIso.slice(0, 10);
-  const e = endIso.slice(0, 10);
+  const s = resolveAmsterdamLocalDate(startIso);
+  const e = resolveAmsterdamLocalDate(endIso);
   const sm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
   const em = /^(\d{4})-(\d{2})-(\d{2})$/.exec(e);
   if (!sm || !em) return `${s} t/m ${e}`;
@@ -300,6 +311,20 @@ export function formatDutchDateRange(startIso: string, endIso: string): string {
     return `${startFmt} – ${endFmt}`;
   }
   return `${formatDutchShortDate(s)} – ${formatDutchShortDate(e)}`;
+}
+
+/**
+ * Converts a `<input type="datetime-local">` value (`YYYY-MM-DDTHH:mm`) interpreted explicitly
+ * in `Europe/Amsterdam` (CET/CEST with DST handling) into a UTC ISO string.
+ */
+export function amsterdamWallClockToUtcIso(dateTimeLocal: string): string | null {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2})?$/.exec(dateTimeLocal.trim());
+  if (!match) return null;
+  try {
+    return localDateTimeToUtc(match[1]!, match[2]!, EUROPE_AMSTERDAM_TZ).toISOString();
+  } catch {
+    return null;
+  }
 }
 
 /**

@@ -277,6 +277,9 @@ export function PartnerLocationsClient() {
       setMessage(notice);
       await loadLocations();
       return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Opslaan mislukt.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -317,6 +320,8 @@ export function PartnerLocationsClient() {
         { coverImageUrl: json.url },
         "Omslagfoto geüpload en direct bijgewerkt op je locatiepagina.",
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Foto uploaden mislukt.");
     } finally {
       setUploadingPhoto(false);
       e.target.value = "";
@@ -329,8 +334,18 @@ export function PartnerLocationsClient() {
     setError(null);
     setMessage(null);
     const priceCents = Math.round(Number(newSuitePriceEur) * 100);
-    if (!Number.isFinite(priceCents) || priceCents < 1000) {
-      setError("Voer een geldige basisprijs in (minimaal €10).");
+    if (!Number.isFinite(priceCents) || priceCents < 1000 || priceCents > 500_000) {
+      setError("Voer een geldige basisprijs in (tussen €10 en €5.000).");
+      return;
+    }
+    const maxGuests = Number(newSuiteMaxGuests);
+    const cleaningBufferMins = Number(newSuiteBuffer);
+    if (!Number.isInteger(maxGuests) || maxGuests < 1 || maxGuests > 24) {
+      setError("Maximum aantal gasten moet een heel getal tussen 1 en 24 zijn.");
+      return;
+    }
+    if (!Number.isInteger(cleaningBufferMins) || cleaningBufferMins < 0 || cleaningBufferMins > 180) {
+      setError("Schoonmaakbuffer moet tussen 0 en 180 minuten liggen.");
       return;
     }
     setSaving(true);
@@ -341,8 +356,8 @@ export function PartnerLocationsClient() {
         body: JSON.stringify({
           name: newSuiteName,
           basePriceCents: priceCents,
-          maxGuests: Number(newSuiteMaxGuests),
-          cleaningBufferMins: Number(newSuiteBuffer),
+          maxGuests,
+          cleaningBufferMins,
         }),
       });
       const json = (await res.json()) as { error?: { message?: string } };
@@ -354,6 +369,8 @@ export function PartnerLocationsClient() {
       setShowNewSuiteForm(false);
       setMessage("Nieuwe suite toegevoegd met standaard openingstijden en duurprijzen.");
       await loadLocations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Suite aanmaken mislukt.");
     } finally {
       setSaving(false);
     }
@@ -378,9 +395,16 @@ export function PartnerLocationsClient() {
         setError(json.error?.message ?? "Suite bijwerken mislukt.");
         return false;
       }
+      if (suiteId === editingSuiteId && typeof payload.cleaningBufferMins === "number") {
+        const syncedBuffer = String(payload.cleaningBufferMins);
+        setSuiteDraft((prev) => (prev ? { ...prev, cleaningBufferMins: syncedBuffer } : prev));
+      }
       setMessage(notice);
       await loadLocations();
       return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Suite bijwerken mislukt.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -389,40 +413,114 @@ export function PartnerLocationsClient() {
   async function handleSaveSuiteDraft(e: React.FormEvent) {
     e.preventDefault();
     if (!editingSuiteId || !suiteDraft) return;
-    const basePriceCents = Math.round(Number(suiteDraft.basePriceEur) * 100);
-    const extraGuestPriceCents = Math.round(Number(suiteDraft.extraGuestPriceEur) * 100);
+    setError(null);
+
+    const trimmedName = suiteDraft.name.trim();
+    if (trimmedName.length < 2) {
+      setError("Voer een geldige suitenaam in (minimaal 2 tekens).");
+      return;
+    }
+
+    const basePriceEur = Number(suiteDraft.basePriceEur);
+    const extraGuestPriceEur = Number(suiteDraft.extraGuestPriceEur);
+    const basePriceCents = Math.round(basePriceEur * 100);
+    const extraGuestPriceCents = Math.round(extraGuestPriceEur * 100);
+    if (!Number.isFinite(basePriceEur) || !Number.isFinite(basePriceCents) || basePriceCents < 1000 || basePriceCents > 500_000) {
+      setError("Basisprijs moet een geldig bedrag tussen €10 en €5.000 zijn.");
+      return;
+    }
+    if (
+      !Number.isFinite(extraGuestPriceEur) ||
+      !Number.isFinite(extraGuestPriceCents) ||
+      extraGuestPriceCents < 0 ||
+      extraGuestPriceCents > 100_000
+    ) {
+      setError("Toeslag per extra gast moet een geldig bedrag tussen €0 en €1.000 zijn.");
+      return;
+    }
+
     const minGuests = Number(suiteDraft.minGuests);
     const maxGuests = Number(suiteDraft.maxGuests);
-    const includedGuests = Math.min(Number(suiteDraft.includedGuests), maxGuests);
-
+    const includedGuests = Number(suiteDraft.includedGuests);
+    if (
+      !Number.isInteger(minGuests) ||
+      !Number.isInteger(maxGuests) ||
+      !Number.isInteger(includedGuests) ||
+      minGuests < 1 ||
+      maxGuests > 24 ||
+      includedGuests < 1
+    ) {
+      setError("Gastaantallen moeten gehele getallen tussen 1 en 24 zijn.");
+      return;
+    }
     if (minGuests > maxGuests) {
       setError("Minimum aantal gasten mag niet hoger zijn dan het maximum.");
       return;
+    }
+    if (includedGuests < minGuests || includedGuests > maxGuests) {
+      setError("Inbegrepen aantal gasten moet tussen het minimum en maximum aantal gasten liggen.");
+      return;
+    }
+
+    const cleaningBufferMins = Number(suiteDraft.cleaningBufferMins);
+    const prepBufferMins = Number(suiteDraft.prepBufferMins);
+    const minLeadTimeMins = Number(suiteDraft.minLeadTimeMins);
+    if (!Number.isInteger(cleaningBufferMins) || cleaningBufferMins < 0 || cleaningBufferMins > 180) {
+      setError("Schoonmaakbuffer moet een heel getal tussen 0 en 180 minuten zijn.");
+      return;
+    }
+    if (!Number.isInteger(prepBufferMins) || prepBufferMins < 0 || prepBufferMins > 120) {
+      setError("Voorbereidingstijd moet een heel getal tussen 0 en 120 minuten zijn.");
+      return;
+    }
+    if (!Number.isInteger(minLeadTimeMins) || minLeadTimeMins < 0 || minLeadTimeMins > 10080) {
+      setError("Minimale aanlooptijd moet een heel getal tussen 0 en 10.080 minuten zijn.");
+      return;
+    }
+
+    const validatedDurationOptions: Array<{
+      durationMins: number;
+      priceCents: number;
+      includedGuests: number;
+      extraGuestPriceCents: number;
+      isActive: boolean;
+    }> = [];
+
+    for (const opt of suiteDraft.durationOptions) {
+      const optEur = Number(opt.priceEur);
+      const optPriceCents = Math.round(optEur * 100);
+      if (!Number.isFinite(optEur) || !Number.isFinite(optPriceCents) || optPriceCents < 1000 || optPriceCents > 500_000) {
+        setError(
+          `Prijs voor ${formatDutchDuration(opt.durationMins)} moet een geldig bedrag tussen €10 en €5.000 zijn.`,
+        );
+        return;
+      }
+      validatedDurationOptions.push({
+        durationMins: opt.durationMins,
+        priceCents: optPriceCents,
+        includedGuests: opt.includedGuests,
+        extraGuestPriceCents: opt.extraGuestPriceCents,
+        isActive: opt.isActive,
+      });
     }
 
     const ok = await handleUpdateSuite(
       editingSuiteId,
       {
-        name: suiteDraft.name.trim(),
+        name: trimmedName,
         description: suiteDraft.description.trim() || null,
         basePriceCents,
         extraGuestPriceCents,
         minGuests,
         maxGuests,
         includedGuests,
-        cleaningBufferMins: Number(suiteDraft.cleaningBufferMins),
-        prepBufferMins: Number(suiteDraft.prepBufferMins),
-        minLeadTimeMins: Number(suiteDraft.minLeadTimeMins),
-        durationOptions: suiteDraft.durationOptions.map((opt) => ({
-          durationMins: opt.durationMins,
-          priceCents: Math.max(1000, Math.round(Number(opt.priceEur) * 100)),
-          includedGuests,
-          extraGuestPriceCents,
-          isActive: opt.isActive,
-        })),
+        cleaningBufferMins,
+        prepBufferMins,
+        minLeadTimeMins,
+        durationOptions: validatedDurationOptions,
         weeklySchedules: suiteDraft.weeklySchedules,
       },
-      `Instellingen, tarieven en openingstijden van ${suiteDraft.name.trim()} opgeslagen.`,
+      `Instellingen, tarieven en openingstijden van ${trimmedName} opgeslagen.`,
     );
     if (ok) {
       setEditingSuiteId(null);
@@ -435,6 +533,11 @@ export function PartnerLocationsClient() {
     if (!activeLocation) return;
     setError(null);
     setMessage(null);
+    const addonPriceCents = Math.round(Number(addonPriceEur) * 100);
+    if (!Number.isFinite(addonPriceCents) || addonPriceCents < 0 || addonPriceCents > 200_000) {
+      setError("Voer een geldige prijs voor de extra in (tussen €0 en €2.000).");
+      return;
+    }
     setSaving(true);
     try {
       const res = await fetch(`/api/v1/partner/locations/${activeLocation.id}/addons`, {
@@ -442,7 +545,7 @@ export function PartnerLocationsClient() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name: addonName,
-          priceCents: Math.round(Number(addonPriceEur) * 100),
+          priceCents: addonPriceCents,
           pricingUnit: addonUnit,
           category: addonCategory,
         }),
@@ -455,6 +558,8 @@ export function PartnerLocationsClient() {
       setAddonName("");
       setMessage("Nieuwe extra toegevoegd aan het boekingsproces.");
       await loadLocations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Extra aanmaken mislukt.");
     } finally {
       setSaving(false);
     }
@@ -463,35 +568,43 @@ export function PartnerLocationsClient() {
   async function handleToggleAddon(addon: AddonItem) {
     setError(null);
     setMessage(null);
-    const res = await fetch(`/api/v1/partner/addons/${addon.id}`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ isActive: !addon.isActive }),
-    });
-    const json = (await res.json()) as { error?: { message?: string } };
-    if (!res.ok) {
-      setError(json.error?.message ?? "Extra bijwerken mislukt.");
-      return;
+    try {
+      const res = await fetch(`/api/v1/partner/addons/${addon.id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ isActive: !addon.isActive }),
+      });
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) {
+        setError(json.error?.message ?? "Extra bijwerken mislukt.");
+        return;
+      }
+      setMessage(
+        !addon.isActive
+          ? `"${addon.name}" is weer zichtbaar voor gasten.`
+          : `"${addon.name}" tijdelijk verborgen in de checkout.`,
+      );
+      await loadLocations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Extra bijwerken mislukt.");
     }
-    setMessage(
-      !addon.isActive
-        ? `"${addon.name}" is weer zichtbaar voor gasten.`
-        : `"${addon.name}" tijdelijk verborgen in de checkout.`,
-    );
-    await loadLocations();
   }
 
   async function handleDeleteAddon(addon: AddonItem) {
     setError(null);
     setMessage(null);
-    const res = await fetch(`/api/v1/partner/addons/${addon.id}`, { method: "DELETE" });
-    const json = (await res.json()) as { error?: { message?: string } };
-    if (!res.ok) {
-      setError(json.error?.message ?? "Extra verwijderen mislukt.");
-      return;
+    try {
+      const res = await fetch(`/api/v1/partner/addons/${addon.id}`, { method: "DELETE" });
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) {
+        setError(json.error?.message ?? "Extra verwijderen mislukt.");
+        return;
+      }
+      setMessage(`"${addon.name}" verwijderd.`);
+      await loadLocations();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Extra verwijderen mislukt.");
     }
-    setMessage(`"${addon.name}" verwijderd.`);
-    await loadLocations();
   }
 
   if (loading) {
@@ -527,8 +640,7 @@ export function PartnerLocationsClient() {
       />
 
       {locations.length > 1 ? (
-        <div
-          role="tablist"
+        <nav
           aria-label="Locaties"
           className="flex flex-wrap items-center gap-2 rounded-2xl border border-border bg-surface/60 p-2"
         >
@@ -539,8 +651,7 @@ export function PartnerLocationsClient() {
               <button
                 key={loc.id}
                 type="button"
-                role="tab"
-                aria-selected={active}
+                aria-pressed={active}
                 onClick={() => setSelectedLocId(loc.id)}
                 className={`flex items-center gap-2.5 rounded-xl px-4 py-2.5 text-left text-sm transition-all ${
                   active
@@ -565,7 +676,7 @@ export function PartnerLocationsClient() {
               </button>
             );
           })}
-        </div>
+        </nav>
       ) : null}
 
       {message ? (
