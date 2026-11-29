@@ -33,6 +33,7 @@ export function GiftVoucherClient() {
 
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterDone, setNewsletterDone] = useState(false);
+  const [newsletterError, setNewsletterError] = useState<string | null>(null);
 
   const [referralName, setReferralName] = useState("");
   const [referralEmail, setReferralEmail] = useState("");
@@ -64,7 +65,8 @@ export function GiftVoucherClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Cadeaubon aanmaken mislukt.");
-      setIssued(json.data.voucher);
+      if (!json?.voucher) throw new Error("Onverwacht antwoord bij het aanmaken van de cadeaubon.");
+      setIssued(json.voucher);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Onbekende fout");
     } finally {
@@ -80,7 +82,8 @@ export function GiftVoucherClient() {
       const res = await fetch(`/api/v1/vouchers?code=${encodeURIComponent(lookupCode.trim())}`);
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Cadeaubon niet gevonden.");
-      setLookupResult(json.data.voucher);
+      if (!json?.voucher) throw new Error("Cadeaubon niet gevonden.");
+      setLookupResult(json.voucher);
     } catch (err) {
       setLookupError(err instanceof Error ? err.message : "Niet gevonden");
     }
@@ -88,18 +91,23 @@ export function GiftVoucherClient() {
 
   async function handleNewsletter(e: React.FormEvent) {
     e.preventDefault();
+    setNewsletterError(null);
     try {
       const res = await fetch("/api/v1/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: newsletterEmail, locale: "nl", source: "cadeaubon" }),
       });
-      if (res.ok) {
-        setNewsletterDone(true);
-        setNewsletterEmail("");
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(json?.error?.message ?? "Aanmelden voor de nieuwsbrief is mislukt.");
       }
-    } catch {
-      // ignore
+      setNewsletterDone(true);
+      setNewsletterEmail("");
+    } catch (err) {
+      setNewsletterError(
+        err instanceof Error ? err.message : "Aanmelden voor de nieuwsbrief is mislukt.",
+      );
     }
   }
 
@@ -118,11 +126,12 @@ export function GiftVoucherClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Vriendencode aanmaken mislukt.");
+      if (!json?.code) throw new Error("Vriendencode kon niet worden opgehaald.");
       setReferralCodeResult({
-        code: json.data.code,
-        rewardCents: json.data.rewardCents,
-        friendRewardCents: json.data.friendRewardCents,
-        referralCount: json.data.referralCount,
+        code: json.code,
+        rewardCents: json.rewardCents,
+        friendRewardCents: json.friendRewardCents,
+        referralCount: json.referralCount,
       });
     } catch (err) {
       setReferralError(err instanceof Error ? err.message : "Onbekende fout");
@@ -306,7 +315,7 @@ export function GiftVoucherClient() {
                   <p className="text-ink-muted">
                     Deel deze code met vrienden voor{" "}
                     <strong>{formatEuroCents(referralCodeResult.friendRewardCents)}</strong> korting
-                    via <code>/api/v1/promos/validate</code> of bij het afrekenen.
+                    op hun eerste reservering bij EigenSauna.
                   </p>
                 </div>
               ) : (
@@ -348,18 +357,23 @@ export function GiftVoucherClient() {
               {newsletterDone ? (
                 <p className="text-sm text-sage">Je bent aangemeld voor de EigenSauna nieuwsbrief!</p>
               ) : (
-                <form onSubmit={handleNewsletter} className="flex gap-2">
-                  <input
-                    required
-                    type="email"
-                    placeholder="naam@voorbeeld.nl"
-                    value={newsletterEmail}
-                    onChange={(e) => setNewsletterEmail(e.target.value)}
-                    className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm"
-                  />
-                  <Button type="submit" size="sm">
-                    Aanmelden
-                  </Button>
+                <form onSubmit={handleNewsletter} className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      required
+                      type="email"
+                      placeholder="naam@voorbeeld.nl"
+                      value={newsletterEmail}
+                      onChange={(e) => setNewsletterEmail(e.target.value)}
+                      className="flex-1 rounded-lg border border-border bg-white px-3 py-2 text-sm"
+                    />
+                    <Button type="submit" size="sm">
+                      Aanmelden
+                    </Button>
+                  </div>
+                  {newsletterError ? (
+                    <p className="text-xs text-terracotta">{newsletterError}</p>
+                  ) : null}
                 </form>
               )}
             </CardContent>
