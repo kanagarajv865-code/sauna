@@ -53,11 +53,14 @@ export async function GET(
     bookings,
   });
 
+  const safeSlug = suite.slug.replace(/[^a-zA-Z0-9_-]/g, "") || "suite";
+
   return new NextResponse(ics, {
     status: 200,
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": `inline; filename="eigensauna-${suite.slug}.ics"`,
+      "Content-Disposition": `inline; filename="eigensauna-${safeSlug}.ics"`,
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "private, max-age=300",
     },
   });

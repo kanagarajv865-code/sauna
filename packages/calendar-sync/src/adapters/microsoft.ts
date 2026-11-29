@@ -15,6 +15,37 @@ import {
 const MS_AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 const MS_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+const MS_GRAPH_HOST = "graph.microsoft.com";
+const MAX_MS_SYNC_PAGES = 50;
+
+function assertValidMicrosoftGraphUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new CalendarProviderError({
+      code: "SSRF_BLOCKED",
+      httpStatus: 400,
+      message: "Ongeldige Microsoft Graph paginatie-URL geweigerd.",
+    });
+  }
+
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.hostname.toLowerCase() !== MS_GRAPH_HOST ||
+    (parsed.port && parsed.port !== "443") ||
+    parsed.username ||
+    parsed.password
+  ) {
+    throw new CalendarProviderError({
+      code: "SSRF_BLOCKED",
+      httpStatus: 400,
+      message: "Microsoft Graph paginatie-URL buiten graph.microsoft.com is geblokkeerd.",
+    });
+  }
+
+  return parsed.toString();
+}
 
 const MS_SCOPES = ["Calendars.ReadWrite", "offline_access", "User.Read"];
 const MS_EXTENDED_PROP_ID =
@@ -353,11 +384,22 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     }
 
     const events: NormalizedExternalEvent[] = [];
-    let nextUrl: string | undefined = initialUrl;
+    let nextUrl: string | undefined = assertValidMicrosoftGraphUrl(initialUrl);
     let deltaLink: string | null = connection.syncCursor;
+    let pageCount = 0;
 
     while (nextUrl) {
-      const response = await this.fetchImpl(nextUrl, {
+      pageCount += 1;
+      if (pageCount > MAX_MS_SYNC_PAGES) {
+        throw new CalendarProviderError({
+          code: "INVALID_RESPONSE",
+          message: "Microsoft Graph paginatie overschreed het maximale aantal pagina's.",
+        });
+      }
+
+      const safeUrl = assertValidMicrosoftGraphUrl(nextUrl);
+      const response = await this.fetchImpl(safeUrl, {
+        redirect: "manual",
         headers: {
           Authorization: `Bearer ${connection.accessToken}`,
           Prefer: 'outlook.timezone="UTC"',
@@ -377,9 +419,11 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       }
 
       if (payload["@odata.deltaLink"]) {
-        deltaLink = payload["@odata.deltaLink"];
+        deltaLink = assertValidMicrosoftGraphUrl(payload["@odata.deltaLink"]);
       }
-      nextUrl = payload["@odata.nextLink"];
+      nextUrl = payload["@odata.nextLink"]
+        ? assertValidMicrosoftGraphUrl(payload["@odata.nextLink"])
+        : undefined;
     }
 
     return {

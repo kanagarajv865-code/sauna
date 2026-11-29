@@ -5,6 +5,7 @@ import {
   ApiError,
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
+  isSafeMediaImageUrl,
   localDateStringToDbDate,
   utcToLocalDateString,
 } from "@privesauna/shared";
@@ -18,7 +19,13 @@ const updateSuiteSchema = z.object({
   name: z.string().trim().min(2).max(120).optional(),
   description: z.string().trim().max(2000).nullable().optional(),
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  coverImageUrl: z.string().trim().max(500).nullable().optional(),
+  coverImageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
+    .nullable()
+    .optional(),
   minGuests: z.number().int().min(1).max(24).optional(),
   maxGuests: z.number().int().min(1).max(24).optional(),
   includedGuests: z.number().int().min(1).max(24).optional(),

@@ -7,6 +7,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +119,13 @@ export async function POST(
   context: { params: Promise<{ suiteId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "partner-calendar-connect",
+      limit: 20,
+      windowMs: 60_000,
+    });
+
     const { suiteId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
 
@@ -129,7 +137,10 @@ export async function POST(
       throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden.");
     }
 
-    const membership = assertPartnerOrgAccess(principal, suite.location.partnerOrgId);
+    const membership = assertPartnerOrgAccess(principal, suite.location.partnerOrgId, [
+      "OWNER",
+      "MANAGER",
+    ]);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = connectIcalSchema.safeParse(body);

@@ -85,7 +85,10 @@ export class IcalCalendarAdapter implements CalendarProviderAdapter {
       throw new CalendarProviderError({
         code: "UPSTREAM_UNAVAILABLE",
         httpStatus: error instanceof ApiError ? error.statusCode : null,
-        message: error instanceof Error ? error.message : "Kon iCal-feed niet ophalen.",
+        message:
+          error instanceof ApiError
+            ? error.message
+            : "Kon iCal-feed niet ophalen door een netwerkfout.",
       });
     }
 

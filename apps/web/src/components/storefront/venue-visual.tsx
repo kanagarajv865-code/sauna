@@ -1,4 +1,5 @@
 import * as React from "react";
+import { isSafeMediaImageUrl } from "@privesauna/shared";
 
 const PALETTES = [
   { bg: "#ede4d6", wood: "#c7ad8d", accent: "#9a7448", shadow: "#3a3630" },
@@ -30,13 +31,14 @@ export function VenueVisual({
   imageUrl?: string | null;
   className?: string;
 }) {
-  if (imageUrl) {
+  if (imageUrl && isSafeMediaImageUrl(imageUrl)) {
     return (
       <img
         src={imageUrl}
         alt={label}
         className={`${className} object-cover`}
         loading="lazy"
+        referrerPolicy="no-referrer"
       />
     );
   }

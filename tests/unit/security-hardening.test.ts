@@ -7,12 +7,15 @@ import {
   buildContentSecurityPolicy,
   buildRateLimitHeaders,
   buildSecurityHeaders,
+  buildUploadResponseHeaders,
   createMemoryRateLimitStore,
   detectImageMagicMime,
   evaluateRateLimit,
   extractClientIp,
+  isSafeMediaImageUrl,
   parseEnv,
   redactSensitiveFields,
+  validateUploadedImageBytes,
 } from "@privesauna/shared";
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
@@ -63,14 +66,62 @@ describe("Phase 10 — Security headers, CSP & API cache control", () => {
     expect(devCsp).not.toContain("upgrade-insecure-requests");
   });
 
-  it("enforces no-store cache headers for API endpoints", () => {
+  it("enforces no-store cache headers for API endpoints and sandbox headers for uploads", () => {
     const apiHeaders = new Map(buildApiNoStoreHeaders().map((h) => [h.key, h.value]));
     expect(apiHeaders.get("Cache-Control")).toBe("no-store, max-age=0");
     expect(apiHeaders.get("Pragma")).toBe("no-cache");
+
+    const uploadHeaders = new Map(buildUploadResponseHeaders().map((h) => [h.key, h.value]));
+    expect(uploadHeaders.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(uploadHeaders.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(uploadHeaders.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
   });
 });
 
-describe("Phase 10 — Upload magic-byte verification", () => {
+// Minimal valid 1x1 transparent PNG (with valid IHDR/IDAT/IEND CRC32 checksums)
+const VALID_1X1_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+function buildMinimalValidJpeg(width = 16, height = 16): Uint8Array {
+  return Uint8Array.from([
+    0xff, 0xd8, // SOI
+    0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, // APP0 JFIF
+    0xff, 0xc0, 0x00, 0x0b, 0x08, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff, 0x01, 0x01, 0x11, 0x00, // SOF0
+    0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, // SOS
+    0x7f, 0xff, 0x00, 0x12, // entropy-coded data with stuffed 0xFF 0x00
+    0xff, 0xd9, // EOI
+  ]);
+}
+
+function buildMinimalValidWebpLossless(width = 32, height = 24): Uint8Array {
+  const wMinus1 = (width - 1) & 0x3fff;
+  const hMinus1 = (height - 1) & 0x3fff;
+  const bits = wMinus1 | (hMinus1 << 14);
+  const vp8lData = Uint8Array.from([
+    0x2f, // VP8L signature
+    bits & 0xff,
+    (bits >>> 8) & 0xff,
+    (bits >>> 16) & 0xff,
+    (bits >>> 24) & 0xff,
+    0x00, // payload byte (even chunk length = 6)
+  ]);
+  const riffSize = 4 + 8 + vp8lData.length;
+  const out = new Uint8Array(8 + riffSize);
+  out.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+  out[4] = riffSize & 0xff;
+  out[5] = (riffSize >>> 8) & 0xff;
+  out[6] = (riffSize >>> 16) & 0xff;
+  out[7] = (riffSize >>> 24) & 0xff;
+  out.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+  out.set([0x56, 0x50, 0x38, 0x4c], 12); // VP8L
+  out[16] = vp8lData.length;
+  out.set(vp8lData, 20);
+  return out;
+}
+
+describe("Phase 10 — Upload magic-byte & structural image verification", () => {
   it("detects authentic JPEG, PNG, and WebP headers", () => {
     expect(detectImageMagicMime(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe("image/jpeg");
     expect(
@@ -83,12 +134,135 @@ describe("Phase 10 — Upload magic-byte verification", () => {
     ).toBe("image/webp");
   });
 
-  it("rejects spoofed HTML, SVG, JS, and empty payloads", () => {
+  it("rejects spoofed HTML, SVG, JS, invalid 4th JPEG marker, and truncated payloads", () => {
     const encoder = new TextEncoder();
     expect(detectImageMagicMime(encoder.encode("<svg onload=alert(1)>"))).toBeNull();
     expect(detectImageMagicMime(encoder.encode("<!DOCTYPE html><script>x</script>"))).toBeNull();
     expect(detectImageMagicMime(new Uint8Array([]))).toBeNull();
     expect(detectImageMagicMime(new Uint8Array([0xff, 0xd8]))).toBeNull();
+    expect(detectImageMagicMime(new Uint8Array([0xff, 0xd8, 0xff]))).toBeNull();
+    // JPEG SOI prefix followed by '<' (0x3c) from HTML/SVG polyglot
+    expect(detectImageMagicMime(new Uint8Array([0xff, 0xd8, 0xff, 0x3c, 0x73, 0x76, 0x67]))).toBeNull();
+  });
+
+  it("validates authentic PNG, JPEG, and WebP containers and extracts dimensions", () => {
+    const pngRes = validateUploadedImageBytes(VALID_1X1_PNG, { declaredMime: "IMAGE/PNG; charset=binary" });
+    expect(pngRes).toEqual({
+      ok: true,
+      mimeType: "image/png",
+      width: 1,
+      height: 1,
+      sizeBytes: VALID_1X1_PNG.length,
+    });
+
+    const jpegBytes = buildMinimalValidJpeg(320, 240);
+    const jpegRes = validateUploadedImageBytes(jpegBytes, { declaredMime: "image/jpeg" });
+    expect(jpegRes).toEqual({
+      ok: true,
+      mimeType: "image/jpeg",
+      width: 320,
+      height: 240,
+      sizeBytes: jpegBytes.length,
+    });
+
+    const webpBytes = buildMinimalValidWebpLossless(64, 48);
+    const webpRes = validateUploadedImageBytes(webpBytes, { declaredMime: "image/webp" });
+    expect(webpRes).toEqual({
+      ok: true,
+      mimeType: "image/webp",
+      width: 64,
+      height: 48,
+      sizeBytes: webpBytes.length,
+    });
+  });
+
+  it("blocks header-only spoofing, appended polyglot payloads, CRC tampering, MIME mismatch, and decompression bombs", () => {
+    const htmlPayload = new TextEncoder().encode("<script>alert(1)</script>");
+
+    // Header-only magic bytes followed by HTML
+    expect(
+      validateUploadedImageBytes(
+        Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...htmlPayload]),
+        { declaredMime: "image/jpeg" },
+      ),
+    ).toEqual({ ok: false, reason: "INVALID_IMAGE_STRUCTURE" });
+
+    // Valid PNG with trailing polyglot bytes appended after IEND
+    expect(
+      validateUploadedImageBytes(
+        Uint8Array.from([...VALID_1X1_PNG, ...htmlPayload]),
+        { declaredMime: "image/png" },
+      ),
+    ).toEqual({ ok: false, reason: "INVALID_IMAGE_STRUCTURE" });
+
+    // Valid JPEG with trailing polyglot bytes appended after EOI (FF D9)
+    expect(
+      validateUploadedImageBytes(
+        Uint8Array.from([...buildMinimalValidJpeg(), ...htmlPayload]),
+        { declaredMime: "image/jpeg" },
+      ),
+    ).toEqual({ ok: false, reason: "INVALID_IMAGE_STRUCTURE" });
+
+    // Valid WebP with trailing polyglot bytes past RIFF size
+    expect(
+      validateUploadedImageBytes(
+        Uint8Array.from([...buildMinimalValidWebpLossless(), ...htmlPayload]),
+        { declaredMime: "image/webp" },
+      ),
+    ).toEqual({ ok: false, reason: "INVALID_IMAGE_STRUCTURE" });
+
+    // Corrupted PNG CRC32
+    const tamperedPng = Uint8Array.from(VALID_1X1_PNG);
+    tamperedPng[tamperedPng.length - 1] = tamperedPng[tamperedPng.length - 1]! ^ 0xff;
+    expect(validateUploadedImageBytes(tamperedPng)).toEqual({
+      ok: false,
+      reason: "INVALID_IMAGE_STRUCTURE",
+    });
+
+    // MIME mismatch (real PNG declared as image/jpeg)
+    expect(
+      validateUploadedImageBytes(VALID_1X1_PNG, { declaredMime: "image/jpeg" }),
+    ).toEqual({ ok: false, reason: "MIME_MISMATCH" });
+
+    // Decompression bomb dimensions (> 8192 px)
+    expect(
+      validateUploadedImageBytes(buildMinimalValidJpeg(12000, 12000), { declaredMime: "image/jpeg" }),
+    ).toEqual({ ok: false, reason: "INVALID_IMAGE_STRUCTURE" });
+
+    // WebP VP8X header without any actual bitstream chunk
+    const vp8xOnly = Uint8Array.from([
+      0x52, 0x49, 0x46, 0x46, 0x16, 0x00, 0x00, 0x00, // RIFF + size 22
+      0x57, 0x45, 0x42, 0x50, // WEBP
+      0x56, 0x50, 0x38, 0x58, 0x0a, 0x00, 0x00, 0x00, // VP8X len 10
+      0x00, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x0f, 0x00, 0x00,
+    ]);
+    expect(validateUploadedImageBytes(vp8xOnly, { declaredMime: "image/webp" })).toEqual({
+      ok: false,
+      reason: "INVALID_IMAGE_STRUCTURE",
+    });
+  });
+
+  it("validates partner cover/gallery image URLs against XSS, SVG data URIs, path traversal, and internal APIs", () => {
+    expect(isSafeMediaImageUrl("/uploads/partner/org_123/1700000000-abcdef123456.webp")).toBe(true);
+    expect(isSafeMediaImageUrl("https://cdn.eigensauna.nl/venues/veluwe-1.jpg")).toBe(true);
+
+    const unsafeUrls = [
+      "javascript:alert(1)",
+      "data:image/svg+xml,<svg onload=alert(1)>",
+      "http://cdn.eigensauna.nl/photo.jpg",
+      "//evil.example.com/photo.jpg",
+      "/api/v1/partner/overview",
+      "/uploads/partner/org_1/../../etc/passwd.jpg",
+      "/uploads/partner/org_1/shell.svg",
+      "https://user:pass@cdn.eigensauna.nl/photo.jpg",
+      "https://localhost/photo.jpg",
+      "https://169.254.169.254/latest/meta-data/",
+      "https://postgres/photo.jpg",
+      "https://cdn.eigensauna.nl:8443/photo.jpg",
+    ];
+    for (const url of unsafeUrls) {
+      expect(isSafeMediaImageUrl(url), `Expected ${url} to be rejected`).toBe(false);
+    }
   });
 });
 
@@ -243,6 +417,20 @@ describe("Phase 10 — Static codebase security guardrails", () => {
         /assertAuthenticated|getServerAuthPrincipal/,
       );
     }
+  });
+
+  it("authenticates partner uploads before parsing multipart formData", () => {
+    const uploadRoutePath = path.join(
+      REPO_ROOT,
+      "apps/web/src/app/api/v1/partner/uploads/route.ts",
+    );
+    const content = fs.readFileSync(uploadRoutePath, "utf8");
+    const authAssertIdx = content.indexOf("assertAnyPartnerAccess");
+    const formDataIdx = content.indexOf("request.formData()");
+    expect(authAssertIdx).toBeGreaterThan(-1);
+    expect(formDataIdx).toBeGreaterThan(-1);
+    expect(authAssertIdx).toBeLessThan(formDataIdx);
+    expect(content).toContain("validateUploadedImageBytes");
   });
 
   it("contains zero unsafe raw SQL calls and zero hardcoded live provider secrets", () => {

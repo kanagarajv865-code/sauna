@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CalendarProviderError,
+  createPinnedDnsLookup,
   decryptSecret,
   encryptSecret,
   generateOutboundIcalFeed,
@@ -93,7 +94,7 @@ describe("Token Vault AES-256-GCM & OAuth State", () => {
 });
 
 describe("SSRF Protection for iCal Feeds", () => {
-  it("identifies private, loopback, link-local, metadata, and IPv4-mapped IPv6 addresses", () => {
+  it("identifies private, loopback, link-local, metadata, expanded IPv6, NAT64, 6to4, Teredo, and IPv4-mapped IPv6 addresses", () => {
     const blocked = [
       "127.0.0.1",
       "127.0.1.5",
@@ -101,32 +102,75 @@ describe("SSRF Protection for iCal Feeds", () => {
       "172.16.0.1",
       "172.31.255.254",
       "192.168.1.10",
+      "192.88.99.1", // Deprecated 6to4 relay anycast
       "169.254.169.254",
       "100.64.0.1",
       "0.0.0.0",
+      "::",
       "::1",
+      // Non-canonical / expanded IPv6 loopback & unspecified bypasses
+      "0:0:0:0:0:0:0:1",
+      "0000:0000:0000:0000:0000:0000:0000:0001",
+      "0:0:0:0:0:0:0:0",
+      // Expanded IPv4-mapped IPv6 bypasses
+      "::ffff:127.0.0.1",
+      "::ffff:169.254.169.254",
+      "0:0:0:0:0:ffff:127.0.0.1",
+      "0000:0000:0000:0000:0000:ffff:7f00:0001",
+      "0::ffff:169.254.169.254",
+      // Deprecated IPv4-compatible & IPv4-translated IPv6
+      "::127.0.0.1",
+      "::7f00:1",
+      "::ffff:0:127.0.0.1",
+      // NAT64, 6to4, Teredo, Benchmarking, Documentation, Discard, Site-local, ULA, Link-local, Multicast
+      "64:ff9b::169.254.169.254",
+      "64:ff9b::7f00:1",
+      "64:ff9b:1::1",
+      "2002:7f00:0001::1",
+      "2002:a9fe:a9fe::1",
+      "2001::1",
+      "2001:2::1",
+      "2001:db8::1",
+      "100::1",
       "fc00::1",
       "fd12:3456::1",
       "fe80::1",
-      "::ffff:127.0.0.1",
-      "::ffff:169.254.169.254",
+      "fec0::1",
+      "ff02::1",
+      // Zone IDs and unparseable values (fail-closed)
+      "fe80::1%eth0",
+      "not-an-ip",
     ];
     for (const ip of blocked) {
       expect(isPrivateOrReservedIp(ip), `Expected ${ip} to be blocked`).toBe(true);
     }
 
-    const allowed = ["93.184.216.34", "1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"];
+    const allowed = [
+      "93.184.216.34",
+      "1.1.1.1",
+      "8.8.8.8",
+      "2606:4700:4700::1111",
+      "2001:4860:4860::8888",
+      "::ffff:93.184.216.34",
+    ];
     for (const ip of allowed) {
       expect(isPrivateOrReservedIp(ip), `Expected ${ip} to be allowed`).toBe(false);
     }
   });
 
-  it("rewrites webcal:// to https:// and blocks insecure schemes, credentials, ports, and private DNS", async () => {
+  it("rewrites webcal:// to https:// and blocks insecure schemes, credentials, ports, trailing-dot internal hosts, and private DNS", async () => {
     const publicDns = async () => ["93.184.216.34"];
     const ok = await validateExternalCalendarUrl("webcal://calendar.example.com/suite.ics", {
       dnsLookup: publicDns,
     });
     expect(ok.normalizedUrl).toBe("https://calendar.example.com/suite.ics");
+
+    await expect(
+      validateExternalCalendarUrl("webcal://calendar.example.com/suite.ics", {
+        dnsLookup: publicDns,
+        allowWebcal: false,
+      }),
+    ).rejects.toMatchObject({ code: "SSRF_PROTOCOL_REJECTED" });
 
     await expect(
       validateExternalCalendarUrl("http://calendar.example.com/suite.ics", {
@@ -146,16 +190,57 @@ describe("SSRF Protection for iCal Feeds", () => {
       }),
     ).rejects.toMatchObject({ code: "SSRF_PORT_REJECTED" });
 
+    // Trailing-dot and single-label internal hostname bypass attempts
+    for (const internalUrl of [
+      "https://localhost./feed.ics",
+      "https://metadata.google.internal./computeMetadata/v1/",
+      "https://printer.local./feed.ics",
+      "https://postgres/feed.ics",
+      "https://redis/feed.ics",
+      "https://router.home.arpa/feed.ics",
+    ]) {
+      await expect(
+        validateExternalCalendarUrl(internalUrl, { dnsLookup: publicDns }),
+        `Expected ${internalUrl} to be rejected`,
+      ).rejects.toMatchObject({ code: "SSRF_HOST_REJECTED" });
+    }
+
+    // Dual-record DNS where one IP is public and another is metadata/private -> must fail-closed
     await expect(
       validateExternalCalendarUrl("https://evil-rebind.example.com/feed.ics", {
-        dnsLookup: async () => ["169.254.169.254"],
+        dnsLookup: async () => ["93.184.216.34", "169.254.169.254"],
       }),
     ).rejects.toMatchObject({ code: "SSRF_PRIVATE_IP_REJECTED" });
   });
 
-  it("blocks redirect chains that point to internal/metadata IPs and enforces 5MB payload cap", async () => {
+  it("pins DNS resolution strictly to pre-validated public IPs to prevent DNS rebinding", async () => {
+    const pinnedLookup = createPinnedDnsLookup(["169.254.169.254", "93.184.216.34", "2606:4700:4700::1111"]);
+
+    const single = await new Promise<{ address: string; family?: number }>((resolve, reject) => {
+      pinnedLookup("rebind.example.com", {}, (err, address, family) => {
+        if (err) reject(err);
+        else resolve({ address: String(address), family });
+      });
+    });
+    expect(single).toEqual({ address: "93.184.216.34", family: 4 });
+
+    const all = await new Promise<Array<{ address: string; family: number }>>((resolve, reject) => {
+      pinnedLookup("rebind.example.com", { all: true }, (err, addresses) => {
+        if (err) reject(err);
+        else resolve(addresses as Array<{ address: string; family: number }>);
+      });
+    });
+    expect(all).toEqual([
+      { address: "93.184.216.34", family: 4 },
+      { address: "2606:4700:4700::1111", family: 6 },
+    ]);
+  });
+
+  it("blocks redirect chains to private IPs or webcal://, strips sensitive headers cross-origin, enforces body streaming timeout, and caps payload size", async () => {
     const dnsLookup = async (host: string) =>
-      host === "public.example.com" ? ["93.184.216.34"] : ["169.254.169.254"];
+      host === "public.example.com" || host === "cdn.other.example"
+        ? ["93.184.216.34"]
+        : ["169.254.169.254"];
 
     const redirectFetch: typeof fetch = async () =>
       new Response(null, {
@@ -169,6 +254,65 @@ describe("SSRF Protection for iCal Feeds", () => {
         fetchImpl: redirectFetch,
       }),
     ).rejects.toMatchObject({ code: "SSRF_PRIVATE_IP_REJECTED" });
+
+    // Redirect to webcal:// must be blocked (only initial input allows webcal://)
+    await expect(
+      safeFetchExternalUrl("https://public.example.com/cal.ics", {
+        dnsLookup,
+        fetchImpl: async () =>
+          new Response(null, {
+            status: 302,
+            headers: { location: "webcal://cdn.other.example/cal.ics" },
+          }),
+      }),
+    ).rejects.toMatchObject({ code: "SSRF_PROTOCOL_REJECTED" });
+
+    // Cross-origin redirect must strip sensitive & conditional headers
+    const seenHeaders: Array<Record<string, string>> = [];
+    const crossOriginFetch: typeof fetch = async (url, init) => {
+      seenHeaders.push((init?.headers ?? {}) as Record<string, string>);
+      if (String(url).startsWith("https://public.example.com/")) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: "https://cdn.other.example/final.ics" },
+        });
+      }
+      return new Response("BEGIN:VCALENDAR\r\nEND:VCALENDAR", { status: 200 });
+    };
+
+    const crossRes = await safeFetchExternalUrl("https://public.example.com/cal.ics", {
+      dnsLookup,
+      fetchImpl: crossOriginFetch,
+      headers: {
+        Authorization: "Bearer top-secret",
+        Cookie: "sid=secret",
+        "If-None-Match": '"v1"',
+      },
+    });
+    expect(crossRes.finalUrl).toBe("https://cdn.other.example/final.ics");
+    expect(seenHeaders[0]?.Authorization).toBe("Bearer top-secret");
+    expect(seenHeaders[1]?.Authorization).toBeUndefined();
+    expect(seenHeaders[1]?.Cookie).toBeUndefined();
+    expect(seenHeaders[1]?.["If-None-Match"]).toBeUndefined();
+
+    // Slowloris / stalled response stream after headers arrive MUST trigger timeout
+    const slowBodyFetch: typeof fetch = async () =>
+      new Response(
+        new ReadableStream({
+          start() {
+            // Never enqueues or closes (simulates tarpit server after 200 headers)
+          },
+        }),
+        { status: 200 },
+      );
+
+    await expect(
+      safeFetchExternalUrl("https://public.example.com/tarpit.ics", {
+        dnsLookup,
+        fetchImpl: slowBodyFetch,
+        timeoutMs: 60,
+      }),
+    ).rejects.toMatchObject({ code: "ICAL_FETCH_TIMEOUT" });
 
     const oversizedFetch: typeof fetch = async () =>
       new Response("X".repeat(2048), { status: 200 });
@@ -304,6 +448,65 @@ describe("RFC 5545 iCal Parser, RRULE Expander & Outbound Feed", () => {
     expect(feed).toContain("SUMMARY:EigenSauna ES-2611-ABCDEF — Sanne (2p)");
     expect(feed).toContain("X-EIGENSAUNA-BOOKING-ID:bk_1");
     expect(feed).not.toContain("de Vries");
+  });
+
+  it("escapes bare CR characters in outbound .ics feeds and bounds RRULE amplification bombs", () => {
+    const feed = generateOutboundIcalFeed({
+      suiteName: "Suite\rBEGIN:VEVENT\rSUMMARY:Injected",
+      locationName: "EigenSauna\u0000Utrecht",
+      bookings: [],
+    });
+    expect(feed).not.toMatch(/(^|\r\n)BEGIN:VEVENT/);
+    expect(feed).toContain("Suite\\nBEGIN:VEVENT\\nSUMMARY:Injected");
+
+    // RRULE expansion bomb bounded by maxEmittedEvents
+    const manyRecurring = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      ...Array.from({ length: 10 }, (_, i) =>
+        [
+          "BEGIN:VEVENT",
+          `UID:bomb-${i}`,
+          "DTSTART:20260701T100000Z",
+          "DTEND:20260701T110000Z",
+          "RRULE:FREQ=DAILY;COUNT=100",
+          "END:VEVENT",
+        ].join("\r\n"),
+      ),
+      "END:VCALENDAR",
+    ].join("\r\n");
+
+    const bounded = parseIcalFeed(manyRecurring, {
+      windowStartUtc: new Date("2026-07-01T00:00:00.000Z"),
+      windowEndUtc: new Date("2026-12-31T23:59:59.000Z"),
+      maxEmittedEvents: 25,
+    });
+    expect(bounded).toHaveLength(25);
+  });
+
+  it("sanitizes raw network errors in IcalCalendarAdapter without leaking internal host/IP details", async () => {
+    const adapter = new IcalCalendarAdapter({
+      dnsLookup: async () => ["93.184.216.34"],
+      fetchImpl: async () => {
+        throw new Error("connect ECONNREFUSED 10.20.30.40:443");
+      },
+    });
+
+    await expect(
+      adapter.pullChanges(
+        makeConn({
+          provider: "ICAL",
+          accessMode: "READ_ONLY",
+          icalUrl: "https://partner-cal.example.com/suite.ics",
+        }),
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof CalendarProviderError &&
+        err.code === "UPSTREAM_UNAVAILABLE" &&
+        !err.message.includes("10.20.30.40") &&
+        !err.message.includes("ECONNREFUSED"),
+    );
   });
 });
 
@@ -441,5 +644,45 @@ describe("Google Calendar & Microsoft Graph Adapter HTTP Contracts", () => {
         msConn,
       ),
     ).toBe(false);
+  });
+
+  it("Microsoft adapter blocks SSRF and bearer token exfiltration via off-origin syncCursor or @odata.nextLink", async () => {
+    let calledUrls: string[] = [];
+    const adapter = new MicrosoftGraphAdapter({
+      fetchImpl: async (url) => {
+        const u = String(url);
+        calledUrls.push(u);
+        return new Response(
+          JSON.stringify({
+            value: [],
+            "@odata.nextLink": "https://169.254.169.254/latest/meta-data/",
+          }),
+          { status: 200 },
+        );
+      },
+    });
+
+    // Malicious syncCursor pointing to attacker/metadata host must be blocked BEFORE fetch
+    await expect(
+      adapter.pullChanges(
+        makeConn({
+          provider: "MICROSOFT",
+          syncCursor: "https://evil.example.com/steal-token",
+        }),
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof CalendarProviderError && err.code === "SSRF_BLOCKED",
+    );
+    expect(calledUrls).toEqual([]);
+
+    // Malicious @odata.nextLink returned on page 1 must be blocked BEFORE fetching page 2
+    calledUrls = [];
+    await expect(
+      adapter.fullReconcile(makeConn({ provider: "MICROSOFT", syncCursor: null })),
+    ).rejects.toSatisfy(
+      (err: unknown) => err instanceof CalendarProviderError && err.code === "SSRF_BLOCKED",
+    );
+    expect(calledUrls).toHaveLength(1);
+    expect(calledUrls[0]).toMatch(/^https:\/\/graph\.microsoft\.com\//);
   });
 });

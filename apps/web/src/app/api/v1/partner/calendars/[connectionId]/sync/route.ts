@@ -2,6 +2,7 @@ import { syncInboundConnection } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,13 @@ export async function POST(
   context: { params: Promise<{ connectionId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "partner-calendar-sync",
+      limit: 20,
+      windowMs: 60_000,
+    });
+
     const { connectionId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
 
