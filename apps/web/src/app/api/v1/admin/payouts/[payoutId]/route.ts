@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { sendTransactionalNotification } from "@privesauna/notifications";
+import {
+  normalizeNotificationLocale,
+  sendTransactionalNotification,
+} from "@privesauna/notifications";
 import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
@@ -32,7 +35,8 @@ export async function PATCH(
           include: {
             members: {
               where: { role: "OWNER" },
-              include: { user: { select: { email: true, name: true } } },
+              orderBy: { createdAt: "asc" },
+              include: { user: { select: { email: true, name: true, locale: true } } },
               take: 1,
             },
           },
@@ -73,27 +77,36 @@ export async function PATCH(
       },
     });
 
-    if (parsed.data.status === "PAID") {
-      const recipientEmail = payout.partnerOrg.members[0]?.user.email ?? null;
+    if (parsed.data.status === "PAID" && payout.status !== "PAID") {
+      const partnerOwner = payout.partnerOrg.members[0]?.user ?? null;
+      const recipientEmail = partnerOwner?.email ?? null;
       if (recipientEmail) {
+        const partnerLocale = normalizeNotificationLocale(partnerOwner?.locale);
+        const periodSeparator =
+          partnerLocale === "en" ? "to" : partnerLocale === "de" ? "bis" : "t/m";
         const appUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
         await sendTransactionalNotification({
           idempotencyKey: `payout-paid:${payout.id}`,
           templateKey: "PAYOUT_STATEMENT",
-          locale: "nl",
+          locale: partnerLocale,
           recipientEmail,
-          recipientName: payout.partnerOrg.members[0]?.user.name ?? payout.partnerOrg.tradeName,
+          recipientName: partnerOwner?.name ?? payout.partnerOrg.tradeName,
           partnerOrgId: payout.partnerOrgId,
           payload: {
             partnerTradeName: payout.partnerOrg.tradeName,
-            payoutPeriodLabel: `${payout.periodStart.toISOString().slice(0, 10)} t/m ${payout.periodEnd
+            payoutPeriodLabel: `${payout.periodStart.toISOString().slice(0, 10)} ${periodSeparator} ${payout.periodEnd
               .toISOString()
               .slice(0, 10)}`,
             netCents: payout.netCents,
             sepaReference: sepaRef,
-            actionUrl: `${appUrl}/nl/partner/financien`,
+            actionUrl: `${appUrl}/${partnerLocale}/partner/financien`,
           },
-        }).catch(() => null);
+        }).catch((error) => {
+          console.error("[notifications] payout statement notification failed", {
+            payoutId: payout.id,
+            error,
+          });
+        });
       }
     }
 

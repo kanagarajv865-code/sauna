@@ -38,15 +38,64 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
-function normalizeLocale(locale?: string | null): NotificationLocale {
-  if (locale === "en" || locale === "de") return locale;
+export function normalizeNotificationLocale(locale?: string | null): NotificationLocale {
+  const normalized = locale?.trim().toLowerCase() ?? "";
+  if (normalized === "en" || normalized.startsWith("en-") || normalized.startsWith("en_")) {
+    return "en";
+  }
+  if (normalized === "de" || normalized.startsWith("de-") || normalized.startsWith("de_")) {
+    return "de";
+  }
   return "nl";
 }
 
-function formatStart(value?: Date | string): string {
+export function sanitizeHeaderValue(value: string): string {
+  return value.replace(/[\r\n\0]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export function sanitizeActionUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed || /[\r\n\0]/.test(trimmed)) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+function toDateLocale(locale: NotificationLocale): "nl-NL" | "en-GB" | "de-DE" {
+  if (locale === "en") return "en-GB";
+  if (locale === "de") return "de-DE";
+  return "nl-NL";
+}
+
+function toMoneyLocale(locale: NotificationLocale): "nl-NL" | "en-NL" | "de-DE" {
+  if (locale === "en") return "en-NL";
+  if (locale === "de") return "de-DE";
+  return "nl-NL";
+}
+
+function formatStart(value: Date | string | undefined, locale: NotificationLocale): string {
   if (!value) return "-";
   const d = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(d.getTime()) ? "-" : formatAmsterdamDateTime(d);
+  return Number.isNaN(d.getTime()) ? "-" : formatAmsterdamDateTime(d, toDateLocale(locale));
+}
+
+function formatMoney(cents: number | undefined, locale: NotificationLocale): string {
+  if (typeof cents !== "number" || !Number.isSafeInteger(cents)) return "-";
+  return formatEuroCents(cents, toMoneyLocale(locale));
+}
+
+function pickLocaleText(
+  locale: NotificationLocale,
+  texts: { nl: string; en: string; de: string },
+): string {
+  return texts[locale];
 }
 
 function wrapHtmlEmail(opts: {
@@ -59,6 +108,12 @@ function wrapHtmlEmail(opts: {
   ctaUrl?: string;
   footer: string;
 }): string {
+  const tagline = pickLocaleText(opts.locale, {
+    nl: "Privé wellness in Nederland",
+    en: "Private wellness in the Netherlands",
+    de: "Private Wellness in den Niederlanden",
+  });
+
   const detailsRows = (opts.details ?? [])
     .map(
       (row) =>
@@ -79,10 +134,11 @@ function wrapHtmlEmail(opts: {
     )
     .join("");
 
+  const safeCtaUrl = sanitizeActionUrl(opts.ctaUrl);
   const ctaHtml =
-    opts.ctaLabel && opts.ctaUrl
+    opts.ctaLabel && safeCtaUrl
       ? `<p style="margin:24px 0;"><a href="${escapeHtml(
-          opts.ctaUrl,
+          safeCtaUrl,
         )}" style="display:inline-block;background:#8F6B46;color:#FAF7F2;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:14px;font-weight:600;">${escapeHtml(
           opts.ctaLabel,
         )}</a></p>`
@@ -95,7 +151,7 @@ function wrapHtmlEmail(opts: {
   <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E8DFD3;border-radius:16px;overflow:hidden;">
     <div style="background:#1E1D1B;color:#FAF7F2;padding:22px 28px;">
       <div style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;letter-spacing:-0.02em;">EigenSauna</div>
-      <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D6C7B2;margin-top:4px;">Privé wellness in Nederland</div>
+      <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D6C7B2;margin-top:4px;">${escapeHtml(tagline)}</div>
     </div>
     <div style="padding:28px;">
       <h1 style="margin:0 0 14px;font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;line-height:1.2;letter-spacing:-0.02em;color:#1E1D1B;">${escapeHtml(
@@ -123,27 +179,68 @@ export function renderNotificationTemplate(
   rawLocale: string | null | undefined,
   payload: NotificationTemplatePayload,
 ): RenderedNotificationEmail {
-  const locale = normalizeLocale(rawLocale);
-  const name = payload.recipientName?.trim() || (locale === "nl" ? "gast" : locale === "de" ? "Gast" : "guest");
-  const bookingNumber = payload.bookingNumber ?? "-";
-  const locationName = payload.locationName ?? "EigenSauna locatie";
-  const suiteName = payload.suiteName ?? "Privé wellness suite";
-  const when = formatStart(payload.startUtc);
-  const totalFormatted =
-    typeof payload.totalCents === "number" ? formatEuroCents(payload.totalCents) : "-";
-  const refundFormatted =
-    typeof payload.refundCents === "number" ? formatEuroCents(payload.refundCents) : "-";
-  const netFormatted =
-    typeof payload.netCents === "number" ? formatEuroCents(payload.netCents) : "-";
+  const locale = normalizeNotificationLocale(rawLocale);
+  const name =
+    payload.recipientName?.trim() ||
+    pickLocaleText(locale, { nl: "gast", en: "guest", de: "Gast" });
+  const bookingNumber = payload.bookingNumber?.trim() || "-";
+  const locationName =
+    payload.locationName?.trim() ||
+    pickLocaleText(locale, {
+      nl: "EigenSauna locatie",
+      en: "EigenSauna location",
+      de: "EigenSauna Standort",
+    });
+  const suiteName =
+    payload.suiteName?.trim() ||
+    pickLocaleText(locale, {
+      nl: "Privé wellness suite",
+      en: "Private wellness suite",
+      de: "Private Wellness-Suite",
+    });
+  const when = formatStart(payload.startUtc, locale);
+  const totalFormatted = formatMoney(payload.totalCents, locale);
+  const refundFormatted = formatMoney(payload.refundCents, locale);
+  const netFormatted = formatMoney(payload.netCents, locale);
+  const safeActionUrl = sanitizeActionUrl(payload.actionUrl);
 
-  const greeting =
-    locale === "en" ? `Hello ${name},` : locale === "de" ? `Hallo ${name},` : `Beste ${name},`;
-  const footer =
-    locale === "en"
-      ? "EigenSauna — Private wellness bookings across the Netherlands. Need help? Reply to support@eigensauna.local."
-      : locale === "de"
-        ? "EigenSauna — Private Wellness in den Niederlanden. Fragen? Schreiben Sie an support@eigensauna.local."
-        : "EigenSauna — Privé sauna & wellness in Nederland. Vragen over je reservering? Mail naar support@eigensauna.local.";
+  const greeting = pickLocaleText(locale, {
+    nl: `Beste ${name},`,
+    en: `Hello ${name},`,
+    de: `Hallo ${name},`,
+  });
+  const footer = pickLocaleText(locale, {
+    nl: "EigenSauna — Privé sauna & wellness in Nederland. Vragen over je reservering? Mail naar support@eigensauna.local.",
+    en: "EigenSauna — Private wellness bookings across the Netherlands. Need help? Reply to support@eigensauna.local.",
+    de: "EigenSauna — Private Wellness in den Niederlanden. Fragen? Schreiben Sie an support@eigensauna.local.",
+  });
+
+  const bookingNumberLabel = pickLocaleText(locale, {
+    nl: "Boekingsnummer",
+    en: "Booking number",
+    de: "Buchungsnummer",
+  });
+  const locationLabel = pickLocaleText(locale, {
+    nl: "Locatie",
+    en: "Location",
+    de: "Standort",
+  });
+  const dateTimeLabel = pickLocaleText(locale, {
+    nl: "Datum & tijd",
+    en: "Date & time",
+    de: "Datum & Uhrzeit",
+  });
+  const startTimeLabel = pickLocaleText(locale, {
+    nl: "Starttijd",
+    en: "Start time",
+    de: "Startzeit",
+  });
+  const reasonPrefix = pickLocaleText(locale, {
+    nl: "Reden",
+    en: "Reason",
+    de: "Grund",
+  });
+  const reasonText = payload.reason?.trim() || null;
 
   let heading = "";
   let subject = "";
@@ -153,317 +250,398 @@ export function renderNotificationTemplate(
 
   switch (templateKey) {
     case "BOOKING_CONFIRMED_GUEST": {
-      subject =
-        locale === "en"
-          ? `Booking confirmed: ${locationName} (${bookingNumber})`
-          : locale === "de"
-            ? `Buchung bestätigt: ${locationName} (${bookingNumber})`
-            : `Boeking bevestigd: ${locationName} (${bookingNumber})`;
-      heading =
-        locale === "en"
-          ? "Your private sauna session is confirmed"
-          : locale === "de"
-            ? "Ihre private Wellness-Buchung ist bestätigt"
-            : "Je privé sauna sessie is bevestigd";
+      subject = pickLocaleText(locale, {
+        nl: `Boeking bevestigd: ${locationName} (${bookingNumber})`,
+        en: `Booking confirmed: ${locationName} (${bookingNumber})`,
+        de: `Buchung bestätigt: ${locationName} (${bookingNumber})`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je privé sauna sessie is bevestigd",
+        en: "Your private sauna session is confirmed",
+        de: "Ihre private Wellness-Buchung ist bestätigt",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Thank you for booking via EigenSauna. Your private session at ${locationName} is confirmed.`
-          : locale === "de"
-            ? `Vielen Dank für Ihre Buchung bei EigenSauna. Ihr privater Aufenthalt bei ${locationName} ist bestätigt.`
-            : `Bedankt voor je reservering bij EigenSauna. Je privé wellness sessie bij ${locationName} staat definitief vast.`,
+        pickLocaleText(locale, {
+          nl: `Bedankt voor je reservering bij EigenSauna. Je privé wellness sessie bij ${locationName} staat definitief vast.`,
+          en: `Thank you for booking via EigenSauna. Your private session at ${locationName} is confirmed.`,
+          de: `Vielen Dank für Ihre Buchung bei EigenSauna. Ihr privater Aufenthalt bei ${locationName} ist bestätigt.`,
+        }),
       ];
       details = [
-        { label: locale === "en" ? "Booking number" : locale === "de" ? "Buchungsnummer" : "Boekingsnummer", value: bookingNumber },
-        { label: locale === "en" ? "Location" : locale === "de" ? "Standort" : "Locatie", value: locationName },
+        { label: bookingNumberLabel, value: bookingNumber },
+        { label: locationLabel, value: locationName },
         { label: "Suite", value: suiteName },
-        { label: locale === "en" ? "Date & time" : locale === "de" ? "Datum & Uhrzeit" : "Datum & tijd", value: when },
-        { label: locale === "en" ? "Total (incl. VAT)" : locale === "de" ? "Gesamt (inkl. MwSt.)" : "Totaal (incl. btw)", value: totalFormatted },
+        { label: dateTimeLabel, value: when },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Totaal (incl. btw)",
+            en: "Total (incl. VAT)",
+            de: "Gesamt (inkl. MwSt.)",
+          }),
+          value: totalFormatted,
+        },
       ];
-      ctaLabel = locale === "en" ? "View booking" : locale === "de" ? "Buchung ansehen" : "Bekijk je boeking";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Bekijk je boeking",
+        en: "View booking",
+        de: "Buchung ansehen",
+      });
       break;
     }
 
     case "BOOKING_CONFIRMED_PARTNER": {
-      subject =
-        locale === "en"
-          ? `New EigenSauna booking ${bookingNumber} — ${suiteName}`
-          : locale === "de"
-            ? `Neue EigenSauna Buchung ${bookingNumber} — ${suiteName}`
-            : `Nieuwe EigenSauna boeking ${bookingNumber} — ${suiteName}`;
-      heading =
-        locale === "en"
-          ? "New confirmed booking received"
-          : locale === "de"
-            ? "Neue bestätigte Buchung eingegangen"
-            : "Nieuwe bevestigde boeking ontvangen";
+      subject = pickLocaleText(locale, {
+        nl: `Nieuwe EigenSauna boeking ${bookingNumber} — ${suiteName}`,
+        en: `New EigenSauna booking ${bookingNumber} — ${suiteName}`,
+        de: `Neue EigenSauna Buchung ${bookingNumber} — ${suiteName}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Nieuwe bevestigde boeking ontvangen",
+        en: "New confirmed booking received",
+        de: "Neue bestätigte Buchung eingegangen",
+      });
       paragraphs = [
-        locale === "en"
-          ? `A guest has completed payment for ${suiteName} at ${locationName}.`
-          : locale === "de"
-            ? `Ein Gast hat eine Buchung für ${suiteName} bei ${locationName} bezahlt.`
-            : `Er is zojuist een betaalde boeking binnengekomen voor ${suiteName} bij ${locationName}.`,
+        pickLocaleText(locale, {
+          nl: `Er is zojuist een betaalde boeking binnengekomen voor ${suiteName} bij ${locationName}.`,
+          en: `A guest has completed payment for ${suiteName} at ${locationName}.`,
+          de: `Ein Gast hat eine Buchung für ${suiteName} bei ${locationName} bezahlt.`,
+        }),
       ];
       details = [
-        { label: "Boekingsnummer", value: bookingNumber },
+        { label: bookingNumberLabel, value: bookingNumber },
         { label: "Suite", value: suiteName },
-        { label: "Starttijd", value: when },
-        { label: "Bruto bedrag", value: totalFormatted },
+        { label: startTimeLabel, value: when },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Bruto bedrag",
+            en: "Gross amount",
+            de: "Bruttobetrag",
+          }),
+          value: totalFormatted,
+        },
       ];
-      ctaLabel = locale === "en" ? "Open partner portal" : locale === "de" ? "Partnerportal öffnen" : "Open partnerportaal";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Open partnerportaal",
+        en: "Open partner portal",
+        de: "Partnerportal öffnen",
+      });
       break;
     }
 
     case "BOOKING_CANCELLED_GUEST": {
-      subject =
-        locale === "en"
-          ? `Booking cancelled: ${bookingNumber}`
-          : locale === "de"
-            ? `Buchung storniert: ${bookingNumber}`
-            : `Boeking geannuleerd: ${bookingNumber}`;
-      heading =
-        locale === "en"
-          ? "Your booking has been cancelled"
-          : locale === "de"
-            ? "Ihre Buchung wurde storniert"
-            : "Je boeking is geannuleerd";
+      subject = pickLocaleText(locale, {
+        nl: `Boeking geannuleerd: ${bookingNumber}`,
+        en: `Booking cancelled: ${bookingNumber}`,
+        de: `Buchung storniert: ${bookingNumber}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je boeking is geannuleerd",
+        en: "Your booking has been cancelled",
+        de: "Ihre Buchung wurde storniert",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Your reservation ${bookingNumber} at ${locationName} has been cancelled.`
-          : locale === "de"
-            ? `Ihre Buchung ${bookingNumber} bei ${locationName} wurde storniert.`
-            : `Je reservering ${bookingNumber} bij ${locationName} is geannuleerd.`,
-        ...(payload.reason ? [`Reden: ${payload.reason}`] : []),
+        pickLocaleText(locale, {
+          nl: `Je reservering ${bookingNumber} bij ${locationName} is geannuleerd.`,
+          en: `Your reservation ${bookingNumber} at ${locationName} has been cancelled.`,
+          de: `Ihre Buchung ${bookingNumber} bei ${locationName} wurde storniert.`,
+        }),
+        ...(reasonText ? [`${reasonPrefix}: ${reasonText}`] : []),
       ];
       details = [
-        { label: "Boekingsnummer", value: bookingNumber },
-        { label: "Locatie", value: locationName },
-        { label: "Terugbetaling", value: refundFormatted },
+        { label: bookingNumberLabel, value: bookingNumber },
+        { label: locationLabel, value: locationName },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Terugbetaling",
+            en: "Refund",
+            de: "Erstattung",
+          }),
+          value: refundFormatted,
+        },
       ];
       break;
     }
 
     case "BOOKING_CANCELLED_PARTNER": {
-      subject =
-        locale === "en"
-          ? `Booking cancelled: ${bookingNumber} (${suiteName})`
-          : locale === "de"
-            ? `Buchung storniert: ${bookingNumber} (${suiteName})`
-            : `Boeking geannuleerd: ${bookingNumber} (${suiteName})`;
-      heading =
-        locale === "en"
-          ? "Reservation cancelled & slot released"
-          : locale === "de"
-            ? "Buchung storniert & Zeitfenster freigegeben"
-            : "Boeking geannuleerd & tijdslot vrijgegeven";
+      subject = pickLocaleText(locale, {
+        nl: `Boeking geannuleerd: ${bookingNumber} (${suiteName})`,
+        en: `Booking cancelled: ${bookingNumber} (${suiteName})`,
+        de: `Buchung storniert: ${bookingNumber} (${suiteName})`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Boeking geannuleerd & tijdslot vrijgegeven",
+        en: "Reservation cancelled & slot released",
+        de: "Buchung storniert & Zeitfenster freigegeben",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Booking ${bookingNumber} for ${suiteName} was cancelled and the time slot has been released.`
-          : locale === "de"
-            ? `Die Buchung ${bookingNumber} für ${suiteName} wurde storniert und das Zeitfenster freigegeben.`
-            : `Boeking ${bookingNumber} voor ${suiteName} is geannuleerd. Het tijdslot is direct weer beschikbaar gesteld.`,
+        pickLocaleText(locale, {
+          nl: `Boeking ${bookingNumber} voor ${suiteName} is geannuleerd. Het tijdslot is direct weer beschikbaar gesteld.`,
+          en: `Booking ${bookingNumber} for ${suiteName} was cancelled and the time slot has been released.`,
+          de: `Die Buchung ${bookingNumber} für ${suiteName} wurde storniert und das Zeitfenster freigegeben.`,
+        }),
+        ...(reasonText ? [`${reasonPrefix}: ${reasonText}`] : []),
       ];
       details = [
-        { label: "Boekingsnummer", value: bookingNumber },
+        { label: bookingNumberLabel, value: bookingNumber },
         { label: "Suite", value: suiteName },
-        { label: "Oorspronkelijke start", value: when },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Oorspronkelijke start",
+            en: "Original start",
+            de: "Ursprünglicher Beginn",
+          }),
+          value: when,
+        },
       ];
       break;
     }
 
     case "BOOKING_REMINDER_24H": {
-      subject =
-        locale === "en"
-          ? `Tomorrow: your private sauna at ${locationName}`
-          : locale === "de"
-            ? `Morgen: Ihr privater Wellness-Termin bei ${locationName}`
-            : `Morgen is het zover: privé sauna bij ${locationName}`;
-      heading =
-        locale === "en"
-          ? "See you tomorrow for your private wellness session"
-          : locale === "de"
-            ? "Bis morgen zu Ihrer privaten Wellness-Auszeit"
-            : "Tot morgen bij je privé wellness sessie";
+      subject = pickLocaleText(locale, {
+        nl: `Morgen is het zover: privé sauna bij ${locationName}`,
+        en: `Tomorrow: your private sauna at ${locationName}`,
+        de: `Morgen: Ihr privater Wellness-Termin bei ${locationName}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Tot morgen bij je privé wellness sessie",
+        en: "See you tomorrow for your private wellness session",
+        de: "Bis morgen zu Ihrer privaten Wellness-Auszeit",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Just a friendly reminder that your session at ${locationName} (${suiteName}) starts tomorrow.`
-          : locale === "de"
-            ? `Eine kurze Erinnerung: Ihr Aufenthalt bei ${locationName} (${suiteName}) beginnt morgen.`
-            : `Een vriendelijke herinnering dat je reservering bij ${locationName} (${suiteName}) morgen start.`,
+        pickLocaleText(locale, {
+          nl: `Een vriendelijke herinnering dat je reservering bij ${locationName} (${suiteName}) morgen start.`,
+          en: `Just a friendly reminder that your session at ${locationName} (${suiteName}) starts tomorrow.`,
+          de: `Eine kurze Erinnerung: Ihr Aufenthalt bei ${locationName} (${suiteName}) beginnt morgen.`,
+        }),
       ];
       details = [
-        { label: "Boekingsnummer", value: bookingNumber },
-        { label: "Locatie", value: `${locationName}${payload.city ? ` (${payload.city})` : ""}` },
-        { label: "Datum & tijd", value: when },
+        { label: bookingNumberLabel, value: bookingNumber },
+        {
+          label: locationLabel,
+          value: `${locationName}${payload.city ? ` (${payload.city})` : ""}`,
+        },
+        { label: dateTimeLabel, value: when },
       ];
-      ctaLabel = locale === "en" ? "Booking details" : locale === "de" ? "Buchungsdetails" : "Bekijk details";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Bekijk details",
+        en: "Booking details",
+        de: "Buchungsdetails",
+      });
       break;
     }
 
     case "BOOKING_REMINDER_2H": {
-      subject =
-        locale === "en"
-          ? `In 2 hours: ${locationName} (${suiteName})`
-          : locale === "de"
-            ? `In 2 Stunden: ${locationName} (${suiteName})`
-            : `Over 2 uur: je sessie bij ${locationName}`;
-      heading =
-        locale === "en"
-          ? "Your private sauna starts in 2 hours"
-          : locale === "de"
-            ? "Ihre private Sauna startet in 2 Stunden"
-            : "Je privé sauna start over 2 uur";
+      subject = pickLocaleText(locale, {
+        nl: `Over 2 uur: je sessie bij ${locationName}`,
+        en: `In 2 hours: ${locationName} (${suiteName})`,
+        de: `In 2 Stunden: ${locationName} (${suiteName})`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je privé sauna start over 2 uur",
+        en: "Your private sauna starts in 2 hours",
+        de: "Ihre private Sauna startet in 2 Stunden",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Everything is being prepared for your arrival at ${locationName}.`
-          : locale === "de"
-            ? `Alles wird für Ihre Ankunft bei ${locationName} vorbereitet.`
-            : `Alles wordt klaargemaakt voor je aankomst bij ${locationName}. Alvast veel ontspanning gewenst!`,
+        pickLocaleText(locale, {
+          nl: `Alles wordt klaargemaakt voor je aankomst bij ${locationName}. Alvast veel ontspanning gewenst!`,
+          en: `Everything is being prepared for your arrival at ${locationName}.`,
+          de: `Alles wird für Ihre Ankunft bei ${locationName} vorbereitet.`,
+        }),
       ];
       details = [
         { label: "Suite", value: suiteName },
-        { label: "Starttijd", value: when },
+        { label: startTimeLabel, value: when },
       ];
       break;
     }
 
     case "REVIEW_INVITE": {
-      subject =
-        locale === "en"
-          ? `How was your visit to ${locationName}?`
-          : locale === "de"
-            ? `Wie war Ihr Besuch bei ${locationName}?`
-            : `Hoe was je bezoek aan ${locationName}?`;
-      heading =
-        locale === "en"
-          ? "Share your verified experience"
-          : locale === "de"
-            ? "Teilen Sie Ihre verifizierte Bewertung"
-            : "Deel je geverifieerde ervaring";
+      subject = pickLocaleText(locale, {
+        nl: `Hoe was je bezoek aan ${locationName}?`,
+        en: `How was your visit to ${locationName}?`,
+        de: `Wie war Ihr Besuch bei ${locationName}?`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Deel je geverifieerde ervaring",
+        en: "Share your verified experience",
+        de: "Teilen Sie Ihre verifizierte Bewertung",
+      });
       paragraphs = [
-        locale === "en"
-          ? `We hope you enjoyed ${suiteName} at ${locationName}. Leave a short verified review to help other guests.`
-          : locale === "de"
-            ? `Wir hoffen, Sie haben ${suiteName} bei ${locationName} genossen. Hinterlassen Sie eine kurze Bewertung.`
-            : `We hopen dat je hebt genoten van ${suiteName} bij ${locationName}. Jouw geverifieerde review helpt andere gasten bij hun keuze.`,
+        pickLocaleText(locale, {
+          nl: `We hopen dat je hebt genoten van ${suiteName} bij ${locationName}. Jouw geverifieerde review helpt andere gasten bij hun keuze.`,
+          en: `We hope you enjoyed ${suiteName} at ${locationName}. Leave a short verified review to help other guests.`,
+          de: `Wir hoffen, Sie haben ${suiteName} bei ${locationName} genossen. Hinterlassen Sie eine kurze Bewertung.`,
+        }),
       ];
-      ctaLabel = locale === "en" ? "Write review" : locale === "de" ? "Bewertung schreiben" : "Schrijf een review";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Schrijf een review",
+        en: "Write review",
+        de: "Bewertung schreiben",
+      });
       break;
     }
 
     case "CONFLICT_ALERT": {
-      subject =
-        locale === "en"
-          ? `[Action required] Calendar conflict on ${suiteName}`
-          : locale === "de"
-            ? `[Aktion erforderlich] Kalenderkonflikt bei ${suiteName}`
-            : `[Actie vereist] Kalenderconflict op ${suiteName}`;
-      heading =
-        locale === "en"
-          ? "External calendar conflict detected"
-          : locale === "de"
-            ? "Externer Kalenderkonflikt erkannt"
-            : "Extern kalenderconflict gedetecteerd";
+      subject = pickLocaleText(locale, {
+        nl: `[Actie vereist] Kalenderconflict op ${suiteName}`,
+        en: `[Action required] Calendar conflict on ${suiteName}`,
+        de: `[Aktion erforderlich] Kalenderkonflikt bei ${suiteName}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Extern kalenderconflict gedetecteerd",
+        en: "External calendar conflict detected",
+        de: "Externer Kalenderkonflikt erkannt",
+      });
       paragraphs = [
-        payload.conflictSummary ??
-          "Er is een overlap gedetecteerd tussen een externe agenda-afspraak en een EigenSauna boeking.",
+        payload.conflictSummary?.trim() ||
+          pickLocaleText(locale, {
+            nl: "Er is een overlap gedetecteerd tussen een externe agenda-afspraak en een EigenSauna boeking.",
+            en: "An overlap was detected between an external calendar event and an EigenSauna booking.",
+            de: "Es wurde eine Überschneidung zwischen einem externen Kalendertermin und einer EigenSauna-Buchung erkannt.",
+          }),
       ];
       details = [
         { label: "Suite", value: suiteName },
-        { label: "Boekingsnummer", value: bookingNumber },
+        { label: bookingNumberLabel, value: bookingNumber },
       ];
-      ctaLabel = "Bekijk conflict";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Bekijk conflict",
+        en: "Review conflict",
+        de: "Konflikt prüfen",
+      });
       break;
     }
 
     case "PARTNER_LOCATION_APPROVED": {
-      subject =
-        locale === "en"
-          ? `Approved: ${locationName} is now live on EigenSauna`
-          : locale === "de"
-            ? `Freigegeben: ${locationName} ist jetzt live auf EigenSauna`
-            : `Goedgekeurd: ${locationName} staat nu live op EigenSauna`;
-      heading =
-        locale === "en"
-          ? "Your location has been approved"
-          : locale === "de"
-            ? "Ihr Standort wurde freigegeben"
-            : "Je locatie is goedgekeurd";
+      subject = pickLocaleText(locale, {
+        nl: `Goedgekeurd: ${locationName} staat nu live op EigenSauna`,
+        en: `Approved: ${locationName} is now live on EigenSauna`,
+        de: `Freigegeben: ${locationName} ist jetzt live auf EigenSauna`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je locatie is goedgekeurd",
+        en: "Your location has been approved",
+        de: "Ihr Standort wurde freigegeben",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Great news! ${locationName} has been approved by the EigenSauna team and is now visible to guests.`
-          : locale === "de"
-            ? `Gute Nachrichten! ${locationName} wurde vom EigenSauna-Team freigegeben und ist nun sichtbar.`
-            : `Goed nieuws! ${locationName} is goedgekeurd door het EigenSauna-team en direct boekbaar op het platform.`,
+        pickLocaleText(locale, {
+          nl: `Goed nieuws! ${locationName} is goedgekeurd door het EigenSauna-team en direct boekbaar op het platform.`,
+          en: `Great news! ${locationName} has been approved by the EigenSauna team and is now visible to guests.`,
+          de: `Gute Nachrichten! ${locationName} wurde vom EigenSauna-Team freigegeben und ist nun sichtbar.`,
+        }),
       ];
-      ctaLabel = "Ga naar partnerportaal";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Ga naar partnerportaal",
+        en: "Go to partner portal",
+        de: "Zum Partnerportal",
+      });
       break;
     }
 
     case "PARTNER_LOCATION_REJECTED": {
-      subject =
-        locale === "en"
-          ? `Update needed for ${locationName} on EigenSauna`
-          : locale === "de"
-            ? `Änderungen erforderlich für ${locationName}`
-            : `Aanpassingen nodig voor ${locationName} op EigenSauna`;
-      heading =
-        locale === "en"
-          ? "Your location needs adjustments before going live"
-          : locale === "de"
-            ? "Ihr Standort benötigt Anpassungen"
-            : "Je locatie heeft nog enkele aanpassingen nodig";
+      subject = pickLocaleText(locale, {
+        nl: `Aanpassingen nodig voor ${locationName} op EigenSauna`,
+        en: `Update needed for ${locationName} on EigenSauna`,
+        de: `Änderungen erforderlich für ${locationName}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je locatie heeft nog enkele aanpassingen nodig",
+        en: "Your location needs adjustments before going live",
+        de: "Ihr Standort benötigt Anpassungen",
+      });
+      const notePrefix = pickLocaleText(locale, {
+        nl: "Toelichting",
+        en: "Details",
+        de: "Hinweis",
+      });
       paragraphs = [
-        locale === "en"
-          ? `Our moderation team reviewed ${locationName} and requested updates before publication.`
-          : locale === "de"
-            ? `Unser Moderationsteam hat ${locationName} geprüft und bittet um Anpassungen.`
-            : `Ons team heeft ${locationName} beoordeeld en vraagt om enkele aanvullingen voordat de locatie live gaat.`,
-        ...(payload.reason ? [`Toelichting: ${payload.reason}`] : []),
+        pickLocaleText(locale, {
+          nl: `Ons team heeft ${locationName} beoordeeld en vraagt om enkele aanvullingen voordat de locatie live gaat.`,
+          en: `Our moderation team reviewed ${locationName} and requested updates before publication.`,
+          de: `Unser Moderationsteam hat ${locationName} geprüft und bittet um Anpassungen.`,
+        }),
+        ...(reasonText ? [`${notePrefix}: ${reasonText}`] : []),
       ];
-      ctaLabel = "Bewerk locatie";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Bewerk locatie",
+        en: "Edit location",
+        de: "Standort bearbeiten",
+      });
       break;
     }
 
     case "PAYOUT_STATEMENT": {
-      subject =
-        locale === "en"
-          ? `Payout statement ${payload.payoutPeriodLabel ?? ""} — ${netFormatted}`
-          : locale === "de"
-            ? `Auszahlungsbeleg ${payload.payoutPeriodLabel ?? ""} — ${netFormatted}`
-            : `Uitbetalingsoverzicht ${payload.payoutPeriodLabel ?? ""} — ${netFormatted}`;
-      heading =
-        locale === "en"
-          ? "Your EigenSauna payout has been processed"
-          : locale === "de"
-            ? "Ihre EigenSauna Auszahlung wurde verarbeitet"
-            : "Je EigenSauna uitbetaling is verwerkt";
+      const period = payload.payoutPeriodLabel?.trim();
+      const periodSuffix = period ? ` ${period}` : "";
+      subject = pickLocaleText(locale, {
+        nl: `Uitbetalingsoverzicht${periodSuffix} — ${netFormatted}`,
+        en: `Payout statement${periodSuffix} — ${netFormatted}`,
+        de: `Auszahlungsbeleg${periodSuffix} — ${netFormatted}`,
+      });
+      heading = pickLocaleText(locale, {
+        nl: "Je EigenSauna uitbetaling is verwerkt",
+        en: "Your EigenSauna payout has been processed",
+        de: "Ihre EigenSauna Auszahlung wurde verarbeitet",
+      });
+      const partnerName =
+        payload.partnerTradeName?.trim() ||
+        pickLocaleText(locale, {
+          nl: "je organisatie",
+          en: "your organization",
+          de: "Ihr Unternehmen",
+        });
       paragraphs = [
-        locale === "en"
-          ? `The net payout for ${payload.partnerTradeName ?? "your organization"} has been marked as paid.`
-          : locale === "de"
-            ? `Die Nettoauszahlung für ${payload.partnerTradeName ?? "Ihr Unternehmen"} wurde als bezahlt markiert.`
-            : `De netto uitbetaling voor ${payload.partnerTradeName ?? "je organisatie"} is verwerkt.`,
+        pickLocaleText(locale, {
+          nl: `De netto uitbetaling voor ${partnerName} is verwerkt.`,
+          en: `The net payout for ${partnerName} has been marked as paid.`,
+          de: `Die Nettoauszahlung für ${partnerName} wurde als bezahlt markiert.`,
+        }),
       ];
       details = [
-        { label: "Periode", value: payload.payoutPeriodLabel ?? "-" },
-        { label: "Netto uitbetaald", value: netFormatted },
-        { label: "SEPA referentie", value: payload.sepaReference ?? "-" },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Periode",
+            en: "Period",
+            de: "Zeitraum",
+          }),
+          value: period || "-",
+        },
+        {
+          label: pickLocaleText(locale, {
+            nl: "Netto uitbetaald",
+            en: "Net paid",
+            de: "Netto ausgezahlt",
+          }),
+          value: netFormatted,
+        },
+        {
+          label: pickLocaleText(locale, {
+            nl: "SEPA referentie",
+            en: "SEPA reference",
+            de: "SEPA-Referenz",
+          }),
+          value: payload.sepaReference?.trim() || "-",
+        },
       ];
-      ctaLabel = "Bekijk financiën";
+      ctaLabel = pickLocaleText(locale, {
+        nl: "Bekijk financiën",
+        en: "View finances",
+        de: "Finanzen ansehen",
+      });
       break;
     }
   }
 
-  const textLines = [
-    greeting,
-    "",
-    ...paragraphs,
-    "",
-    ...details.map((d) => `${d.label}: ${d.value}`),
-    ...(payload.actionUrl ? ["", `${ctaLabel ?? "Link"}: ${payload.actionUrl}`] : []),
-    "",
-    footer,
-  ];
+  const sanitizedSubject = sanitizeHeaderValue(subject);
+
+  const textSections: string[] = [greeting, paragraphs.join("\n\n")];
+  if (details.length > 0) {
+    textSections.push(details.map((d) => `${d.label}: ${d.value}`).join("\n"));
+  }
+  if (safeActionUrl) {
+    textSections.push(`${ctaLabel ?? "Link"}: ${safeActionUrl}`);
+  }
+  textSections.push(footer);
 
   const html = wrapHtmlEmail({
     locale,
@@ -471,13 +649,13 @@ export function renderNotificationTemplate(
     greeting,
     paragraphs,
     details,
-    ...(ctaLabel && payload.actionUrl ? { ctaLabel, ctaUrl: payload.actionUrl } : {}),
+    ...(ctaLabel && safeActionUrl ? { ctaLabel, ctaUrl: safeActionUrl } : {}),
     footer,
   });
 
   return {
-    subject,
-    text: textLines.join("\n").trim(),
+    subject: sanitizedSubject,
+    text: textSections.filter((s) => s.length > 0).join("\n\n").trim(),
     html,
   };
 }

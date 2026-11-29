@@ -1,6 +1,9 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { sendTransactionalNotification } from "@privesauna/notifications";
+import {
+  normalizeNotificationLocale,
+  sendTransactionalNotification,
+} from "@privesauna/notifications";
 import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
@@ -32,7 +35,8 @@ export async function PATCH(
           include: {
             members: {
               where: { role: "OWNER" },
-              include: { user: { select: { email: true, name: true } } },
+              orderBy: { createdAt: "asc" },
+              include: { user: { select: { email: true, name: true, locale: true } } },
               take: 1,
             },
           },
@@ -77,9 +81,10 @@ export async function PATCH(
       },
     });
 
-    const recipientEmail = location.partnerOrg.members[0]?.user.email ?? null;
-    const recipientName =
-      location.partnerOrg.members[0]?.user.name ?? location.partnerOrg.tradeName;
+    const partnerOwner = location.partnerOrg.members[0]?.user ?? null;
+    const recipientEmail = partnerOwner?.email ?? null;
+    const recipientName = partnerOwner?.name ?? location.partnerOrg.tradeName;
+    const partnerLocale = normalizeNotificationLocale(partnerOwner?.locale);
     const appUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
     if (
@@ -88,19 +93,25 @@ export async function PATCH(
       nextStatus !== location.status
     ) {
       await sendTransactionalNotification({
-        idempotencyKey: `loc-status:${location.id}:${nextStatus}:${Date.now()}`,
+        idempotencyKey: `loc-status:${location.id}:${nextStatus}:${location.updatedAt.toISOString()}`,
         templateKey:
           nextStatus === "ACTIVE" ? "PARTNER_LOCATION_APPROVED" : "PARTNER_LOCATION_REJECTED",
-        locale: "nl",
+        locale: partnerLocale,
         recipientEmail,
         recipientName,
         partnerOrgId: location.partnerOrgId,
         payload: {
           locationName: location.name,
           reason: parsed.data.reason ?? null,
-          actionUrl: `${appUrl}/nl/partner/locaties`,
+          actionUrl: `${appUrl}/${partnerLocale}/partner/locaties`,
         },
-      }).catch(() => null);
+      }).catch((error) => {
+        console.error("[notifications] location status notification failed", {
+          locationId: location.id,
+          nextStatus,
+          error,
+        });
+      });
     }
 
     return { location: updated };

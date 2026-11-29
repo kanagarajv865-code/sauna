@@ -103,10 +103,10 @@ export async function POST(
         refundPending: false,
       };
     } catch (error) {
+      await notifyBookingCancelled(id, { reason: parsed.data.reason ?? null });
       if (!(error instanceof ApiError)) {
         throw error;
       }
-      await notifyBookingCancelled(id, { refundCents: 0, reason: parsed.data.reason ?? null });
       return { ...cancellation, refund: null, refundPending: true };
     }
   });

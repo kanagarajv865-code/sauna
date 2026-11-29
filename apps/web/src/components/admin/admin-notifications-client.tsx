@@ -33,14 +33,16 @@ export function AdminNotificationsClient() {
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (preserveError = false) => {
     setLoading(true);
-    setError(null);
+    if (!preserveError) {
+      setError(null);
+    }
     try {
       const res = await fetch("/api/v1/admin/notifications", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Kon notificaties niet laden.");
-      setData(json.data);
+      setData(json as NotificationsData);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Onbekende fout");
     } finally {
@@ -64,9 +66,15 @@ export function AdminNotificationsClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Sweep mislukt.");
-      const r = json.data.result;
+      const r = json.result as {
+        reminders24hSent: number;
+        reminders2hSent: number;
+        reviewInvitesSent: number;
+        conflictAlertsSent?: number;
+        pendingDelivered: number;
+      };
       setMessage(
-        `Sweep voltooid: ${r.reminders24hSent}x 24u-herinnering, ${r.reminders2hSent}x 2u-herinnering, ${r.reviewInvitesSent}x review-uitnodiging, ${r.pendingDelivered} wachtend verwerkt.`,
+        `Sweep voltooid: ${r.reminders24hSent}x 24u-herinnering, ${r.reminders2hSent}x 2u-herinnering, ${r.reviewInvitesSent}x review-uitnodiging, ${r.conflictAlertsSent ?? 0}x conflictmelding, ${r.pendingDelivered} wachtend verwerkt.`,
       );
       await load();
     } catch (e) {
@@ -79,6 +87,7 @@ export function AdminNotificationsClient() {
   async function resend(notificationId: string) {
     setBusy(true);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch("/api/v1/admin/notifications", {
         method: "POST",
@@ -87,8 +96,22 @@ export function AdminNotificationsClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Opnieuw verzenden mislukt.");
-      setMessage("Notificatie opnieuw aangeboden aan e-mailadapter.");
-      await load();
+      const updated = json.notification as
+        | { status?: string; lastError?: string | null }
+        | undefined;
+      if (updated?.status === "FAILED") {
+        setError(
+          `Opnieuw verzenden mislukt${updated.lastError ? `: ${updated.lastError}` : "."}`,
+        );
+        await load(true);
+      } else {
+        setMessage(
+          updated?.status === "SUPPRESSED"
+            ? "Notificatie opnieuw verwerkt (lokaal onderdrukt via console-adapter)."
+            : "Notificatie opnieuw verzonden.",
+        );
+        await load();
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fout");
     } finally {

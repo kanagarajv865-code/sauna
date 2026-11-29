@@ -91,6 +91,23 @@ export async function POST(request: Request) {
         metadataJson: { status: updated.status, attempts: updated.attempts },
       },
     });
-    return { action: "RESEND", notification: updated };
+    return {
+      action: "RESEND",
+      notification: {
+        id: updated.id,
+        templateKey: updated.templateKey,
+        locale: updated.locale,
+        recipientEmail: updated.recipientEmail,
+        recipientName: updated.recipientName,
+        subject: updated.subject,
+        provider: updated.provider,
+        status: updated.status,
+        attempts: updated.attempts,
+        lastError: updated.lastError,
+        bookingId: updated.bookingId,
+        sentAt: updated.sentAt?.toISOString() ?? null,
+        createdAt: updated.createdAt.toISOString(),
+      },
+    };
   });
 }
