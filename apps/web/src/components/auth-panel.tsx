@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Label } from "@privesauna/ui";
 import type { AuthPrincipal } from "@privesauna/shared";
 import { authClient } from "@/lib/auth-client";
@@ -14,6 +14,9 @@ interface AuthPanelProps {
 export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
   const t = useTranslations("auth");
   const nav = useTranslations("nav");
+  const rawLocale = useLocale();
+  const locale: "nl" | "en" | "de" =
+    rawLocale === "en" || rawLocale === "de" ? rawLocale : "nl";
   const router = useRouter();
 
   const [mode, setMode] = React.useState<"login" | "register">("login");
@@ -26,22 +29,40 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedName = name.trim();
+
+    if (mode === "register" && normalizedName.length === 0) {
+      setError(t("errorGeneric"));
+      return;
+    }
+
     setPending(true);
 
     try {
       if (mode === "login") {
-        const res = await authClient.signIn.email({ email, password });
+        const res = await authClient.signIn.email({
+          email: normalizedEmail,
+          password,
+        });
         if (res.error) {
           setError(res.error.message ?? t("errorGeneric"));
           return;
         }
       } else {
-        const res = await authClient.signUp.email({ name, email, password });
+        const res = await authClient.signUp.email({
+          name: normalizedName,
+          email: normalizedEmail,
+          password,
+          locale,
+        });
         if (res.error) {
           setError(res.error.message ?? t("errorGeneric"));
           return;
         }
       }
+      setPassword("");
       router.refresh();
     } catch {
       setError(t("errorGeneric"));
@@ -51,10 +72,18 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
   }
 
   async function handleSignOut() {
+    setError(null);
     setPending(true);
     try {
-      await authClient.signOut();
+      const res = await authClient.signOut();
+      if (res?.error) {
+        setError(res.error.message ?? t("errorGeneric"));
+        return;
+      }
+      setPassword("");
       router.refresh();
+    } catch {
+      setError(t("errorGeneric"));
     } finally {
       setPending(false);
     }
@@ -91,9 +120,18 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
             )}
           </div>
 
+          {error ? (
+            <div className="rounded-lg border border-[#d6b3ad] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
+              {error}
+            </div>
+          ) : null}
+
           <div className="flex flex-wrap gap-2.5">
             <Button asChild variant="outline" size="sm">
               <Link href="/">{nav("storefront")}</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/account">{nav("account")}</Link>
             </Button>
             <Button asChild variant="outline" size="sm">
               <Link href="/partner">{nav("partnerPortal")}</Link>

@@ -13,6 +13,7 @@ import {
   Label,
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
+import { authClient } from "@/lib/auth-client";
 import { Link, useRouter } from "@/i18n/navigation";
 
 interface CustomerBookingItem {
@@ -60,6 +61,25 @@ export function AccountDashboard({
   // GDPR deletion state
   const [confirmPhrase, setConfirmPhrase] = React.useState("");
   const [deletingAccount, setDeletingAccount] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setError(null);
+    try {
+      const res = await authClient.signOut();
+      if (res?.error) {
+        setError(res.error.message ?? "Uitloggen mislukt.");
+        return;
+      }
+      router.push("/");
+      router.refresh();
+    } catch {
+      setError("Uitloggen mislukt.");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   const loadBookings = React.useCallback(async () => {
     setLoading(true);
@@ -165,6 +185,7 @@ export function AccountDashboard({
       if (!res.ok) {
         throw new Error(json.error?.message ?? "Account verwijderen mislukt.");
       }
+      await authClient.signOut().catch(() => undefined);
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -182,7 +203,7 @@ export function AccountDashboard({
           <h1 className="mt-2 font-serif text-3xl text-charcoal">Welkom, {user.name}</h1>
           <p className="text-sm text-ink-muted">{user.email}</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             size="sm"
@@ -198,6 +219,15 @@ export function AccountDashboard({
             onClick={() => setTab("privacy")}
           >
             Privacy &amp; GDPR
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={signingOut}
+            onClick={handleSignOut}
+          >
+            {signingOut ? "Uitloggen..." : "Uitloggen"}
           </Button>
         </div>
       </div>

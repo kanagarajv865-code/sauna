@@ -5,7 +5,15 @@ export interface HttpHeaderEntry {
   value: string;
 }
 
-export function buildContentSecurityPolicy(options: { isProduction: boolean }): string {
+export function buildContentSecurityPolicy(options: {
+  isProduction: boolean;
+  allowDevEval?: boolean;
+}): string {
+  const allowDevEval = options.allowDevEval ?? !options.isProduction;
+  const scriptSrc = allowDevEval
+    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
+    : "script-src 'self' 'unsafe-inline'";
+
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -15,7 +23,7 @@ export function buildContentSecurityPolicy(options: { isProduction: boolean }): 
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
     "style-src 'self' 'unsafe-inline'",
-    "script-src 'self' 'unsafe-inline'",
+    scriptSrc,
     "connect-src 'self' https://api.mollie.com https://api.maptiler.com",
   ];
 
@@ -26,7 +34,10 @@ export function buildContentSecurityPolicy(options: { isProduction: boolean }): 
   return directives.join("; ");
 }
 
-export function buildSecurityHeaders(options: { isProduction: boolean }): HttpHeaderEntry[] {
+export function buildSecurityHeaders(options: {
+  isProduction: boolean;
+  allowDevEval?: boolean;
+}): HttpHeaderEntry[] {
   const headers: HttpHeaderEntry[] = [
     { key: "Content-Security-Policy", value: buildContentSecurityPolicy(options) },
     { key: "X-Frame-Options", value: "DENY" },
