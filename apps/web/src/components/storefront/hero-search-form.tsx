@@ -51,12 +51,14 @@ export function HeroSearchForm({
 
   return (
     <form
+      role="search"
+      aria-label="Zoek een privé sauna"
       onSubmit={handleSubmit}
       className="rounded-2xl bg-[#faf8f4]/[0.97] p-2 text-charcoal shadow-[0_32px_80px_-26px_rgba(10,8,6,0.74)] ring-1 ring-[#f3e5cf]/30 backdrop-blur-md"
     >
       <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_auto] lg:items-center lg:gap-0">
         {/* Location */}
-        <div className="group relative rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:col-span-2 lg:col-span-1">
+        <div className="group relative rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:col-span-2 lg:col-span-1">
           <label
             htmlFor="hero-place"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
@@ -87,14 +89,14 @@ export function HeroSearchForm({
               onChange={(e) => setPlace(e.target.value)}
               placeholder={placePlaceholder}
               autoComplete="off"
-              className="w-full bg-transparent pr-6 text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted/75 focus:outline-none"
+              className="w-full bg-transparent pr-6 text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted focus:outline-none"
             />
             {place.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setPlace("")}
                 aria-label={clearPlaceLabel}
-                className="absolute right-0 inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-charcoal"
+                className="absolute right-0 inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
               >
                 <svg viewBox="0 0 16 16" fill="none" className="h-3 w-3" aria-hidden="true">
                   <path
@@ -115,7 +117,7 @@ export function HeroSearchForm({
         </div>
 
         {/* Date */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
           <label
             htmlFor="hero-date"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
@@ -144,7 +146,7 @@ export function HeroSearchForm({
         </div>
 
         {/* Guests */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
           <label
             htmlFor="hero-guests"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"

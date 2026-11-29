@@ -67,6 +67,8 @@ export function LocationEditorialRow({
         {/* Visual column — clean, borderless architectural frame */}
         <Link
           href={detailHref}
+          tabIndex={-1}
+          aria-hidden="true"
           className={`relative block overflow-hidden rounded-xl bg-surface ${
             compact ? "aspect-[4/3] sm:h-40 sm:aspect-auto" : "aspect-[16/10] md:aspect-[4/3]"
           }`}
@@ -109,7 +111,10 @@ export function LocationEditorialRow({
 
               <div className="flex items-center gap-2">
                 {location.reviewCount > 0 ? (
-                  <span className="inline-flex items-center gap-1 font-medium text-charcoal">
+                  <span
+                    className="inline-flex items-center gap-1 font-medium text-charcoal"
+                    aria-label={`Beoordeling ${location.ratingAvg.toFixed(1)} van 5 op basis van ${location.reviewCount} reviews`}
+                  >
                     <span className="text-bronze" aria-hidden="true">
                       ★
                     </span>

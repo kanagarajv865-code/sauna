@@ -34,7 +34,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
       <div className="border-b border-border/80 bg-surface-elevated/60">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-ink-muted sm:px-6">
           <div className="flex items-center gap-2">
-            <span className="ps-live-dot h-2 w-2 rounded-full bg-sage" aria-hidden="true" />
+            <span className="ps-live-dot h-2 w-2 rounded-full bg-sage text-sage" aria-hidden="true" />
             <span>{labels.trustLive}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -51,7 +51,11 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
       {/* Main 4-column directory */}
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-2 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-4">
-          <Link href="/" className="inline-block">
+          <Link
+            href="/"
+            aria-label={`${labels.brandName} — startpagina`}
+            className="inline-block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+          >
             <BrandMark name={labels.brandName} size="sm" />
           </Link>
           <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
@@ -62,36 +66,48 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
           </div>
         </div>
 
-        <div className="space-y-3 lg:col-span-3">
-          <h2 className="type-kicker text-charcoal">
+        <nav aria-labelledby="footer-explore-heading" className="space-y-3 lg:col-span-3">
+          <h2 id="footer-explore-heading" className="type-kicker text-charcoal">
             {labels.exploreHeading}
           </h2>
           <ul className="space-y-2.5 text-sm text-ink-muted">
             <li>
-              <Link href="/zoeken" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/zoeken"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.search}
               </Link>
             </li>
             <li>
-              <Link href="/cadeaubon" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/cadeaubon"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.giftVoucher}
               </Link>
             </li>
             <li>
-              <Link href="/hoe-werkt-het" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/hoe-werkt-het"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.howItWorks}
               </Link>
             </li>
             <li>
-              <Link href="/account" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/account"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.account}
               </Link>
             </li>
           </ul>
-        </div>
+        </nav>
 
-        <div className="space-y-3 lg:col-span-3">
-          <h2 className="type-kicker text-charcoal">
+        <nav aria-labelledby="footer-regions-heading" className="space-y-3 lg:col-span-3">
+          <h2 id="footer-regions-heading" className="type-kicker text-charcoal">
             {labels.regionsHeading}
           </h2>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm text-ink-muted">
@@ -99,42 +115,54 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
               <li key={region.slug}>
                 <Link
                   href={`/regio/${region.slug}`}
-                  className="transition-colors hover:text-charcoal"
+                  className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                 >
                   {region.label}
                 </Link>
               </li>
             ))}
           </ul>
-        </div>
+        </nav>
 
-        <div className="space-y-3 lg:col-span-2">
-          <h2 className="type-kicker text-charcoal">
+        <nav aria-labelledby="footer-partners-heading" className="space-y-3 lg:col-span-2">
+          <h2 id="footer-partners-heading" className="type-kicker text-charcoal">
             {labels.partnersHeading}
           </h2>
           <ul className="space-y-2.5 text-sm text-ink-muted">
             <li>
-              <Link href="/partner-worden" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/partner-worden"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.becomePartner}
               </Link>
             </li>
             <li>
-              <Link href="/partner" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/partner"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.partnerPortal}
               </Link>
             </li>
             <li>
-              <Link href="/partner/onboarding" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/partner/onboarding"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.partnerOnboarding}
               </Link>
             </li>
             <li>
-              <Link href="/admin" className="transition-colors hover:text-charcoal">
+              <Link
+                href="/admin"
+                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
                 {labels.adminConsole}
               </Link>
             </li>
           </ul>
-        </div>
+        </nav>
       </div>
 
       {/* Bottom legal & preferences strip */}

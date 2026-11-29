@@ -714,12 +714,11 @@ export function BookingStatusView({
               bevestigen.
             </CardDescription>
           </CardHeader>
-
           <CardContent className="space-y-5 pt-5">
             <div
               className="grid gap-3 sm:grid-cols-3"
               role="radiogroup"
-              aria-label="Kies betaalmethode"
+              aria-label="Kies betaalmethode voor proefbetaling"
             >
               {SANDBOX_METHODS.map((m, idx) => {
                 const active = simMethod === m.id;
@@ -735,7 +734,7 @@ export function BookingStatusView({
                     tabIndex={active ? 0 : -1}
                     onClick={() => setSimMethod(m.id)}
                     onKeyDown={(e) => handleMethodKeyDown(e, idx)}
-                    className={`rounded-xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                    className={`rounded-xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
                       active
                         ? "border-charcoal bg-charcoal text-canvas shadow-sm"
                         : "border-border-strong bg-canvas text-charcoal hover:border-bronze"
@@ -816,6 +815,7 @@ export function BookingStatusView({
       {actionMessage && !actionErrorKind ? (
         <div
           role="status"
+          aria-live="polite"
           className={`flex items-start gap-2.5 rounded-xl border px-4 py-3.5 text-sm ${
             actionMessage.tone === "error"
               ? "border-terracotta-border bg-terracotta-soft text-terracotta"

@@ -19,12 +19,12 @@
   --ps-surface-glass: rgba(250, 248, 244, 0.84);
   --ps-surface-glass-strong: rgba(255, 253, 249, 0.92);
 
-  /* Architectural Borders & Inner Highlights */
+  /* Architectural Borders & Inner Highlights (WCAG 1.4.11 >= 3:1 for strong control borders) */
   --ps-border-subtle: #e4dac9;
   --ps-border-subtle-rgb: 228 218 201;
-  --ps-border-strong: #c8b8a0;
-  --ps-border-strong-rgb: 200 184 160;
-  --ps-border-bronze: rgba(154, 116, 72, 0.42);
+  --ps-border-strong: #8a7e6d;
+  --ps-border-strong-rgb: 138 126 109;
+  --ps-border-bronze: rgba(124, 91, 52, 0.45);
   --ps-inner-highlight: inset 0 1px 0 rgba(255, 253, 249, 0.88);
 
   /* Ink / Smoked Charcoal */
@@ -41,32 +41,32 @@
   --ps-selection-bg: #ebdecb;
   --ps-selection-ink: #1e1c19;
 
-  /* Muted Bronze & Warm Cedar Accents */
-  --ps-bronze: #9a7448;
-  --ps-bronze-rgb: 154 116 72;
-  --ps-bronze-hover: #7f5d36;
-  --ps-bronze-hover-rgb: 127 93 54;
+  /* Muted Bronze & Warm Cedar Accents (WCAG 2.1 AA >= 4.5:1 on canvas, white, beige & muted sand) */
+  --ps-bronze: #7c5b34;
+  --ps-bronze-rgb: 124 91 52;
+  --ps-bronze-hover: #654827;
+  --ps-bronze-hover-rgb: 101 72 39;
   --ps-bronze-soft: #f2e7d7;
   --ps-bronze-soft-rgb: 242 231 215;
-  --ps-bronze-subtle: rgba(154, 116, 72, 0.12);
-  --ps-bronze-border: rgba(154, 116, 72, 0.28);
+  --ps-bronze-subtle: rgba(124, 91, 52, 0.12);
+  --ps-bronze-border: rgba(124, 91, 52, 0.3);
   --ps-bronze-ink: #5b4122;
   --ps-bronze-ink-rgb: 91 65 34;
   --ps-cedar: #b89872;
   --ps-cedar-rgb: 184 152 114;
   --ps-cedar-soft: rgba(184, 152, 114, 0.18);
 
-  /* Semantic Status (botanical / mineral tones, never harsh neon) */
+  /* Semantic Status (botanical / mineral tones, WCAG 2.1 AA >= 4.5:1 on soft badges & canvas) */
   --ps-sage: #446652;
   --ps-sage-rgb: 68 102 82;
   --ps-sage-soft: #e6efe9;
   --ps-sage-soft-rgb: 230 239 233;
   --ps-sage-border: rgba(68, 102, 82, 0.26);
-  --ps-ochre: #9c6f27;
-  --ps-ochre-rgb: 156 111 39;
+  --ps-ochre: #7c561a;
+  --ps-ochre-rgb: 124 86 26;
   --ps-ochre-soft: #f5ebd8;
   --ps-ochre-soft-rgb: 245 235 216;
-  --ps-ochre-border: rgba(156, 111, 39, 0.28);
+  --ps-ochre-border: rgba(124, 86, 26, 0.28);
   --ps-terracotta: #9e483c;
   --ps-terracotta-rgb: 158 72 60;
   --ps-terracotta-soft: #f6e4e1;

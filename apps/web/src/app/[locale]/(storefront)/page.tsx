@@ -218,7 +218,7 @@ export default async function StorefrontHomePage({
               ) : null}
             </h1>
 
-            <p className="es-hero-enter es-hero-enter-3 type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#e6ddd0]/90 sm:text-lg">
+            <p className="es-hero-enter es-hero-enter-3 type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#f0e8dc] sm:text-lg">
               {home("heroSubtitle")}
             </p>
           </div>
@@ -240,7 +240,7 @@ export default async function StorefrontHomePage({
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   href="/zoeken?available_today=true"
-                  className="inline-flex items-center gap-2 rounded-full border border-[#d4b48c]/60 bg-[#9a7448]/28 px-3.5 py-1.5 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#9a7448]/48"
+                  className="inline-flex items-center gap-2 rounded-full border border-[#d4b48c]/65 bg-[#7c5b34]/45 px-3.5 py-1.5 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#7c5b34]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
                 >
                   <span className="ps-live-dot text-[#7db592]" aria-hidden="true" />
                   {home("availableTodayCta")}
@@ -250,7 +250,7 @@ export default async function StorefrontHomePage({
                   <Link
                     key={slug}
                     href={`/zoeken?facilities=${slug}`}
-                    className="rounded-full border border-[#faf8f4]/18 bg-[#faf8f4]/[0.07] px-3.5 py-1.5 text-xs text-[#efe7db] backdrop-blur-sm transition-colors hover:border-[#d4b48c]/60 hover:bg-[#faf8f4]/15 hover:text-[#faf8f4]"
+                    className="rounded-full border border-[#faf8f4]/22 bg-[#faf8f4]/[0.09] px-3.5 py-1.5 text-xs text-[#f4ede2] backdrop-blur-sm transition-colors hover:border-[#d4b48c]/60 hover:bg-[#faf8f4]/18 hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
                   >
                     {home(`quickFacilities.${slug}`)}
                   </Link>
@@ -259,7 +259,7 @@ export default async function StorefrontHomePage({
 
               <Link
                 href="/zoeken"
-                className="group inline-flex items-center gap-1.5 text-xs font-medium tracking-wide text-[#e5d5be] transition-colors hover:text-[#faf8f4]"
+                className="group inline-flex items-center gap-1.5 rounded-sm text-xs font-medium tracking-wide text-[#e5d5be] transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
               >
                 <span>{home("browseAllLink")}</span>
                 <span aria-hidden="true" className="ps-arrow-glide">
@@ -271,7 +271,7 @@ export default async function StorefrontHomePage({
         </div>
 
         {/* Calm architectural trust band anchored to the lower horizon */}
-        <div className="border-t border-[#faf8f4]/12 bg-[#14110e]/60 backdrop-blur-sm">
+        <div className="border-t border-[#faf8f4]/12 bg-[#14110e]/70 backdrop-blur-sm">
           <div className="mx-auto grid max-w-6xl divide-y divide-[#faf8f4]/10 px-4 sm:grid-cols-3 sm:divide-x sm:divide-y-0 sm:px-6">
             <div className="flex items-start gap-3 py-4 sm:pr-6">
               <span
@@ -282,7 +282,7 @@ export default async function StorefrontHomePage({
                 <p className="text-xs font-medium text-[#faf8f4]">
                   {home("trustBar.availabilityTitle")}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/85">
+                <p className="mt-0.5 text-[11px] leading-snug text-[#e5d9c8]">
                   {home("trustBar.availabilityBody")}
                 </p>
               </div>
@@ -297,7 +297,7 @@ export default async function StorefrontHomePage({
                 <p className="text-xs font-medium text-[#faf8f4]">
                   {home("trustBar.pricingTitle")}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/85">
+                <p className="mt-0.5 text-[11px] leading-snug text-[#e5d9c8]">
                   {home("trustBar.pricingBody")}
                 </p>
               </div>
@@ -312,7 +312,7 @@ export default async function StorefrontHomePage({
                 <p className="text-xs font-medium text-[#faf8f4]">
                   {home("trustBar.hygieneTitle")}
                 </p>
-                <p className="mt-0.5 text-[11px] leading-snug text-[#d6cab9]/85">
+                <p className="mt-0.5 text-[11px] leading-snug text-[#e5d9c8]">
                   {home("trustBar.hygieneBody")}
                 </p>
               </div>
@@ -413,6 +413,8 @@ export default async function StorefrontHomePage({
                   <div className="grid lg:grid-cols-[1.2fr_1fr]">
                     <Link
                       href={`/sauna/${spotlightLocation.slug}`}
+                      tabIndex={-1}
+                      aria-hidden="true"
                       className="block overflow-hidden"
                     >
                       <VenueVisual
@@ -431,8 +433,13 @@ export default async function StorefrontHomePage({
                             {home("featuredSpotlightTag")}
                           </Badge>
                           {spotlightLocation.reviewCount > 0 ? (
-                            <Badge tone="sage" className="type-numeric ps-tabular">
-                              ★ {spotlightLocation.ratingAvg.toFixed(1)} (
+                            <Badge
+                              tone="sage"
+                              className="type-numeric ps-tabular"
+                              aria-label={`Beoordeling ${spotlightLocation.ratingAvg.toFixed(1)} van 5 op basis van ${spotlightLocation.reviewCount} reviews`}
+                            >
+                              <span aria-hidden="true">★</span>{" "}
+                              {spotlightLocation.ratingAvg.toFixed(1)} (
                               {spotlightLocation.reviewCount})
                             </Badge>
                           ) : (
@@ -458,7 +465,7 @@ export default async function StorefrontHomePage({
                           <h3 className="type-heading text-2xl font-normal text-charcoal sm:text-[1.85rem]">
                             <Link
                               href={`/sauna/${spotlightLocation.slug}`}
-                              className="transition-colors hover:text-bronze"
+                              className="rounded-sm transition-colors hover:text-bronze focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
                             >
                               {spotlightLocation.name}
                             </Link>

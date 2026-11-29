@@ -9,7 +9,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
   Input,
   Label,
 } from "@privesauna/ui";
@@ -115,7 +114,9 @@ export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
       <Card className="mx-auto max-w-lg">
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>{t("signedInAs")}</CardTitle>
+            <h1 className="font-serif text-xl font-medium leading-snug tracking-[-0.016em] text-charcoal">
+              {t("signedInAs")}
+            </h1>
             <Badge tone="bronze">{initialPrincipal.platformRole}</Badge>
           </div>
           <CardDescription className="break-all">
@@ -142,7 +143,10 @@ export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
           </div>
 
           {error ? (
-            <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta">
+            <div
+              role="alert"
+              className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta"
+            >
               {error}
             </div>
           ) : null}
@@ -182,7 +186,9 @@ export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
   return (
     <Card className="mx-auto max-w-md">
       <CardHeader>
-        <CardTitle>{mode === "login" ? t("title") : t("registerTitle")}</CardTitle>
+        <h1 className="font-serif text-xl font-medium leading-snug tracking-[-0.016em] text-charcoal">
+          {mode === "login" ? t("title") : t("registerTitle")}
+        </h1>
         <CardDescription>
           {mode === "login" ? t("subtitle") : t("registerSubtitle")}
         </CardDescription>
@@ -228,7 +234,10 @@ export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
           </div>
 
           {error ? (
-            <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta">
+            <div
+              role="alert"
+              className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta"
+            >
               {error}
             </div>
           ) : null}
@@ -240,7 +249,7 @@ export function AuthPanel({ initialPrincipal, nextPath }: AuthPanelProps) {
           <div className="pt-1 text-center">
             <button
               type="button"
-              className="text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
+              className="rounded-sm text-xs font-medium text-bronze-ink underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
               onClick={() => {
                 setError(null);
                 setMode(mode === "login" ? "register" : "login");

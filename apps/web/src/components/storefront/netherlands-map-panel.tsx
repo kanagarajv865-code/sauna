@@ -188,6 +188,8 @@ export function NetherlandsMapPanel({
             <div className="flex items-center gap-3.5">
               <Link
                 href={previewHref}
+                tabIndex={-1}
+                aria-hidden="true"
                 className="h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-surface"
               >
                 <VenueVisual
@@ -205,8 +207,14 @@ export function NetherlandsMapPanel({
                     {previewLocation.suiteCount === 1 ? "suite" : "suites"}
                   </span>
                   {previewLocation.reviewCount > 0 ? (
-                    <span className="shrink-0 font-medium text-charcoal">
-                      <span className="text-bronze">★</span> {previewLocation.ratingAvg.toFixed(1)}
+                    <span
+                      className="shrink-0 font-medium text-charcoal"
+                      aria-label={`Beoordeling ${previewLocation.ratingAvg.toFixed(1)} van 5 op basis van ${previewLocation.reviewCount} reviews`}
+                    >
+                      <span className="text-bronze" aria-hidden="true">
+                        ★
+                      </span>{" "}
+                      {previewLocation.ratingAvg.toFixed(1)}
                     </span>
                   ) : null}
                 </div>
