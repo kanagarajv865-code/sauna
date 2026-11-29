@@ -85,14 +85,20 @@ export function decimalStringToCents(value: string): number {
   }
   const [, sign, whole, fraction = ""] = match;
   const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  if (!Number.isSafeInteger(cents)) {
+    throw new ApiError(502, "PAYMENT_PROVIDER_ERROR", "Bedrag van betaalprovider valt buiten bereik.");
+  }
+  if (cents === 0) {
+    return 0;
+  }
   return sign === "-" ? -cents : cents;
 }
 
 export function createPaymentProvider(
-  env: Pick<AppEnv, "PAYMENTS_PROVIDER" | "MOLLIE_API_KEY">,
+  env: Pick<AppEnv, "PAYMENTS_PROVIDER" | "MOLLIE_API_KEY"> & { DEMO_MODE?: boolean },
   options: { fetchImpl?: typeof fetch; baseUrl?: string } = {},
 ): PaymentProvider {
-  if (env.PAYMENTS_PROVIDER === "stub") {
+  if (env.DEMO_MODE || env.PAYMENTS_PROVIDER === "stub") {
     return sharedStubProvider;
   }
   if (!env.MOLLIE_API_KEY) {
@@ -114,15 +120,14 @@ const globalForStub = globalThis as unknown as {
 };
 
 /**
- * Stub state is process-local; attach to globalThis so Next.js route modules in dev
- * share one instance and checkout creation + status pulls resolve the same payment ids.
+ * Stub state is process-local; attach to globalThis in all NODE_ENV modes so Next.js
+ * route modules (including production builds running with DEMO_MODE=true) share one
+ * instance and checkout creation + status pulls resolve the same payment ids.
  */
 const sharedStubProvider =
   globalForStub.__eigensaunaStubProvider ?? new StubPaymentProvider();
 
-if (process.env.NODE_ENV !== "production") {
-  globalForStub.__eigensaunaStubProvider = sharedStubProvider;
-}
+globalForStub.__eigensaunaStubProvider = sharedStubProvider;
 
 export function getSharedStubProvider(): StubPaymentProvider {
   return sharedStubProvider;

@@ -8,7 +8,48 @@ import {
   type ProviderPayment,
   type ProviderPaymentStatus,
   type ProviderRefund,
+  type ProviderRefundStatus,
 } from "./provider";
+
+const TERMINAL_PAYMENT_STATUSES = new Set<ProviderPaymentStatus>([
+  "paid",
+  "failed",
+  "canceled",
+  "expired",
+]);
+
+export interface StubHydrateRefundInput {
+  id: string;
+  status: ProviderRefundStatus;
+  amountCents: number;
+  idempotencyKey?: string;
+}
+
+export interface StubHydratePaymentInput {
+  id: string;
+  status: ProviderPaymentStatus;
+  amountCents: number;
+  currency?: "EUR";
+  method?: string | null;
+  checkoutUrl?: string | null;
+  expiresAt?: Date | null;
+  paidAt?: Date | null;
+  metadata?: Record<string, string>;
+  idempotencyKey?: string;
+  refundedCents?: number;
+  refunds?: StubHydrateRefundInput[];
+}
+
+function buildStubCheckoutUrl(redirectUrl: string, paymentId: string): string {
+  try {
+    const url = new URL(redirectUrl);
+    url.searchParams.set("stubPayment", paymentId);
+    return url.toString();
+  } catch {
+    const separator = redirectUrl.includes("?") ? "&" : "?";
+    return `${redirectUrl}${separator}stubPayment=${encodeURIComponent(paymentId)}`;
+  }
+}
 
 /**
  * Deterministic in-process Mollie stand-in for local dev and tests. Makes no network calls.
@@ -28,43 +69,6 @@ export class StubPaymentProvider implements PaymentProvider {
     return this.payments.has(paymentId);
   }
 
-  /**
-   * Restores a persisted stub payment into memory if missing (e.g. seeded demo payments,
-   * dev-server reloads, or cross-process worker sweeps) without overwriting live in-memory state.
-   */
-  hydratePayment(input: {
-    id: string;
-    status: ProviderPaymentStatus;
-    amountCents: number;
-    currency?: "EUR";
-    method?: string | null;
-    checkoutUrl?: string | null;
-    expiresAt?: Date | null;
-    paidAt?: Date | null;
-    metadata?: Record<string, string>;
-    refundedCents?: number;
-  }): ProviderPayment {
-    if (this.payments.has(input.id)) {
-      return this.snapshot(input.id);
-    }
-    assertProviderAmount(input.amountCents);
-    this.payments.set(input.id, {
-      id: input.id,
-      status: input.status,
-      amountCents: input.amountCents,
-      currency: input.currency ?? "EUR",
-      method: input.method ?? null,
-      checkoutUrl: input.checkoutUrl ?? null,
-      expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
-      paidAt: input.paidAt ? new Date(input.paidAt) : null,
-      metadata: { ...(input.metadata ?? {}) },
-    });
-    if (input.refundedCents && input.refundedCents > 0) {
-      this.hydratedRefundedCents.set(input.id, input.refundedCents);
-    }
-    return this.snapshot(input.id);
-  }
-
   async createPayment(input: CreateProviderPaymentInput): Promise<ProviderPayment> {
     assertProviderAmount(input.amountCents);
 
@@ -80,7 +84,7 @@ export class StubPaymentProvider implements PaymentProvider {
       amountCents: input.amountCents,
       currency: "EUR",
       method: null,
-      checkoutUrl: `${input.redirectUrl}?stubPayment=${id}`,
+      checkoutUrl: buildStubCheckoutUrl(input.redirectUrl, id),
       expiresAt: new Date(Date.now() + 15 * 60_000),
       paidAt: null,
       metadata: { ...input.metadata },
@@ -88,6 +92,49 @@ export class StubPaymentProvider implements PaymentProvider {
     this.payments.set(id, payment);
     this.paymentsByIdempotencyKey.set(input.idempotencyKey, id);
     return this.snapshot(id);
+  }
+
+  /**
+   * Restores a persisted stub payment (and any known refunds) into process memory after
+   * a server restart, HMR reload, or database seed without overwriting live in-memory state.
+   */
+  hydratePayment(input: StubHydratePaymentInput): ProviderPayment {
+    assertProviderAmount(input.amountCents);
+    if (!this.payments.has(input.id)) {
+      this.payments.set(input.id, {
+        id: input.id,
+        status: input.status,
+        amountCents: input.amountCents,
+        currency: input.currency ?? "EUR",
+        method: input.method ?? null,
+        checkoutUrl: input.checkoutUrl ?? null,
+        expiresAt: input.expiresAt ? new Date(input.expiresAt) : null,
+        paidAt: input.paidAt ? new Date(input.paidAt) : null,
+        metadata: { ...(input.metadata ?? {}) },
+      });
+      if (input.idempotencyKey) {
+        this.paymentsByIdempotencyKey.set(input.idempotencyKey, input.id);
+      }
+      if (input.refundedCents && input.refundedCents > 0 && !(input.refunds && input.refunds.length > 0)) {
+        this.hydratedRefundedCents.set(input.id, input.refundedCents);
+      }
+    }
+
+    for (const refund of input.refunds ?? []) {
+      if (!this.refunds.has(refund.id)) {
+        this.refunds.set(refund.id, {
+          id: refund.id,
+          paymentId: input.id,
+          status: refund.status,
+          amountCents: refund.amountCents,
+        });
+      }
+      if (refund.idempotencyKey && !this.refundsByIdempotencyKey.has(refund.idempotencyKey)) {
+        this.refundsByIdempotencyKey.set(refund.idempotencyKey, refund.id);
+      }
+    }
+
+    return this.snapshot(input.id);
   }
 
   async getPayment(paymentId: string): Promise<ProviderPayment> {
@@ -105,6 +152,17 @@ export class StubPaymentProvider implements PaymentProvider {
     const payment = this.payments.get(paymentId);
     if (!payment) {
       throw new ApiError(404, "NOT_FOUND", "Betaling niet gevonden bij de betaalprovider.");
+    }
+    if (payment.status === status) {
+      return this.snapshot(paymentId);
+    }
+    if (TERMINAL_PAYMENT_STATUSES.has(payment.status)) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Deze sandbox-betaling heeft al een definitieve status en kan niet opnieuw worden gewijzigd.",
+        { currentStatus: payment.status, requestedStatus: status },
+      );
     }
     payment.status = status;
     if (status === "paid") {
@@ -132,7 +190,12 @@ export class StubPaymentProvider implements PaymentProvider {
     const refundedSoFar =
       (this.hydratedRefundedCents.get(input.paymentId) ?? 0) +
       [...this.refunds.values()]
-        .filter((refund) => refund.paymentId === input.paymentId && refund.status === "refunded")
+        .filter(
+          (refund) =>
+            refund.paymentId === input.paymentId &&
+            refund.status !== "failed" &&
+            refund.status !== "canceled",
+        )
         .reduce((sum, refund) => sum + refund.amountCents, 0);
     if (refundedSoFar + input.amountCents > payment.amountCents) {
       throw new ApiError(409, "CONFLICT", "Terugbetaling overschrijdt het betaalde bedrag.", {

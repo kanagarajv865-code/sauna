@@ -8,6 +8,7 @@ import {
 } from "@privesauna/payments";
 import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { notifyBookingCancelled } from "@/lib/booking-notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -46,24 +47,53 @@ export async function PATCH(
         bookingId: booking.id,
         cancelledBy: "PARTNER",
         actorUserId: principal!.userId,
+        partnerOrgId: booking.partnerOrgId,
         ...(reason ? { reason } : {}),
       });
 
+      const paid = await prisma.booking.findUniqueOrThrow({
+        where: { id: booking.id },
+        select: { amountPaidCents: true },
+      });
+      const refundCents = Math.min(
+        cancellation.refundDecision.refundableCents,
+        paid.amountPaidCents,
+      );
+
       let autoRefund = null;
-      if (cancellation.refundDecision.refundableCents > 0) {
+      let refundPending = false;
+      if (refundCents > 0) {
         const env = parseEnv();
-        autoRefund = await refundBookingPayment({
-          bookingId: booking.id,
-          amountCents: cancellation.refundDecision.refundableCents,
-          reason: reason ?? "Geannuleerd door partner",
-          initiatedByUserId: principal!.userId,
-          idempotencyKey: `partner-cancel-refund-${booking.id}`,
-          provider: createPaymentProvider(env),
-          storage: createObjectStorageWriter(env),
-        }).catch(() => null);
+        try {
+          autoRefund = await refundBookingPayment({
+            bookingId: booking.id,
+            amountCents: refundCents,
+            reason: reason ?? "Geannuleerd door partner",
+            initiatedByUserId: principal!.userId,
+            idempotencyKey: `partner-cancel-refund-${booking.id}`,
+            provider: createPaymentProvider(env),
+            storage: createObjectStorageWriter(env),
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError)) {
+            throw error;
+          }
+          refundPending = true;
+        }
       }
 
-      return { booking: cancellation.booking, autoRefund };
+      await notifyBookingCancelled(booking.id, {
+        refundCents: autoRefund?.refundedCents ?? 0,
+        reason: reason ?? null,
+      });
+
+      return {
+        booking: autoRefund
+          ? { ...cancellation.booking, status: autoRefund.bookingStatus }
+          : cancellation.booking,
+        autoRefund,
+        refundPending,
+      };
     }
 
     if (booking.status !== "CONFIRMED") {

@@ -12,7 +12,7 @@ import { notifyBookingConfirmed } from "@/lib/booking-notifications";
 export const dynamic = "force-dynamic";
 
 const webhookSchema = z.object({
-  id: z.string().regex(/^tr_[A-Za-z0-9_]{1,80}$/),
+  id: z.string().regex(/^tr_[A-Za-z0-9_-]{1,80}$/),
 });
 
 /**

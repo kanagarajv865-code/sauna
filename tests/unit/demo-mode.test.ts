@@ -51,6 +51,7 @@ describe("Local Windows & cross-platform demo mode", () => {
       DEMO_MODE: "true",
       PAYMENTS_PROVIDER: "mollie",
       MOLLIE_API_KEY: "live_should_never_be_used_in_demo",
+      MOLLIE_WEBHOOK_URL: "https://eigensauna.nl/api/v1/webhooks/mollie",
       EMAIL_PROVIDER: "postmark",
       POSTMARK_SERVER_TOKEN: "pm_should_never_be_used_in_demo",
       STORAGE_PROVIDER: "r2",
@@ -58,18 +59,29 @@ describe("Local Windows & cross-platform demo mode", () => {
       MAPS_PROVIDER: "maptiler",
       ANALYTICS_PROVIDER: "ga4",
       CALENDAR_PROVIDER_MODE: "live",
+      ANALYTICS_PROVIDER: "ga4",
     });
 
     const status = getSwitchoverStatus(env);
     expect(status.demoMode).toBe(true);
     expect(status.paymentsProvider).toBe("stub");
+    expect(env.MOLLIE_API_KEY).toBeUndefined();
+    expect(env.MOLLIE_WEBHOOK_URL).toBeUndefined();
     expect(status.emailProvider).toBe("console");
     expect(status.storageProvider).toBe("local");
     expect(status.mapsProvider).toBe("stub");
     expect(status.analyticsProvider).toBe("stub");
     expect(status.calendarProviderMode).toBe("stub");
+    expect(status.analyticsProvider).toBe("stub");
 
     expect(createPaymentProvider(env).provider).toBe("stub");
+    expect(
+      createPaymentProvider({
+        DEMO_MODE: true,
+        PAYMENTS_PROVIDER: "mollie",
+        MOLLIE_API_KEY: "live_should_never_be_used_in_demo",
+      }).provider,
+    ).toBe("stub");
     expect(createEmailAdapter(env).provider).toBe("console");
     expect(createStorageAdapter(env).provider).toBe("local");
     expect(createCalendarAdapter("GOOGLE", env).accessMode).toBe("READ_WRITE");

@@ -29,11 +29,17 @@ export async function GET(request: Request) {
         orderBy: { tradeName: "asc" },
       }),
       prisma.booking.findMany({
-        where: { amountPaidCents: { gt: 0 } },
+        where: {
+          OR: [
+            { amountPaidCents: { gt: 0 } },
+            { payments: { some: { status: "PAID" } } },
+          ],
+        },
         orderBy: { createdAt: "desc" },
         include: {
           location: { select: { name: true } },
           suite: { select: { name: true } },
+          payments: { where: { status: "PAID" }, select: { amountCents: true } },
           refunds: { select: { id: true, amountCents: true, status: true } },
         },
         take: 30,
@@ -82,6 +88,12 @@ export async function GET(request: Request) {
         const refundedCents = b.refunds
           .filter((r) => r.status !== "FAILED")
           .reduce((acc, r) => acc + r.amountCents, 0);
+        const paidPaymentsCents = b.payments.reduce((acc, p) => acc + p.amountCents, 0);
+        const grossPaidCents = Math.max(b.amountPaidCents + refundedCents, paidPaymentsCents);
+        const refundableRemainingCents = Math.max(
+          0,
+          Math.min(b.amountPaidCents, paidPaymentsCents > 0 ? paidPaymentsCents - refundedCents : b.amountPaidCents),
+        );
         return {
           id: b.id,
           bookingNumber: b.bookingNumber,
@@ -89,9 +101,10 @@ export async function GET(request: Request) {
           customerName: b.customerName,
           locationName: b.location.name,
           suiteName: b.suite.name,
+          grossPaidCents,
           amountPaidCents: b.amountPaidCents,
           refundedCents,
-          refundableRemainingCents: Math.max(0, b.amountPaidCents - refundedCents),
+          refundableRemainingCents,
           createdAt: b.createdAt.toISOString(),
         };
       }),

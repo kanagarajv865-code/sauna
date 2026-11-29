@@ -137,15 +137,28 @@ export function BookingStatusView({
           ...(token ? { sessionToken: token } : {}),
         }),
       });
-      const json = (await res.json()) as { error?: { message?: string } };
+      const json = (await res.json()) as {
+        reconciled?: { outcome?: string };
+        error?: { message?: string };
+      };
       if (!res.ok) {
         throw new Error(json.error?.message ?? "Sandbox-simulatie mislukt.");
       }
-      setActionMessage(
-        outcome === "paid"
-          ? "Sandbox-betaling geslaagd. Je boeking is direct bevestigd."
-          : "Sandbox-betaling bijgewerkt.",
-      );
+      const reconciledOutcome = json.reconciled?.outcome;
+      if (reconciledOutcome === "AUTO_REFUNDED") {
+        setActionMessage(
+          "Het tijdslot was niet meer beschikbaar; de sandbox-betaling is automatisch terugbetaald.",
+        );
+      } else if (
+        reconciledOutcome === "BOOKING_CONFIRMED" ||
+        reconciledOutcome === "LATE_PAYMENT_REACQUIRED"
+      ) {
+        setActionMessage("Sandbox-betaling geslaagd. Je boeking is direct bevestigd.");
+      } else if (outcome === "paid") {
+        setActionMessage("Sandbox-betaling verwerkt.");
+      } else {
+        setActionMessage("Sandbox-betaling bijgewerkt.");
+      }
       await loadBooking();
     } catch (err) {
       setActionMessage(err instanceof Error ? err.message : "Simulatie mislukt.");
@@ -234,7 +247,11 @@ export function BookingStatusView({
         )
       : null;
 
-  const remainingCents = Math.max(0, booking.totalCents - booking.amountPaidCents);
+  const grossPaidCents = booking.payments
+    .filter((p) => p.status === "PAID")
+    .reduce((sum, p) => sum + p.amountCents, 0);
+  const effectivePaidCents = Math.max(booking.amountPaidCents, grossPaidCents);
+  const remainingCents = Math.max(0, booking.totalCents - effectivePaidCents);
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">

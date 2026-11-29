@@ -40,6 +40,7 @@ interface AdminFinanceData {
     customerName: string;
     locationName: string;
     suiteName: string;
+    grossPaidCents?: number;
     amountPaidCents: number;
     refundedCents: number;
     refundableRemainingCents: number;
@@ -64,7 +65,7 @@ export function AdminFinanceClient() {
       const res = await fetch("/api/v1/admin/finance", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Kon financiën niet laden.");
-      setData(json.data);
+      setData(json as AdminFinanceData);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Onbekende fout");
     } finally {
@@ -123,7 +124,8 @@ export function AdminFinanceClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Uitbetalingen genereren mislukt.");
-      setMessage(`${json.data.payouts.length} uitbetalingsbatch(es) aangemaakt.`);
+      const createdPayouts = Array.isArray(json?.payouts) ? json.payouts : [];
+      setMessage(`${createdPayouts.length} uitbetalingsbatch(es) aangemaakt.`);
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Fout");
@@ -158,13 +160,16 @@ export function AdminFinanceClient() {
     setMessage(null);
     setError(null);
     try {
+      const idempotencyKey = `admin-refund-${bookingId}-${crypto.randomUUID()}`;
       const res = await fetch(`/api/v1/admin/bookings/${bookingId}/refunds`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
         body: JSON.stringify({
           amountCents,
           reason: "Terugbetaling geïnitieerd door EigenSauna support",
-          idempotencyKey: `admin-refund-${bookingId}-${Date.now()}`,
         }),
       });
       const json = await res.json();
@@ -354,7 +359,8 @@ export function AdminFinanceClient() {
                 <span className="font-medium text-charcoal">{b.bookingNumber}</span> · {b.locationName} ({b.suiteName}) ·{" "}
                 {b.customerName}
                 <p className="text-xs text-ink-muted">
-                  Betaald: {formatEuroCents(b.amountPaidCents)} · Terugbetaald: {formatEuroCents(b.refundedCents)}
+                  Betaald: {formatEuroCents(b.grossPaidCents ?? b.amountPaidCents)} · Terugbetaald:{" "}
+                  {formatEuroCents(b.refundedCents)}
                 </p>
               </div>
               {b.refundableRemainingCents > 0 ? (

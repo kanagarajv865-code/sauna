@@ -115,16 +115,20 @@ export function AccountDashboard({
         body: JSON.stringify({ reason: "Geannuleerd door klant via Mijn account" }),
       });
       const json = (await res.json()) as {
+        refund?: { refundedCents: number } | null;
+        refundPending?: boolean;
         refundDecision?: { refundableCents: number; ruleApplied: string };
         error?: { message?: string };
       };
       if (!res.ok) {
         throw new Error(json.error?.message ?? "Annuleren mislukt.");
       }
-      const refundText =
-        json.refundDecision && json.refundDecision.refundableCents > 0
-          ? ` Terugbetaling: ${formatEuroCents(json.refundDecision.refundableCents)}.`
-          : "";
+      let refundText = "";
+      if (json.refundPending) {
+        refundText = " Je terugbetaling wordt handmatig verwerkt.";
+      } else if (json.refund && json.refund.refundedCents > 0) {
+        refundText = ` Terugbetaling: ${formatEuroCents(json.refund.refundedCents)}.`;
+      }
       setFeedback(`Boeking is geannuleerd.${refundText}`);
       await loadBookings();
     } catch (err) {

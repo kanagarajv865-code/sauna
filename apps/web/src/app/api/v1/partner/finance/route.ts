@@ -59,14 +59,13 @@ export async function GET(request: Request) {
         }),
       ]);
 
-    const effectiveCommissionBps =
-      org.commissionOverrideBps ??
-      resolveCommissionBps({
-        rules: commissionRules,
-        partnerOrgId: orgId,
-        locationId: "",
-        at: new Date(),
-      });
+    const effectiveCommissionBps = resolveCommissionBps({
+      rules: commissionRules,
+      partnerOrgId: orgId,
+      locationId: "",
+      partnerOverrideBps: org.commissionOverrideBps,
+      at: new Date(),
+    });
 
     return {
       partnerOrgId: orgId,
