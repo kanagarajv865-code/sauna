@@ -15,6 +15,7 @@
     "@privesauna/calendar-sync": "workspace:*",
     "@privesauna/db": "workspace:*",
     "@privesauna/notifications": "workspace:*",
+    "@privesauna/payments": "workspace:*",
     "@privesauna/shared": "workspace:*",
     "bullmq": "^5.45.0",
     "ioredis": "^5.6.0"

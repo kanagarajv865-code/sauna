@@ -2,10 +2,16 @@ import { z } from "zod";
 import { cancelBooking } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
+  createObjectStorageWriter,
+  createPaymentProvider,
+  refundBookingPayment,
+} from "@privesauna/payments";
+import {
   ApiError,
   assertAuthenticated,
   canAccessPartnerOrg,
   isAdminRole,
+  parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
@@ -53,12 +59,43 @@ export async function POST(
       throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");
     }
 
-    return cancelBooking({
+    const cancellation = await cancelBooking({
       bookingId: id,
       cancelledBy,
       actorUserId: principal.userId,
       partnerOrgId: cancelledBy === "PARTNER" ? partnerOrgId : null,
       reason: parsed.data.reason ?? null,
     });
+
+    const paid = await prisma.booking.findUniqueOrThrow({
+      where: { id },
+      select: { amountPaidCents: true },
+    });
+    const refundCents = Math.min(
+      cancellation.refundDecision.refundableCents,
+      paid.amountPaidCents,
+    );
+    if (refundCents <= 0) {
+      return { ...cancellation, refund: null, refundPending: false };
+    }
+
+    const env = parseEnv();
+    try {
+      const refund = await refundBookingPayment({
+        bookingId: id,
+        amountCents: refundCents,
+        reason: `Annulering door ${cancelledBy.toLowerCase()}`,
+        idempotencyKey: `cancel:${id}`,
+        initiatedByUserId: principal.userId,
+        provider: createPaymentProvider(env),
+        storage: createObjectStorageWriter(env),
+      });
+      return { ...cancellation, refund, refundPending: false };
+    } catch (error) {
+      if (!(error instanceof ApiError)) {
+        throw error;
+      }
+      return { ...cancellation, refund: null, refundPending: true };
+    }
   });
 }

@@ -1,63 +1,16 @@
-import { ApiError, assertIntegerCents, type AppEnv } from "@privesauna/shared";
-
 /**
- * Phase 2 Foundation Skeleton for @privesauna/payments.
- * Env-driven adapter boundary: local/sandbox uses StubPaymentAdapter;
- * Phase 5 wires Mollie Checkout, webhook pull-verification, refunds, and payouts.
+ * @privesauna/payments: Mollie provider (or deterministic stub), payment and refund
+ * flows, commission ledger, payouts, and Dutch invoice generation.
  */
-export interface CreateCheckoutInput {
-  bookingId: string;
-  amountCents: number;
-  description: string;
-  redirectUrl: string;
-  idempotencyKey: string;
-}
+export * from "./provider";
+export * from "./stub-provider";
+export * from "./mollie-provider";
+export * from "./ledger";
+export * from "./finance";
+export * from "./invoice-pdf";
+export * from "./storage";
 
-export interface CheckoutSessionResult {
-  provider: "stub" | "mollie";
-  externalPaymentId: string;
-  checkoutUrl: string;
-  status: "OPEN";
-}
-
-export interface PaymentProviderAdapter {
-  readonly provider: "stub" | "mollie";
-  createCheckout(input: CreateCheckoutInput): Promise<CheckoutSessionResult>;
-}
-
-export class StubPaymentAdapter implements PaymentProviderAdapter {
-  public readonly provider = "stub" as const;
-
-  async createCheckout(input: CreateCheckoutInput): Promise<CheckoutSessionResult> {
-    assertIntegerCents(input.amountCents, "amountCents");
-    return {
-      provider: "stub",
-      externalPaymentId: `tr_stub_${input.bookingId}`,
-      checkoutUrl: `${input.redirectUrl}?stubPayment=tr_stub_${input.bookingId}`,
-      status: "OPEN",
-    };
-  }
-}
-
-export function createPaymentAdapter(
-  env: Pick<AppEnv, "PAYMENTS_PROVIDER" | "MOLLIE_API_KEY">,
-): PaymentProviderAdapter {
-  if (env.PAYMENTS_PROVIDER === "stub") {
-    return new StubPaymentAdapter();
-  }
-  if (!env.MOLLIE_API_KEY) {
-    throw new ApiError(
-      500,
-      "INTERNAL_ERROR",
-      "MOLLIE_API_KEY is required when PAYMENTS_PROVIDER=mollie.",
-    );
-  }
-  throw new ApiError(
-    501,
-    "NOT_IMPLEMENTED",
-    "Mollie payment integration is scheduled for Phase 5.",
-  );
-}
+import { ApiError, type AppEnv } from "@privesauna/shared";
 
 /**
  * Object storage adapter contract (local filesystem vs Cloudflare R2 EU).

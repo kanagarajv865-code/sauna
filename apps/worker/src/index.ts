@@ -11,6 +11,11 @@ import {
   syncInboundConnection,
 } from "@privesauna/calendar-sync";
 import { checkDatabaseHealth, prisma } from "@privesauna/db";
+import {
+  createObjectStorageWriter,
+  createPaymentProvider,
+  reconcileStalePayments,
+} from "@privesauna/payments";
 import { getSwitchoverStatus, parseEnv } from "@privesauna/shared";
 import { parseRedisConnectionOptions, QUEUE_NAMES } from "./queues";
 
@@ -91,6 +96,21 @@ async function main() {
   const calendarOutboundQueue = new Queue(QUEUE_NAMES.CALENDAR_OUTBOUND, { connection });
   const calendarReconcileQueue = new Queue(QUEUE_NAMES.CALENDAR_RECONCILE, { connection });
   const calendarWatchRenewQueue = new Queue(QUEUE_NAMES.CALENDAR_WATCH_RENEW, { connection });
+  const paymentQueue = new Queue(QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR, { connection });
+
+  const paymentWorker = new Worker(
+    QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
+    async (job) => {
+      const result = await reconcileStalePayments({
+        provider: createPaymentProvider(env),
+        storage: createObjectStorageWriter(env),
+        olderThan: new Date(Date.now() - 15 * 60_000),
+      });
+      logJson("info", "payment_reconcile_tick_complete", { jobId: job.id, ...result });
+      return result;
+    },
+    { connection, concurrency: 1 },
+  );
 
   const healthWorker = new Worker(
     QUEUE_NAMES.HEALTH_PING,
@@ -238,6 +258,14 @@ async function main() {
     { name: "reap-expired-holds", data: { source: "booking-engine" } },
   );
 
+  if (env.PAYMENTS_PROVIDER === "mollie") {
+    await paymentQueue.upsertJobScheduler(
+      "payment-stale-reconcile",
+      { every: 5 * 60_000 },
+      { name: "reconcile-stale-payments", data: {} },
+    );
+  }
+
   // Outbox sweeper ensures guaranteed outbound propagation even if API couldn't reach Redis
   await calendarOutboundQueue.upsertJobScheduler(
     "calendar-outbox-sweeper",
@@ -274,9 +302,9 @@ async function main() {
       QUEUE_NAMES.CALENDAR_OUTBOUND,
       QUEUE_NAMES.CALENDAR_RECONCILE,
       QUEUE_NAMES.CALENDAR_WATCH_RENEW,
+      QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
     ],
     reservedQueues: [
-      QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
       QUEUE_NAMES.NOTIFICATIONS,
       QUEUE_NAMES.BILLING_PAYOUTS,
     ],
@@ -291,12 +319,14 @@ async function main() {
       calendarOutboundWorker.close(),
       calendarReconcileWorker.close(),
       calendarWatchRenewWorker.close(),
+      paymentWorker.close(),
       healthQueue.close(),
       holdReaperQueue.close(),
       calendarInboundQueue.close(),
       calendarOutboundQueue.close(),
       calendarReconcileQueue.close(),
       calendarWatchRenewQueue.close(),
+      paymentQueue.close(),
       prisma.$disconnect(),
     ]);
     logJson("info", "worker_shutdown_complete", { signal });
