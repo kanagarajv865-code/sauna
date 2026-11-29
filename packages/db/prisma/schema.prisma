@@ -49,7 +49,10 @@ enum PayoutSchedule {
   MONTHLY
 }
 
-// Phase 3+ scaffolding enums (tables added in Phases 3-5)
+// =============================================================================
+// Booking Engine & Calendar Health Enums (Phase 3)
+// =============================================================================
+
 enum AllocationKind {
   HOLD
   BOOKING
@@ -62,6 +65,70 @@ enum AllocationStatus {
   RELEASED
   EXPIRED
   CANCELLED
+}
+
+enum LocationStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  PAUSED
+  REJECTED
+}
+
+enum CancellationPolicyType {
+  FLEXIBLE
+  MODERATE
+  STRICT
+  CUSTOM
+}
+
+enum SuiteStatus {
+  DRAFT
+  ACTIVE
+  MAINTENANCE
+  ARCHIVED
+}
+
+enum HoldStatus {
+  ACTIVE
+  CONVERTED
+  EXPIRED
+  RELEASED
+}
+
+enum BookingSource {
+  WEB
+  PARTNER_MANUAL
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED_BY_CUSTOMER
+  CANCELLED_BY_PARTNER
+  CANCELLED_BY_ADMIN
+  COMPLETED
+  NO_SHOW
+  EXPIRED
+  REFUNDED
+}
+
+enum CalendarProvider {
+  GOOGLE
+  MICROSOFT
+  ICAL
+}
+
+enum CalendarAccessMode {
+  READ_WRITE
+  READ_ONLY
+}
+
+enum CalendarHealthStatus {
+  HEALTHY
+  DEGRADED
+  STALE
+  DISCONNECTED
 }
 
 // =============================================================================
@@ -88,6 +155,8 @@ model User {
   accounts           Account[]
   partnerMemberships PartnerMember[]
   auditLogs          AuditLog[]
+  bookingHolds       BookingHold[]
+  bookings           Booking[]
 
   @@index([platformRole])
   @@map("users")
@@ -164,8 +233,11 @@ model PartnerOrganization {
   createdAt             DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  members   PartnerMember[]
-  auditLogs AuditLog[]
+  members             PartnerMember[]
+  locations           Location[]
+  bookings            Booking[]
+  calendarConnections CalendarConnection[]
+  auditLogs           AuditLog[]
 
   @@index([status])
   @@map("partner_organizations")
@@ -186,6 +258,282 @@ model PartnerMember {
   @@unique([partnerOrgId, userId])
   @@index([userId])
   @@map("partner_members")
+}
+
+// =============================================================================
+// Locations, Suites (Resources), Schedules & Overrides (Phase 3)
+// =============================================================================
+
+model Location {
+  id                     String                                 @id @default(cuid())
+  partnerOrgId           String                                 @map("partner_org_id")
+  slug                   String                                 @unique
+  name                   String
+  status                 LocationStatus                         @default(DRAFT)
+  addressLine1           String                                 @map("address_line1")
+  postcode               String
+  city                   String
+  province               String?
+  countryCode            CountryCode                            @default(NL) @map("country_code")
+  latitude               Float?
+  longitude              Float?
+  geoPoint               Unsupported("geography(Point, 4326)")? @map("geo_point")
+  timezone               String                                 @default("Europe/Amsterdam")
+  cancellationPolicyType CancellationPolicyType                 @default(MODERATE) @map("cancellation_policy_type")
+  cancellationPolicyJson Json?                                  @map("cancellation_policy_json")
+  createdAt              DateTime                               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+  suites     Suite[]
+  bookings   Booking[]
+
+  @@index([partnerOrgId])
+  @@index([status, city])
+  @@map("locations")
+}
+
+model Suite {
+  id                            String      @id @default(cuid())
+  locationId                    String      @map("location_id")
+  slug                          String
+  name                          String
+  minGuests                     Int         @default(1) @map("min_guests")
+  maxGuests                     Int         @default(2) @map("max_guests")
+  includedGuests                Int         @default(2) @map("included_guests")
+  basePriceCents                Int         @map("base_price_cents")
+  extraGuestPriceCents          Int         @default(0) @map("extra_guest_price_cents")
+  minDurationMins               Int         @default(120) @map("min_duration_mins")
+  maxDurationMins               Int         @default(240) @map("max_duration_mins")
+  slotGranularityMins           Int         @default(30) @map("slot_granularity_mins")
+  prepBufferMins                Int         @default(0) @map("prep_buffer_mins")
+  cleaningBufferMins            Int         @default(30) @map("cleaning_buffer_mins")
+  allowCleaningAfterClose       Boolean     @default(true) @map("allow_cleaning_after_close")
+  minLeadTimeMins               Int         @default(60) @map("min_lead_time_mins")
+  maxAdvanceDays                Int         @default(180) @map("max_advance_days")
+  externalCalendarStalenessMins Int         @default(30) @map("external_calendar_staleness_mins")
+  status                        SuiteStatus @default(DRAFT)
+  createdAt                     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  location              Location                    @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  durationOptions       SuiteDurationOption[]
+  weeklySchedules       SuiteWeeklySchedule[]
+  availabilityOverrides SuiteAvailabilityOverride[]
+  dailyAvailability     SuiteDailyAvailability[]
+  calendarConnections   CalendarConnection[]
+  allocations           ResourceAllocation[]
+  bookingHolds          BookingHold[]
+  bookings              Booking[]
+
+  @@unique([locationId, slug])
+  @@index([locationId, status])
+  @@map("suites")
+}
+
+model SuiteDurationOption {
+  id                   String   @id @default(cuid())
+  suiteId              String   @map("suite_id")
+  durationMins         Int      @map("duration_mins")
+  priceCents           Int      @map("price_cents")
+  includedGuests       Int      @default(2) @map("included_guests")
+  extraGuestPriceCents Int      @default(0) @map("extra_guest_price_cents")
+  isActive             Boolean  @default(true) @map("is_active")
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite Suite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@unique([suiteId, durationMins])
+  @@map("suite_duration_options")
+}
+
+model SuiteWeeklySchedule {
+  id             String  @id @default(cuid())
+  suiteId        String  @map("suite_id")
+  dayOfWeek      Int     @map("day_of_week") // ISO weekday: 1 (Mon) .. 7 (Sun)
+  openLocalTime  String  @map("open_local_time") // HH:mm in location timezone
+  closeLocalTime String  @map("close_local_time") // HH:mm (or 24:00) in location timezone
+  isClosed       Boolean @default(false) @map("is_closed")
+
+  suite Suite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@unique([suiteId, dayOfWeek])
+  @@map("suite_weekly_schedules")
+}
+
+model SuiteAvailabilityOverride {
+  id             String   @id @default(cuid())
+  suiteId        String   @map("suite_id")
+  localDate      DateTime @map("local_date") @db.Date
+  openLocalTime  String?  @map("open_local_time")
+  closeLocalTime String?  @map("close_local_time")
+  isClosed       Boolean  @default(false) @map("is_closed")
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite Suite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@unique([suiteId, localDate])
+  @@map("suite_availability_overrides")
+}
+
+model SuiteDailyAvailability {
+  id                 String    @id @default(cuid())
+  suiteId            String    @map("suite_id")
+  localDate          DateTime  @map("local_date") @db.Date
+  isBookable         Boolean   @default(false) @map("is_bookable")
+  earliestStartUtc   DateTime? @map("earliest_start_utc") @db.Timestamptz(6)
+  availableSlotCount Int       @default(0) @map("available_slot_count")
+  minPriceCents      Int?      @map("min_price_cents")
+  recomputedAt       DateTime  @default(now()) @map("recomputed_at") @db.Timestamptz(6)
+
+  suite Suite @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@unique([suiteId, localDate])
+  @@index([localDate, isBookable])
+  @@map("suite_daily_availability")
+}
+
+// Minimal calendar connection health model used by Phase 3 fail-closed gate;
+// OAuth tokens, sync cursors, and adapters extend this in Phase 4.
+model CalendarConnection {
+  id                     String               @id @default(cuid())
+  partnerOrgId           String               @map("partner_org_id")
+  suiteId                String               @map("suite_id")
+  provider               CalendarProvider
+  accessMode             CalendarAccessMode   @map("access_mode")
+  externalCalendarName   String?              @map("external_calendar_name")
+  applyBuffersToExternal Boolean              @default(true) @map("apply_buffers_to_external")
+  healthStatus           CalendarHealthStatus @default(HEALTHY) @map("health_status")
+  lastSyncedAt           DateTime?            @map("last_synced_at") @db.Timestamptz(6)
+  lastErrorCode          String?              @map("last_error_code")
+  lastErrorMessage       String?              @map("last_error_message")
+  createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+  suite      Suite               @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+
+  @@index([suiteId, healthStatus])
+  @@map("calendar_connections")
+}
+
+// =============================================================================
+// Authoritative Allocations (GiST EXCLUDE), Holds & Bookings (Phase 3)
+// =============================================================================
+
+model BookingHold {
+  id                  String     @id @default(cuid())
+  suiteId             String     @map("suite_id")
+  userId              String?    @map("user_id")
+  sessionTokenHash    String?    @map("session_token_hash")
+  idempotencyKey      String     @unique @map("idempotency_key")
+  guestStartUtc       DateTime   @map("guest_start_utc") @db.Timestamptz(6)
+  guestEndUtc         DateTime   @map("guest_end_utc") @db.Timestamptz(6)
+  effectiveStartUtc   DateTime   @map("effective_start_utc") @db.Timestamptz(6)
+  effectiveEndUtc     DateTime   @map("effective_end_utc") @db.Timestamptz(6)
+  durationMins        Int        @map("duration_mins")
+  guestCount          Int        @map("guest_count")
+  totalCents          Int        @map("total_cents")
+  pricingSnapshotJson Json       @map("pricing_snapshot_json")
+  expiresAtUtc        DateTime   @map("expires_at_utc") @db.Timestamptz(6)
+  maxExpiresAtUtc     DateTime   @map("max_expires_at_utc") @db.Timestamptz(6)
+  status              HoldStatus @default(ACTIVE)
+  releaseReason       String?    @map("release_reason")
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite      Suite               @relation(fields: [suiteId], references: [id], onDelete: Restrict)
+  user       User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  allocation ResourceAllocation?
+  booking    Booking?
+
+  @@index([suiteId, status, expiresAtUtc])
+  @@map("booking_holds")
+}
+
+model Booking {
+  id                             String        @id @default(cuid())
+  bookingNumber                  String        @unique @map("booking_number")
+  suiteId                        String        @map("suite_id")
+  locationId                     String        @map("location_id")
+  partnerOrgId                   String        @map("partner_org_id")
+  customerId                     String?       @map("customer_id")
+  customerName                   String        @map("customer_name")
+  customerEmail                  String        @map("customer_email")
+  customerPhone                  String?       @map("customer_phone")
+  source                         BookingSource @default(WEB)
+  status                         BookingStatus @default(PENDING_PAYMENT)
+  guestStartUtc                  DateTime      @map("guest_start_utc") @db.Timestamptz(6)
+  guestEndUtc                    DateTime      @map("guest_end_utc") @db.Timestamptz(6)
+  effectiveStartUtc              DateTime      @map("effective_start_utc") @db.Timestamptz(6)
+  effectiveEndUtc                DateTime      @map("effective_end_utc") @db.Timestamptz(6)
+  durationMins                   Int           @map("duration_mins")
+  guestCount                     Int           @map("guest_count")
+  subtotalCents                  Int           @map("subtotal_cents")
+  extrasCents                    Int           @default(0) @map("extras_cents")
+  discountCents                  Int           @default(0) @map("discount_cents")
+  vatCents                       Int           @map("vat_cents")
+  totalCents                     Int           @map("total_cents")
+  cancellationPolicySnapshotJson Json          @map("cancellation_policy_snapshot_json")
+  idempotencyKey                 String        @unique @map("idempotency_key")
+  holdId                         String?       @unique @map("hold_id")
+  createdAt                      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite         Suite                  @relation(fields: [suiteId], references: [id], onDelete: Restrict)
+  location      Location               @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  partnerOrg    PartnerOrganization    @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
+  customer      User?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  hold          BookingHold?           @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  allocation    ResourceAllocation?
+  statusHistory BookingStatusHistory[]
+
+  @@index([suiteId, guestStartUtc])
+  @@index([partnerOrgId, status])
+  @@index([customerId, createdAt])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id          String         @id @default(cuid())
+  bookingId   String         @map("booking_id")
+  fromStatus  BookingStatus? @map("from_status")
+  toStatus    BookingStatus  @map("to_status")
+  actorUserId String?        @map("actor_user_id")
+  reason      String?
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model ResourceAllocation {
+  id                String                   @id @default(cuid())
+  suiteId           String                   @map("suite_id")
+  kind              AllocationKind
+  status            AllocationStatus         @default(ACTIVE)
+  guestStartUtc     DateTime                 @map("guest_start_utc") @db.Timestamptz(6)
+  guestEndUtc       DateTime                 @map("guest_end_utc") @db.Timestamptz(6)
+  occupiedRange     Unsupported("tstzrange") @map("occupied_range")
+  holdId            String?                  @unique @map("hold_id")
+  bookingId         String?                  @unique @map("booking_id")
+  manualBlockReason String?                  @map("manual_block_reason")
+  createdByUserId   String?                  @map("created_by_user_id")
+  expiresAtUtc      DateTime?                @map("expires_at_utc") @db.Timestamptz(6)
+  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite   Suite        @relation(fields: [suiteId], references: [id], onDelete: Restrict)
+  hold    BookingHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([suiteId, status])
+  @@map("resource_allocations")
 }
 
 // =============================================================================

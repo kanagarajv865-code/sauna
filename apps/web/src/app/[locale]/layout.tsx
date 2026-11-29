@@ -6,7 +6,7 @@ import { routing } from "@/i18n/routing";
 import "../globals.css";
 
 export const metadata: Metadata = {
-  title: "Privesauna — De beste privé sauna voor de beste prijs",
+  title: "EigenSauna — De beste privé sauna voor de beste prijs",
   description:
     "De beste privé sauna voor de beste prijs, eenvoudig online geboekt. Live suite-beschikbaarheid en transparante all-in prijzen.",
 };

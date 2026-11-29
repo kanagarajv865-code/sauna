@@ -7,7 +7,7 @@ import { parseEnv } from "@privesauna/shared";
 const env = parseEnv();
 
 export const auth = betterAuth({
-  appName: "Privesauna",
+  appName: "EigenSauna",
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
   database: prismaAdapter(prisma, {

@@ -14,7 +14,10 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
-    "@privesauna/shared": "workspace:*"
+    "@privesauna/db": "workspace:*",
+    "@privesauna/shared": "workspace:*",
+    "ioredis": "^5.6.0",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "typescript": "^5.8.2"

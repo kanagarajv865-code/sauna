@@ -41,7 +41,7 @@ const EnvSchema = z.object({
   MOLLIE_WEBHOOK_URL: z.string().optional(),
 
   EMAIL_PROVIDER: EmailProviderSchema.default("console"),
-  EMAIL_FROM: z.string().default("Privesauna <no-reply@privesauna.local>"),
+  EMAIL_FROM: z.string().default("EigenSauna <no-reply@eigensauna.local>"),
   POSTMARK_SERVER_TOKEN: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
 

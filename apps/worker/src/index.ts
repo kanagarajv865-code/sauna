@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
+import { reapExpiredHolds } from "@privesauna/booking-engine";
 import { checkDatabaseHealth, prisma } from "@privesauna/db";
 import { getSwitchoverStatus, parseEnv } from "@privesauna/shared";
 import { parseRedisConnectionOptions, QUEUE_NAMES } from "./queues";
@@ -14,7 +15,7 @@ if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
 function logJson(level: "info" | "warn" | "error", event: string, data?: Record<string, unknown>) {
   const payload = {
     ts: new Date().toISOString(),
-    service: "privesauna-worker",
+    service: "eigensauna-worker",
     level,
     event,
     ...(data ?? {}),
@@ -94,15 +95,17 @@ async function main() {
     { connection, concurrency: 2 },
   );
 
-  // Phase 3+ placeholder worker shell — does not run booking logic yet.
   const holdReaperWorker = new Worker(
     QUEUE_NAMES.HOLD_EXPIRY_REAPER,
     async (job) => {
-      logJson("info", "hold_reaper_stub_tick", {
+      const result = await reapExpiredHolds({ client: prisma });
+      logJson("info", "hold_reaper_tick_complete", {
         jobId: job.id,
-        note: "Phase 3 booking engine will reap expired holds here.",
+        expiredHoldCount: result.expiredHoldCount,
+        expiredBookingCount: result.expiredBookingCount,
+        refreshedSuiteDates: result.refreshedSuiteDates,
       });
-      return { reaped: 0, stub: true };
+      return result;
     },
     { connection, concurrency: 1 },
   );
@@ -114,9 +117,9 @@ async function main() {
   );
 
   await holdReaperQueue.upsertJobScheduler(
-    "hold-reaper-placeholder",
+    "hold-expiry-reaper-schedule",
     { every: 60_000 },
-    { name: "reap-expired-holds", data: { stub: true } },
+    { name: "reap-expired-holds", data: { source: "booking-engine" } },
   );
 
   logJson("info", "worker_ready", {

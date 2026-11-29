@@ -1,6 +1,6 @@
 {
   "brand": {
-    "name": "Privesauna",
+    "name": "EigenSauna",
     "tagline": "Die beste Privatsauna zum besten Preis, einfach online gebucht.",
     "mainCta": "Finde deine perfekte Privatsauna"
   },
@@ -30,10 +30,10 @@
     "pillar2Body": "Sofort der vollständige Endpreis inklusive zusätzlicher Gäste, Dauer und MwSt. — ohne versteckte Gebühren.",
     "pillar3Title": "Verifizierte Ruhe & Hygiene",
     "pillar3Body": "Klare Stornierungsregeln pro Standort, direkte Kalendersynchronisation und ausschließlich verifizierte Bewertungen.",
-    "footerNote": "Privesauna — Phase 2 Foundation (lokales Entwicklungs- und Sandbox-Profil)."
+    "footerNote": "EigenSauna — Phase 2 Foundation (lokales Entwicklungs- und Sandbox-Profil)."
   },
   "auth": {
-    "title": "Bei Privesauna anmelden",
+    "title": "Bei EigenSauna anmelden",
     "subtitle": "Melde dich als Kunde, Saunapartner oder Plattform-Admin an, um geschützte Bereiche zu öffnen.",
     "registerTitle": "Neues Konto erstellen",
     "registerSubtitle": "Erstelle ein Kundenkonto. Partner- und Admin-Rechte werden per RBAC in PostgreSQL vergeben.",
