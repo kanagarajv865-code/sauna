@@ -133,5 +133,141 @@
     "databaseHeading": "PostgreSQL-Erweiterungen & Status",
     "auditHeading": "Aktuelle Audit-Ereignisse",
     "emptyAudit": "Noch keine Audit-Einträge vorhanden."
+  },
+  "checkoutTrust": {
+    "kicker": "Sichere Buchung · EigenSauna",
+    "stepsAria": "Buchungsfortschritt",
+    "step1": "Suite & Zeitfenster",
+    "step2": "Daten & Übersicht",
+    "step3": "Zahlung & Bestätigung",
+    "guaranteePrivate": "100 % privat für euch",
+    "guaranteeNoFees": "0 € Buchungs- & Zahlungsgebühren",
+    "guaranteeInstant": "Sofortige Bestätigung nach Zahlung",
+    "countdown": {
+      "label": "Reserviertes Zeitfenster",
+      "calmTitle": "Dein Zeitfenster ist exklusiv für dich blockiert",
+      "calmBody": "Niemand sonst kann diese Suite jetzt buchen. Schließe in Ruhe deine Angaben und die Zahlung ab.",
+      "soonTitle": "Weniger als 3 Minuten für dieses Zeitfenster",
+      "soonBody": "Schließe deine Buchung bald ab, damit das Zeitfenster für dich reserviert bleibt.",
+      "urgentTitle": "Letzte Minute — bitte jetzt abschließen",
+      "urgentBody": "Bei 00:00 läuft die Reservierung automatisch ab und die Suite wird wieder freigegeben.",
+      "expiredTitle": "Dieses Zeitfenster ist abgelaufen",
+      "expiredBody": "Keine Sorge: Es wurde nichts abgebucht. Wähle einfach ein neues freies Zeitfenster auf der Standortseite.",
+      "expiredCardBody": "Die Reservierungszeit für {suite} bei {location} ist abgelaufen. Du kannst direkt ein neues freies Zeitfenster wählen.",
+      "chooseNewSlot": "Neues Zeitfenster wählen",
+      "announceRemaining": "Noch {time} verbleibend für deine Buchung.",
+      "announceExpired": "Dein reserviertes Zeitfenster ist abgelaufen."
+    },
+    "form": {
+      "title": "Deine Angaben",
+      "subtitle": "Deine Buchungsnummer, MwSt.-Rechnung und Anreisehinweise senden wir direkt an diese E-Mail-Adresse.",
+      "nameLabel": "Vollständiger Name *",
+      "namePlaceholder": "Vor- und Nachname",
+      "emailLabel": "E-Mail-Adresse *",
+      "emailPlaceholder": "name@beispiel.de",
+      "phoneLabel": "Telefonnummer (optional)",
+      "phonePlaceholder": "+31 6 12345678",
+      "phoneHint": "Wird vom Standort nur bei kurzfristigen Hinweisen am Anreisetag genutzt.",
+      "notesLabel": "Hinweise für den Standort (optional)",
+      "notesPlaceholder": "z. B. besonderer Anlass oder Frage zur Ankunft",
+      "termsPrefix": "Ich stimme den Bedingungen von EigenSauna und den Stornierungsregeln von",
+      "termsRequired": "Bitte bestätige die Bedingungen und Stornierungsregeln, um fortzufahren.",
+      "submitLoading": "Weiterleitung zur sicheren Zahlung...",
+      "submitDeposit": "Anzahlung bezahlen ({amount})",
+      "submitFull": "Sicher bezahlen ({amount})",
+      "releaseHold": "Zeitfenster freigeben",
+      "releasingHold": "Wird freigegeben...",
+      "alreadyBookedBadge": "Buchung erstellt",
+      "alreadyBookedTitle": "Buchung {number}",
+      "alreadyBookedBody": "Dieses Zeitfenster wurde bereits in eine Buchung umgewandelt ({status}).",
+      "goToBooking": "Zum Buchungsstatus",
+      "loadingTitle": "Reserviertes Zeitfenster wird geladen..."
+    },
+    "summary": {
+      "badge": "Komplett-Übersicht",
+      "arrival": "Ankunft",
+      "duration": "Dauer",
+      "hoursUnit": "{hours} Std.",
+      "guests": "Gäste",
+      "guestSingular": "1 Person",
+      "guestPlural": "{count} Personen",
+      "basePrice": "Suite-Grundpreis",
+      "extraGuests": "Zusätzliche Gäste",
+      "extras": "Gewählte Extras",
+      "discount": "Rabatt",
+      "bookingFee": "Buchungs- & Zahlungsgebühren",
+      "bookingFeeFree": "0,00 €",
+      "totalLabel": "Gesamtpreis inkl. allem",
+      "vatIncluded": "Inklusive {vat} MwSt. (21 %) · keine versteckten Kosten",
+      "depositNow": "Jetzt fällig ({percent} % Anzahlung)",
+      "remainingLater": "Restbetrag später oder vor Ort",
+      "cleaningBufferNote": "Inklusive garantierter Reinigungs- und Ruhezeit zwischen allen Gästen."
+    },
+    "cancellation": {
+      "heading": "Stornierungsregeln & Zeitplan",
+      "policyFlexible": "Flexibel stornierbar",
+      "policyModerate": "Moderate Stornierungsregeln",
+      "policyStrict": "Strenge Stornierungsregeln",
+      "policyCustom": "Standortspezifische Stornierungsregeln",
+      "currentBadge": "Gilt jetzt",
+      "passedBadge": "Abgelaufen",
+      "tierFullTitle": "100 % kostenlos stornieren",
+      "tierFullUntil": "Bis {cutoff} (MEZ/MESZ)",
+      "tierPartialTitle": "{percent} % Rückerstattung",
+      "tierPartialUntil": "Bis {cutoff} (MEZ/MESZ)",
+      "tierNoneTitle": "Keine Erstattung mehr",
+      "tierNoneAfter": "Nach {cutoff} (MEZ/MESZ)",
+      "lastMinuteNotice": "Da deine Ankunft kurz bevorsteht, ist die kostenlose Stornierungsfrist bereits verstrichen.",
+      "partnerGuarantee": "Muss der Standort stornieren, erhältst du immer 100 % zurück."
+    },
+    "payments": {
+      "heading": "Sicher bezahlen über Mollie",
+      "sslBadge": "256-Bit SSL",
+      "reassurance": "Bezahle sicher über deine eigene Bank. Deine Reservierung wird direkt bestätigt — ohne zusätzliche Zahlungsgebühren.",
+      "idealLabel": "iDEAL",
+      "bancontactLabel": "Bancontact",
+      "cardLabel": "Visa / Mastercard",
+      "applePayLabel": "Apple Pay",
+      "noSurcharge": "0,00 € Transaktionsgebühr · Sofortige Bestätigung & MwSt.-Rechnung"
+    },
+    "errors": {
+      "noChargeReassurance": "Es wurde nichts von deinem Konto abgebucht.",
+      "retryCta": "Erneut versuchen",
+      "chooseSlotCta": "Anderes Zeitfenster wählen",
+      "signInCta": "Anmelden",
+      "browseCta": "Zurück zur Suche",
+      "hold_expired": {
+        "title": "Dein Zeitfenster ist abgelaufen",
+        "body": "Die 12-minütige Reservierungszeit ist verstrichen, sodass die Suite automatisch wieder freigegeben wurde."
+      },
+      "slot_unavailable": {
+        "title": "Dieses Zeitfenster ist nicht mehr verfügbar",
+        "body": "Die Verfügbarkeit dieser Suite hat sich gerade geändert. Wähle einfach ein anderes freies Zeitfenster."
+      },
+      "session_access": {
+        "title": "Sitzung nicht erkannt",
+        "body": "Wir konnten dieses Zeitfenster nicht deiner Browsersitzung zuordnen. Melde dich an oder starte erneut auf der Standortseite."
+      },
+      "hold_not_found": {
+        "title": "Zeitfenster nicht gefunden",
+        "body": "Dieser Buchungslink ist ungültig oder wurde bereits freigegeben."
+      },
+      "rate_limited": {
+        "title": "Bitte kurz warten",
+        "body": "Es wurden kurz hintereinander zu viele Anfragen gesendet. Warte einige Sekunden und versuche es erneut."
+      },
+      "payment_provider": {
+        "title": "Zahlungsseite konnte nicht geöffnet werden",
+        "body": "Die Verbindung zu unserem Zahlungspartner Mollie war kurz unterbrochen. Deine Angaben bleiben erhalten — bitte versuche es erneut."
+      },
+      "network": {
+        "title": "Verbindung unterbrochen",
+        "body": "Prüfe deine Internetverbindung und versuche es erneut. Deine eingegebenen Daten bleiben erhalten."
+      },
+      "generic": {
+        "title": "Abschluss momentan nicht möglich",
+        "body": "Bei der Verarbeitung ist etwas Unerwartetes passiert. Bitte versuche es noch einmal."
+      }
+    }
   }
 }

@@ -12,6 +12,12 @@ import {
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import {
+  CheckoutErrorRecovery,
+  CheckoutStepHeader,
+  PaymentTrustReassurance,
+} from "@/components/storefront/checkout-trust-chrome";
+import { classifyCheckoutError } from "@/lib/checkout-trust";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
@@ -210,24 +216,19 @@ export function BookingStatusView({
   }
 
   if (error || !data) {
+    const classified = classifyCheckoutError({
+      status: error?.toLowerCase().includes("toegang") ? 403 : 404,
+      message: error ?? undefined,
+      stage: "load",
+    });
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16">
-        <Card>
-          <CardHeader>
-            <CardTitle>Boeking niet toegankelijk</CardTitle>
-            <CardDescription>
-              {error ?? "Log in met het account waarmee deze boeking is geplaatst."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex gap-3">
-            <Button asChild>
-              <Link href="/inloggen">Inloggen</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/zoeken">Terug naar zoeken</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <CheckoutStepHeader currentStep={3} />
+        <CheckoutErrorRecovery
+          error={classified}
+          variant="card"
+          onRetry={() => void loadBooking()}
+        />
       </div>
     );
   }
@@ -255,6 +256,7 @@ export function BookingStatusView({
 
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
+      <CheckoutStepHeader currentStep={3} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <Badge tone={badge.tone}>{badge.label}</Badge>
@@ -338,6 +340,8 @@ export function BookingStatusView({
                 Simuleer mislukt
               </Button>
             </div>
+
+            <PaymentTrustReassurance compact />
           </CardContent>
         </Card>
       ) : null}

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -14,7 +15,19 @@ import {
 } from "@privesauna/ui";
 import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
 import { Link, useRouter } from "@/i18n/navigation";
-import { CANCELLATION_POLICY_SUMMARY } from "@/lib/storefront-shared";
+import {
+  AllInPricingSummary,
+  CancellationTimelineCard,
+  CheckoutErrorRecovery,
+  CheckoutStepHeader,
+  HoldCountdownBanner,
+  PaymentTrustReassurance,
+} from "@/components/storefront/checkout-trust-chrome";
+import {
+  buildAllInPricingSummary,
+  classifyCheckoutError,
+  type ClassifiedCheckoutError,
+} from "@/lib/checkout-trust";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
@@ -37,19 +50,13 @@ interface HoldPayload {
     baseDurationPriceCents?: number;
     extraGuestsCents?: number;
     extrasCents?: number;
+    discountCents?: number;
     vatCents?: number;
     totalCents?: number;
   };
   expiresAtUtc: string;
   remainingSeconds: number;
   booking: { id: string; bookingNumber: string; status: string } | null;
-}
-
-function formatCountdown(seconds: number): string {
-  const s = Math.max(0, seconds);
-  const mins = Math.floor(s / 60);
-  const secs = s % 60;
-  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
 export function CheckoutFunnel({
@@ -60,22 +67,32 @@ export function CheckoutFunnel({
   initialUser: { name: string; email: string } | null;
 }) {
   const router = useRouter();
+  const t = useTranslations("checkoutTrust");
+
   const [hold, setHold] = React.useState<HoldPayload | null>(null);
   const [remainingSeconds, setRemainingSeconds] = React.useState<number>(0);
+  const [holdTotalSeconds, setHoldTotalSeconds] = React.useState<number>(720);
+  const deadlineMsRef = React.useRef<number | null>(null);
+
   const [loading, setLoading] = React.useState<boolean>(true);
-  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
+  const [reloadTick, setReloadTick] = React.useState<number>(0);
 
   const [customerName, setCustomerName] = React.useState<string>(initialUser?.name ?? "");
   const [customerEmail, setCustomerEmail] = React.useState<string>(initialUser?.email ?? "");
   const [customerPhone, setCustomerPhone] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [acceptedTerms, setAcceptedTerms] = React.useState<boolean>(false);
+  const [termsValidationError, setTermsValidationError] = React.useState<boolean>(false);
   const [submitting, setSubmitting] = React.useState<boolean>(false);
   const [releasing, setReleasing] = React.useState<boolean>(false);
-  const [submitError, setSubmitError] = React.useState<string | null>(null);
+  const [submitError, setSubmitError] = React.useState<ClassifiedCheckoutError | null>(null);
 
   React.useEffect(() => {
     let active = true;
+    setLoading(true);
+    setLoadError(null);
+
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
 
@@ -84,23 +101,41 @@ export function CheckoutFunnel({
       headers: token ? { "x-session-token": token } : {},
     })
       .then(async (res) => {
-        const json = (await res.json()) as {
+        const json = (await res.json().catch(() => ({}))) as {
           hold?: HoldPayload;
-          error?: { message?: string };
+          error?: { code?: string; message?: string };
         };
         if (!res.ok || !json.hold) {
-          throw new Error(json.error?.message ?? "Tijdslot kon niet worden geladen.");
+          throw {
+            status: res.status,
+            code: json.error?.code,
+            message: json.error?.message,
+          };
         }
         return json.hold;
       })
       .then((loaded) => {
         if (!active) return;
+        const safeRemaining = Math.max(0, Math.floor(loaded.remainingSeconds));
+        deadlineMsRef.current = Date.now() + safeRemaining * 1000;
         setHold(loaded);
-        setRemainingSeconds(loaded.remainingSeconds);
+        setRemainingSeconds(safeRemaining);
+        setHoldTotalSeconds(Math.max(720, safeRemaining));
       })
-      .catch((err) => {
+      .catch((err: unknown) => {
         if (!active) return;
-        setLoadError(err instanceof Error ? err.message : "Tijdslot niet gevonden.");
+        const shaped =
+          err && typeof err === "object"
+            ? (err as { status?: number; code?: string; message?: string })
+            : {};
+        setLoadError(
+          classifyCheckoutError({
+            status: shaped.status,
+            code: shaped.code,
+            message: err instanceof Error ? err.message : shaped.message,
+            stage: "load",
+          }),
+        );
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -109,13 +144,15 @@ export function CheckoutFunnel({
     return () => {
       active = false;
     };
-  }, [holdId]);
+  }, [holdId, reloadTick]);
 
   React.useEffect(() => {
     if (!hold || hold.status !== "ACTIVE") return;
-    const expiresMs = new Date(hold.expiresAtUtc).getTime();
+    const deadlineMs =
+      deadlineMsRef.current ?? new Date(hold.expiresAtUtc).getTime();
+
     const timer = window.setInterval(() => {
-      const next = Math.max(0, Math.floor((expiresMs - Date.now()) / 1000));
+      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
       setRemainingSeconds(next);
       if (next <= 0) {
         setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
@@ -125,14 +162,14 @@ export function CheckoutFunnel({
     return () => window.clearInterval(timer);
   }, [hold]);
 
-  async function handleCheckoutSubmit(event: React.FormEvent) {
-    event.preventDefault();
+  async function submitCheckout() {
     if (!hold || hold.status !== "ACTIVE") return;
     if (!acceptedTerms) {
-      setSubmitError("Ga akkoord met de voorwaarden en het annuleringsbeleid om verder te gaan.");
+      setTermsValidationError(true);
       return;
     }
 
+    setTermsValidationError(false);
     setSubmitting(true);
     setSubmitError(null);
 
@@ -157,12 +194,23 @@ export function CheckoutFunnel({
           ...(sessionToken ? { sessionToken } : {}),
         }),
       });
-      const bookingJson = (await bookingRes.json()) as {
+      const bookingJson = (await bookingRes.json().catch(() => ({}))) as {
         booking?: { id: string; bookingNumber: string };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!bookingRes.ok || !bookingJson.booking) {
-        throw new Error(bookingJson.error?.message ?? "Boeking aanmaken mislukt.");
+        const classified = classifyCheckoutError({
+          status: bookingRes.status,
+          code: bookingJson.error?.code,
+          message: bookingJson.error?.message,
+          stage: "booking",
+        });
+        if (classified.kind === "hold_expired") {
+          setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
+          setRemainingSeconds(0);
+        }
+        setSubmitError(classified);
+        return;
       }
 
       const paymentRes = await fetch(`/api/v1/bookings/${bookingJson.booking.id}/payments`, {
@@ -173,12 +221,20 @@ export function CheckoutFunnel({
         },
         body: JSON.stringify(sessionToken ? { sessionToken } : {}),
       });
-      const paymentJson = (await paymentRes.json()) as {
+      const paymentJson = (await paymentRes.json().catch(() => ({}))) as {
         payment?: { id: string; checkoutUrl: string | null };
-        error?: { message?: string };
+        error?: { code?: string; message?: string };
       };
       if (!paymentRes.ok || !paymentJson.payment) {
-        throw new Error(paymentJson.error?.message ?? "Betaling starten mislukt.");
+        setSubmitError(
+          classifyCheckoutError({
+            status: paymentRes.status,
+            code: paymentJson.error?.code,
+            message: paymentJson.error?.message,
+            stage: "payment",
+          }),
+        );
+        return;
       }
 
       if (paymentJson.payment.checkoutUrl) {
@@ -187,10 +243,20 @@ export function CheckoutFunnel({
         router.push(`/boekingen/${bookingJson.booking.id}`);
       }
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : "Afrekenen mislukt.");
+      setSubmitError(
+        classifyCheckoutError({
+          message: err instanceof Error ? err.message : undefined,
+          stage: "booking",
+        }),
+      );
     } finally {
       setSubmitting(false);
     }
+  }
+
+  function handleCheckoutSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    void submitCheckout();
   }
 
   async function handleReleaseHold() {
@@ -206,6 +272,13 @@ export function CheckoutFunnel({
         headers: token ? { "x-session-token": token } : {},
       });
       router.push(`/sauna/${hold.locationSlug}`);
+    } catch (err) {
+      setSubmitError(
+        classifyCheckoutError({
+          message: err instanceof Error ? err.message : undefined,
+          stage: "release",
+        }),
+      );
     } finally {
       setReleasing(false);
     }
@@ -213,46 +286,59 @@ export function CheckoutFunnel({
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-16 text-center text-sm text-ink-muted">
-        Gereserveerd tijdslot wordt geladen...
+      <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+        <CheckoutStepHeader currentStep={2} />
+        <div
+          className="space-y-4 rounded-2xl border border-border bg-surface/60 p-8"
+          aria-busy="true"
+        >
+          <p className="text-sm font-medium text-charcoal">{t("form.loadingTitle")}</p>
+          <div className="h-3 w-2/3 animate-pulse rounded bg-surface-muted motion-reduce:animate-none" />
+          <div className="h-3 w-1/2 animate-pulse rounded bg-surface-muted motion-reduce:animate-none" />
+        </div>
       </div>
     );
   }
 
   if (loadError || !hold) {
+    const fallbackError =
+      loadError ??
+      classifyCheckoutError({
+        status: 404,
+        code: "NOT_FOUND",
+        stage: "load",
+      });
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16">
-        <Card>
-          <CardHeader>
-            <CardTitle>Tijdslot niet beschikbaar</CardTitle>
-            <CardDescription>{loadError ?? "Dit tijdslot bestaat niet meer."}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button asChild>
-              <Link href="/zoeken">Terug naar zoeken</Link>
-            </Button>
-          </CardContent>
-        </Card>
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <CheckoutStepHeader currentStep={2} />
+        <CheckoutErrorRecovery
+          error={fallbackError}
+          variant="card"
+          onRetry={() => setReloadTick((prev) => prev + 1)}
+        />
       </div>
     );
   }
 
   if (hold.booking) {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-16">
+      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+        <CheckoutStepHeader currentStep={3} />
         <Card>
           <CardHeader>
             <Badge tone="sage" className="w-fit">
-              Boeking aangemaakt
+              {t("form.alreadyBookedBadge")}
             </Badge>
-            <CardTitle>Boeking {hold.booking.bookingNumber}</CardTitle>
+            <CardTitle>
+              {t("form.alreadyBookedTitle", { number: hold.booking.bookingNumber })}
+            </CardTitle>
             <CardDescription>
-              Dit tijdslot is al omgezet in een boeking ({hold.booking.status}).
+              {t("form.alreadyBookedBody", { status: hold.booking.status })}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <Button asChild>
-              <Link href={`/boekingen/${hold.booking.id}`}>Ga naar boekingsstatus</Link>
+              <Link href={`/boekingen/${hold.booking.id}`}>{t("form.goToBooking")}</Link>
             </Button>
           </CardContent>
         </Card>
@@ -261,215 +347,215 @@ export function CheckoutFunnel({
   }
 
   const isExpired = hold.status !== "ACTIVE" || remainingSeconds <= 0;
-  const policy =
-    CANCELLATION_POLICY_SUMMARY[hold.cancellationPolicyType] ??
-    CANCELLATION_POLICY_SUMMARY.MODERATE!;
-  const depositDueCents =
-    hold.depositBps > 0 ? Math.round((hold.totalCents * hold.depositBps) / 10_000) : 0;
+  const pricingSummary = buildAllInPricingSummary({
+    pricing: hold.pricing,
+    totalCents: hold.totalCents,
+    depositBps: hold.depositBps,
+  });
+
+  const hoursFormatted =
+    hold.durationMins % 60 === 0
+      ? String(hold.durationMins / 60)
+      : (hold.durationMins / 60).toFixed(1).replace(".", ",");
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
-      <div
-        className={`mb-6 flex flex-col gap-2 rounded-xl border px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${
-          isExpired
-            ? "border-terracotta/50 bg-terracotta-soft"
-            : remainingSeconds < 120
-              ? "border-ochre/60 bg-ochre-soft"
-              : "border-bronze/40 bg-bronze-soft/60"
-        }`}
-      >
-        <div>
-          <p className="text-sm font-medium text-charcoal">
-            {isExpired
-              ? "Dit tijdslot is verlopen en weer vrijgegeven"
-              : "Jouw tijdslot is exclusief voor jou vastgehouden"}
-          </p>
-          <p className="text-xs text-charcoal-soft">
-            {isExpired
-              ? "Kies opnieuw een vrij moment op de locatiepagina."
-              : "Rond je gegevens en betaling af voordat de timer afloopt."}
-          </p>
-        </div>
-        <div className="type-numeric font-mono text-2xl font-semibold tracking-tight text-charcoal" aria-live="polite">
-          {formatCountdown(remainingSeconds)}
-        </div>
-      </div>
+      <CheckoutStepHeader currentStep={2} />
+
+      <HoldCountdownBanner
+        remainingSeconds={isExpired ? 0 : remainingSeconds}
+        totalSeconds={holdTotalSeconds}
+      />
 
       {isExpired ? (
         <Card>
           <CardContent className="flex flex-col items-start gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-charcoal-soft">
-              De reserveringstijd voor {hold.suiteName} bij {hold.locationName} is verstreken.
+              {t("countdown.expiredCardBody", {
+                suite: hold.suiteName,
+                location: hold.locationName,
+              })}
             </p>
             <Button asChild>
-              <Link href={`/sauna/${hold.locationSlug}`}>Kies een nieuw tijdslot</Link>
+              <Link href={`/sauna/${hold.locationSlug}`}>
+                {t("countdown.chooseNewSlot")}
+              </Link>
             </Button>
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-2xl">Jouw gegevens</CardTitle>
-              <CardDescription>
-                Je ontvangt direct je boekingsnummer en bevestiging op dit e-mailadres.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <form onSubmit={handleCheckoutSubmit} className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="checkout-name">Volledige naam *</Label>
-                  <Input
-                    id="checkout-name"
-                    required
-                    minLength={2}
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                    placeholder="Voor- en achternaam"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="checkout-email">E-mailadres *</Label>
-                  <Input
-                    id="checkout-email"
-                    type="email"
-                    required
-                    value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
-                    placeholder="naam@voorbeeld.nl"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="checkout-phone">Telefoonnummer (optioneel)</Label>
-                  <Input
-                    id="checkout-phone"
-                    type="tel"
-                    value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
-                    placeholder="06 12345678"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="checkout-notes">Opmerkingen voor de locatie (optioneel)</Label>
-                  <textarea
-                    id="checkout-notes"
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Bijv. speciale gelegenheid of aankomstvraag"
-                    className="w-full rounded-md border border-border-strong bg-surface-elevated px-3.5 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
-                  />
-                </div>
-
-                <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-surface/50 p-3.5 text-xs text-charcoal-soft">
-                  <input
-                    type="checkbox"
-                    checked={acceptedTerms}
-                    onChange={(e) => setAcceptedTerms(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[var(--ps-bronze)]"
-                  />
-                  <span>
-                    Ik ga akkoord met de voorwaarden van EigenSauna en het annuleringsbeleid van{" "}
-                    <strong className="text-charcoal">{hold.locationName}</strong> ({policy.title}:{" "}
-                    {policy.summary}).
-                  </span>
-                </label>
-
-                {submitError ? (
-                  <div className="rounded-md border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-xs text-terracotta">
-                    {submitError}
+          <div className="space-y-5">
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-2xl">{t("form.title")}</CardTitle>
+                <CardDescription>{t("form.subtitle")}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleCheckoutSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="checkout-name">{t("form.nameLabel")}</Label>
+                    <Input
+                      id="checkout-name"
+                      required
+                      minLength={2}
+                      autoComplete="name"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder={t("form.namePlaceholder")}
+                    />
                   </div>
-                ) : null}
 
-                <div className="flex flex-col gap-3 pt-2 sm:flex-row">
-                  <Button type="submit" size="lg" className="flex-1" disabled={submitting}>
-                    {submitting
-                      ? "Doorsturen naar betaling..."
-                      : depositDueCents > 0
-                        ? `Betaal aanbetaling (${formatEuroCents(depositDueCents)})`
-                        : `Ga naar betalen (${formatEuroCents(hold.totalCents)})`}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="lg"
-                    disabled={releasing || submitting}
-                    onClick={handleReleaseHold}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="checkout-email">{t("form.emailLabel")}</Label>
+                    <Input
+                      id="checkout-email"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={customerEmail}
+                      onChange={(e) => setCustomerEmail(e.target.value)}
+                      placeholder={t("form.emailPlaceholder")}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="checkout-phone">{t("form.phoneLabel")}</Label>
+                    <Input
+                      id="checkout-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      value={customerPhone}
+                      onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder={t("form.phonePlaceholder")}
+                    />
+                    <p className="text-[11px] text-ink-muted">{t("form.phoneHint")}</p>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="checkout-notes">{t("form.notesLabel")}</Label>
+                    <textarea
+                      id="checkout-notes"
+                      rows={3}
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      placeholder={t("form.notesPlaceholder")}
+                      className="w-full rounded-md border border-border-strong bg-surface-elevated px-3.5 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                    />
+                  </div>
+
+                  <label
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors ${
+                      termsValidationError
+                        ? "border-[var(--ps-terracotta)]/50 bg-[var(--ps-terracotta-soft)]/70"
+                        : "border-border bg-surface/50"
+                    }`}
                   >
-                    Tijdslot vrijgeven
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
+                    <input
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      onChange={(e) => {
+                        setAcceptedTerms(e.target.checked);
+                        if (e.target.checked) setTermsValidationError(false);
+                      }}
+                      className="mt-0.5 h-4 w-4 accent-[var(--ps-bronze)]"
+                    />
+                    <span>
+                      {t("form.termsPrefix")}{" "}
+                      <strong className="text-charcoal">{hold.locationName}</strong>.
+                    </span>
+                  </label>
 
-          <Card className="bg-surface/60">
+                  {termsValidationError ? (
+                    <p
+                      role="alert"
+                      className="text-xs font-medium text-[var(--ps-terracotta)]"
+                    >
+                      {t("form.termsRequired")}
+                    </p>
+                  ) : null}
+
+                  {submitError ? (
+                    <CheckoutErrorRecovery
+                      error={submitError}
+                      locationSlug={hold.locationSlug}
+                      onRetry={() => void submitCheckout()}
+                    />
+                  ) : null}
+
+                  <div className="flex flex-col gap-3 pt-2 sm:flex-row">
+                    <Button type="submit" size="lg" className="flex-1" disabled={submitting}>
+                      {submitting
+                        ? t("form.submitLoading")
+                        : pricingSummary.depositDueCents > 0
+                          ? t("form.submitDeposit", {
+                              amount: formatEuroCents(pricingSummary.depositDueCents),
+                            })
+                          : t("form.submitFull", {
+                              amount: formatEuroCents(pricingSummary.totalCents),
+                            })}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={releasing || submitting}
+                      onClick={handleReleaseHold}
+                    >
+                      {releasing ? t("form.releasingHold") : t("form.releaseHold")}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+
+            <PaymentTrustReassurance />
+          </div>
+
+          <Card className="bg-surface/60 lg:sticky lg:top-24">
             <CardHeader>
               <Badge tone="bronze" className="w-fit">
-                Overzicht
+                {t("summary.badge")}
               </Badge>
               <CardTitle className="text-xl">{hold.locationName}</CardTitle>
               <CardDescription>
                 {hold.suiteName} · {hold.locationCity}
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4 text-sm">
+            <CardContent className="space-y-5 text-sm">
               <dl className="space-y-2 border-b border-border pb-4 text-xs">
-                <div className="flex justify-between">
-                  <dt className="text-ink-muted">Aankomst</dt>
-                  <dd className="font-medium text-charcoal">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">{t("summary.arrival")}</dt>
+                  <dd className="text-right font-medium text-charcoal">
                     {formatAmsterdamDateTime(new Date(hold.guestStartUtc))}
                   </dd>
                 </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-muted">Duur</dt>
-                  <dd className="font-medium text-charcoal">{hold.durationMins / 60} uur</dd>
-                </div>
-                <div className="flex justify-between">
-                  <dt className="text-ink-muted">Gasten</dt>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">{t("summary.duration")}</dt>
                   <dd className="font-medium text-charcoal">
-                    {hold.guestCount} {hold.guestCount === 1 ? "persoon" : "personen"}
+                    {t("summary.hoursUnit", { hours: hoursFormatted })}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-muted">{t("summary.guests")}</dt>
+                  <dd className="font-medium text-charcoal">
+                    {hold.guestCount === 1
+                      ? t("summary.guestSingular")
+                      : t("summary.guestPlural", { count: hold.guestCount })}
                   </dd>
                 </div>
               </dl>
 
-              <div className="type-numeric space-y-1.5 text-xs">
-                {hold.pricing.baseDurationPriceCents !== undefined ? (
-                  <div className="flex justify-between text-charcoal-soft">
-                    <span>Basisprijs</span>
-                    <span>{formatEuroCents(hold.pricing.baseDurationPriceCents)}</span>
-                  </div>
-                ) : null}
-                {hold.pricing.extraGuestsCents ? (
-                  <div className="flex justify-between text-charcoal-soft">
-                    <span>Extra gasten</span>
-                    <span>{formatEuroCents(hold.pricing.extraGuestsCents)}</span>
-                  </div>
-                ) : null}
-                {hold.pricing.extrasCents ? (
-                  <div className="flex justify-between text-charcoal-soft">
-                    <span>Extra&apos;s</span>
-                    <span>{formatEuroCents(hold.pricing.extrasCents)}</span>
-                  </div>
-                ) : null}
-                <div className="flex justify-between border-t border-border pt-2 text-sm font-medium text-charcoal">
-                  <span>Totaal (incl. 21% BTW)</span>
-                  <span className="type-price text-2xl font-normal">{formatEuroCents(hold.totalCents)}</span>
-                </div>
-                {hold.pricing.vatCents !== undefined ? (
-                  <p className="text-[11px] text-ink-muted">
-                    Waarvan {formatEuroCents(hold.pricing.vatCents)} BTW.
-                  </p>
-                ) : null}
-              </div>
+              <AllInPricingSummary
+                pricing={hold.pricing}
+                totalCents={hold.totalCents}
+                depositBps={hold.depositBps}
+              />
 
-              <div className="rounded-md border border-border bg-surface-elevated p-3 text-xs text-ink-muted">
-                <p className="font-medium text-charcoal">{policy.title}</p>
-                <p className="mt-1">{policy.summary}</p>
-              </div>
+              <CancellationTimelineCard
+                policyType={hold.cancellationPolicyType}
+                guestStartUtc={hold.guestStartUtc}
+              />
             </CardContent>
           </Card>
         </div>
