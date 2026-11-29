@@ -31,6 +31,10 @@ export async function GET(
       url.searchParams.get("session_token")?.trim() ??
       null;
 
+    if (!principal && !sessionToken) {
+      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    }
+
     const booking = await prisma.booking.findUnique({
       where: { id },
       include: {
@@ -50,9 +54,13 @@ export async function GET(
 
     const isOwner = principal !== null && booking.customerId === principal.userId;
     const isPartner =
-      principal !== null && canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId);
+      principal !== null &&
+      canAccessPartnerOrg(principal, booking.partnerOrgId) &&
+      canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId);
     const isAdmin = principal !== null && isAdminRole(principal.platformRole);
-    const isGuest = verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
+    const isGuest =
+      booking.customerId === null &&
+      verifySessionTokenHash(sessionToken, booking.hold?.sessionTokenHash);
 
     if (!isOwner && !isPartner && !isAdmin && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot deze boeking.");

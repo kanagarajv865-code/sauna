@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
 
@@ -17,6 +17,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { reviewId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const review = await prisma.review.findUnique({
       where: { id: reviewId },

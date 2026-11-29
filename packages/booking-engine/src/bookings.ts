@@ -157,6 +157,14 @@ export interface BookingReplayOwnershipInput {
  * leaking booking PII.
  */
 export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput): void {
+  const ownerUserId = input.booking.customerId ?? input.booking.hold?.userId ?? null;
+  if (ownerUserId !== null) {
+    if (!input.actorUserId || input.actorUserId !== ownerUserId) {
+      throw new ApiError(403, "FORBIDDEN", "Deze boeking behoort tot een andere gebruiker.");
+    }
+    return;
+  }
+
   if (input.booking.hold) {
     assertHoldOwnership({
       hold: input.booking.hold,
@@ -165,14 +173,9 @@ export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput)
       action: "book",
       requireOwnershipProof: input.requireOwnershipProof,
     });
-    return;
-  }
-
-  if (input.booking.customerId !== null) {
-    if (!input.actorUserId || input.booking.customerId !== input.actorUserId) {
-      throw new ApiError(403, "FORBIDDEN", "Deze boeking behoort tot een andere gebruiker.");
+    if (input.booking.hold.sessionTokenHash !== null) {
+      return;
     }
-    return;
   }
 
   if (input.requireOwnershipProof) {
@@ -180,6 +183,14 @@ export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput)
       403,
       "FORBIDDEN",
       "Eigendom van deze gastboeking kan niet meer worden geverifieerd.",
+    );
+  }
+
+  if (input.actorUserId || input.sessionToken) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Deze Idempotency-Key behoort tot een andere boeking.",
     );
   }
 }
@@ -257,14 +268,12 @@ export async function createBookingFromHold(
       include: { hold: true },
     });
     if (replay) {
-      if (replay.holdId !== freshHold.id) {
-        assertBookingReplayOwnership({
-          booking: replay,
-          actorUserId: input.customerUserId,
-          sessionToken: input.sessionToken,
-          requireOwnershipProof: input.requireOwnershipProof,
-        });
-      }
+      assertBookingReplayOwnership({
+        booking: replay,
+        actorUserId: input.customerUserId,
+        sessionToken: input.sessionToken,
+        requireOwnershipProof: input.requireOwnershipProof,
+      });
       return {
         booking: toBookingSummary(replay),
         holdExpiresAtUtc: (replay.hold?.expiresAtUtc ?? freshHold.expiresAtUtc).toISOString(),
@@ -917,18 +926,21 @@ export async function cancelBooking(input: CancelBookingInput): Promise<{
       throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
     }
 
-    if (
-      input.cancelledBy === "CUSTOMER" &&
-      input.actorUserId &&
-      booking.customerId &&
-      booking.customerId !== input.actorUserId
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");
+    if (input.cancelledBy === "CUSTOMER") {
+      if (booking.customerId !== null) {
+        if (!input.actorUserId || booking.customerId !== input.actorUserId) {
+          throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");
+        }
+      } else if (input.actorUserId) {
+        throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");
+      }
     }
 
     if (
       input.cancelledBy === "PARTNER" &&
-      booking.suite.location.partnerOrgId !== input.partnerOrgId
+      (!input.partnerOrgId ||
+        booking.suite.location.partnerOrgId !== input.partnerOrgId ||
+        booking.partnerOrgId !== input.partnerOrgId)
     ) {
       throw new ApiError(403, "FORBIDDEN", "Deze boeking hoort niet bij jouw partnerorganisatie.");
     }
@@ -1057,18 +1069,21 @@ export async function rescheduleBooking(
       );
     }
 
-    if (
-      input.actorRole === "CUSTOMER" &&
-      input.actorUserId &&
-      booking.customerId &&
-      booking.customerId !== input.actorUserId
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet verplaatsen.");
+    if (input.actorRole === "CUSTOMER") {
+      if (booking.customerId !== null) {
+        if (!input.actorUserId || booking.customerId !== input.actorUserId) {
+          throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet verplaatsen.");
+        }
+      } else if (input.actorUserId) {
+        throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet verplaatsen.");
+      }
     }
 
     if (
       input.actorRole === "PARTNER" &&
-      booking.suite.location.partnerOrgId !== input.partnerOrgId
+      (!input.partnerOrgId ||
+        booking.suite.location.partnerOrgId !== input.partnerOrgId ||
+        booking.partnerOrgId !== input.partnerOrgId)
     ) {
       throw new ApiError(403, "FORBIDDEN", "Deze boeking hoort niet bij jouw partnerorganisatie.");
     }
@@ -1086,7 +1101,10 @@ export async function rescheduleBooking(
       skipLeadTimeCheck: input.actorRole !== "CUSTOMER",
     });
 
-    if (validated.suite.locationId !== booking.locationId) {
+    if (
+      validated.suite.locationId !== booking.locationId ||
+      validated.suite.location.partnerOrgId !== booking.partnerOrgId
+    ) {
       throw new ApiError(
         400,
         "VALIDATION_ERROR",

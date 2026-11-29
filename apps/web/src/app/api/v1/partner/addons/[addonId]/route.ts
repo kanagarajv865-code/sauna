@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +21,7 @@ export async function PATCH(
   return runApiHandler(async () => {
     const { addonId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const existing = await prisma.addonExtra.findUnique({
       where: { id: addonId },
@@ -61,6 +62,7 @@ export async function DELETE(
   return runApiHandler(async () => {
     const { addonId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
+    assertAnyPartnerAccess(principal);
 
     const existing = await prisma.addonExtra.findUnique({
       where: { id: addonId },
