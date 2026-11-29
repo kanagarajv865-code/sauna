@@ -39,7 +39,19 @@
   --ps-radius-lg: 1.25rem;
   --ps-shadow-soft: 0 10px 30px -15px rgba(31, 29, 26, 0.12);
 
-  /* Typography */
-  --ps-font-serif: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
-  --ps-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  /* Expressive Typography — Self-hosted Fraunces Variable, Plus Jakarta Sans Variable & IBM Plex Mono */
+  --ps-font-serif: "Fraunces Variable", "Fraunces", Georgia, serif;
+  --ps-font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif;
+  --ps-font-mono: "IBM Plex Mono", monospace;
+
+  /* Expressive Editorial Type Rhythm & Optical Axes */
+  --ps-font-serif-variation-display: "opsz" 72, "SOFT" 55, "WONK" 1;
+  --ps-font-serif-variation-editorial: "opsz" 36, "SOFT" 30, "WONK" 0;
+  --ps-font-serif-variation-italic: "opsz" 72, "SOFT" 80, "WONK" 1;
+  --ps-tracking-display: -0.028em;
+  --ps-tracking-heading: -0.016em;
+  --ps-tracking-kicker: 0.14em;
+  --ps-leading-display: 1.07;
+  --ps-leading-heading: 1.18;
+  --ps-leading-body: 1.65;
 }

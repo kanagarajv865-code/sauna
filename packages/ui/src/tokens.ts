@@ -17,5 +17,11 @@ export const designTokens = {
   typography: {
     displayFamily: "var(--ps-font-serif)",
     bodyFamily: "var(--ps-font-sans)",
+    monoFamily: "var(--ps-font-mono)",
+    families: {
+      display: "Fraunces Variable",
+      body: "Plus Jakarta Sans Variable",
+      mono: "IBM Plex Mono",
+    },
   },
 } as const;

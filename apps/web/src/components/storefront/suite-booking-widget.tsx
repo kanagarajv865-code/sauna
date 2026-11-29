@@ -387,7 +387,7 @@ export function SuiteBookingWidget({
                     key={slot.startUtc}
                     type="button"
                     onClick={() => setSelectedSlotStart(slot.startUtc)}
-                    className={`rounded-md border px-2.5 py-2 text-center text-xs font-medium transition-colors ${
+                    className={`type-numeric rounded-md border px-2.5 py-2 text-center text-xs font-medium transition-colors ${
                       active
                         ? "border-charcoal bg-charcoal text-surface-elevated"
                         : "border-border-strong bg-canvas text-charcoal hover:border-bronze"
@@ -455,7 +455,7 @@ export function SuiteBookingWidget({
         ) : null}
 
         {quote ? (
-          <div className="space-y-2 rounded-lg border border-border bg-surface/60 p-4 text-sm">
+          <div className="type-numeric space-y-2 rounded-lg border border-border bg-surface/60 p-4 text-sm">
             <div className="flex justify-between text-charcoal-soft">
               <span>
                 {selectedSuite.name} ({durationMins / 60} uur)
@@ -476,7 +476,7 @@ export function SuiteBookingWidget({
             ) : null}
             <div className="flex justify-between border-t border-border pt-2 font-medium text-charcoal">
               <span>Totaalprijs (all-in, incl. 21% BTW)</span>
-              <span className="font-serif text-xl">{formatEuroCents(quote.totalCents)}</span>
+              <span className="type-price text-2xl font-normal">{formatEuroCents(quote.totalCents)}</span>
             </div>
             <p className="text-[11px] text-ink-muted">
               Waarvan {formatEuroCents(quote.vatCents)} BTW (21%). Geen verborgen boekingskosten.

@@ -64,7 +64,7 @@ function wrapHtmlEmail(opts: {
       (row) =>
         `<tr><td style="padding:6px 0;color:#66605A;font-size:13px;width:40%;">${escapeHtml(
           row.label,
-        )}</td><td style="padding:6px 0;color:#1E1D1B;font-size:13px;font-weight:600;">${escapeHtml(
+        )}</td><td style="padding:6px 0;color:#1E1D1B;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;">${escapeHtml(
           row.value,
         )}</td></tr>`,
     )
@@ -91,14 +91,14 @@ function wrapHtmlEmail(opts: {
   return `<!doctype html>
 <html lang="${opts.locale}">
 <head><meta charset="utf-8" /><title>${escapeHtml(opts.heading)}</title></head>
-<body style="margin:0;padding:24px;background:#FAF7F2;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+<body style="margin:0;padding:24px;background:#FAF7F2;font-family:'Plus Jakarta Sans','Avenir Next','Trebuchet MS',sans-serif;">
   <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid #E8DFD3;border-radius:16px;overflow:hidden;">
     <div style="background:#1E1D1B;color:#FAF7F2;padding:22px 28px;">
-      <div style="font-family:Georgia,serif;font-size:22px;letter-spacing:0.3px;">EigenSauna</div>
-      <div style="font-size:12px;color:#D6C7B2;margin-top:4px;">Privé wellness in Nederland</div>
+      <div style="font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;letter-spacing:-0.02em;">EigenSauna</div>
+      <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#D6C7B2;margin-top:4px;">Privé wellness in Nederland</div>
     </div>
     <div style="padding:28px;">
-      <h1 style="margin:0 0 14px;font-family:Georgia,serif;font-size:22px;color:#1E1D1B;">${escapeHtml(
+      <h1 style="margin:0 0 14px;font-family:'Fraunces',Georgia,'Times New Roman',serif;font-size:24px;line-height:1.2;letter-spacing:-0.02em;color:#1E1D1B;">${escapeHtml(
         opts.heading,
       )}</h1>
       <p style="margin:0 0 14px;color:#2E2B27;font-size:15px;">${escapeHtml(opts.greeting)}</p>

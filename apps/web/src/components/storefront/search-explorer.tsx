@@ -447,6 +447,7 @@ export function SearchExplorer({
                               textAnchor="middle"
                               fontSize="11"
                               fontWeight="600"
+                              fontFamily="var(--ps-font-sans)"
                               fill="#faf8f4"
                             >
                               {formatEuroCents(loc.minPriceCents)}
@@ -456,6 +457,7 @@ export function SearchExplorer({
                               y={26}
                               textAnchor="middle"
                               fontSize="10"
+                              fontFamily="var(--ps-font-sans)"
                               fill="#3a3630"
                             >
                               {loc.city}
@@ -588,10 +590,10 @@ export function SearchExplorer({
                   </CardHeader>
                   <CardContent className="flex items-center justify-between border-t border-border/70 pt-4">
                     <div>
-                      <p className="text-[11px] uppercase tracking-wider text-ink-muted">
+                      <p className="type-kicker text-[0.65rem] text-ink-muted">
                         Vanaf (incl. BTW)
                       </p>
-                      <p className="font-serif text-xl text-charcoal">
+                      <p className="type-price text-2xl font-normal text-charcoal">
                         {formatEuroCents(loc.minPriceCents)}
                       </p>
                     </div>

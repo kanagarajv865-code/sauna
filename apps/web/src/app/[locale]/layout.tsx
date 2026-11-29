@@ -5,6 +5,13 @@ import { getMessages, setRequestLocale } from "next-intl/server";
 import { parseEnv } from "@privesauna/shared";
 import { ConsentBanner } from "@/components/consent/consent-banner";
 import { routing } from "@/i18n/routing";
+import "@fontsource-variable/fraunces/full.css";
+import "@fontsource-variable/fraunces/full-italic.css";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/plus-jakarta-sans/wght-italic.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/500.css";
+import "@fontsource/ibm-plex-mono/600.css";
 import "../globals.css";
 
 export const metadata: Metadata = {

@@ -290,7 +290,7 @@ export function CheckoutFunnel({
               : "Rond je gegevens en betaling af voordat de timer afloopt."}
           </p>
         </div>
-        <div className="font-mono text-2xl font-semibold text-charcoal" aria-live="polite">
+        <div className="type-numeric font-mono text-2xl font-semibold tracking-tight text-charcoal" aria-live="polite">
           {formatCountdown(remainingSeconds)}
         </div>
       </div>
@@ -436,7 +436,7 @@ export function CheckoutFunnel({
                 </div>
               </dl>
 
-              <div className="space-y-1.5 text-xs">
+              <div className="type-numeric space-y-1.5 text-xs">
                 {hold.pricing.baseDurationPriceCents !== undefined ? (
                   <div className="flex justify-between text-charcoal-soft">
                     <span>Basisprijs</span>
@@ -457,7 +457,7 @@ export function CheckoutFunnel({
                 ) : null}
                 <div className="flex justify-between border-t border-border pt-2 text-sm font-medium text-charcoal">
                   <span>Totaal (incl. 21% BTW)</span>
-                  <span className="font-serif text-xl">{formatEuroCents(hold.totalCents)}</span>
+                  <span className="type-price text-2xl font-normal">{formatEuroCents(hold.totalCents)}</span>
                 </div>
                 {hold.pricing.vatCents !== undefined ? (
                   <p className="text-[11px] text-ink-muted">

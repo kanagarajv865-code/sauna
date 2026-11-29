@@ -63,7 +63,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
         </div>
 
         <div className="space-y-3 lg:col-span-3">
-          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-charcoal">
+          <h2 className="type-kicker text-charcoal">
             {labels.exploreHeading}
           </h2>
           <ul className="space-y-2.5 text-sm text-ink-muted">
@@ -91,7 +91,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
         </div>
 
         <div className="space-y-3 lg:col-span-3">
-          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-charcoal">
+          <h2 className="type-kicker text-charcoal">
             {labels.regionsHeading}
           </h2>
           <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm text-ink-muted">
@@ -109,7 +109,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
         </div>
 
         <div className="space-y-3 lg:col-span-2">
-          <h2 className="font-sans text-xs font-semibold uppercase tracking-wider text-charcoal">
+          <h2 className="type-kicker text-charcoal">
             {labels.partnersHeading}
           </h2>
           <ul className="space-y-2.5 text-sm text-ink-muted">
