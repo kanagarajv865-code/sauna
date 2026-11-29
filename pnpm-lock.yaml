@@ -105,6 +105,9 @@ importers:
       '@privesauna/booking-engine':
         specifier: workspace:*
         version: link:../../packages/booking-engine
+      '@privesauna/calendar-sync':
+        specifier: workspace:*
+        version: link:../../packages/calendar-sync
       '@privesauna/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -152,10 +155,28 @@ importers:
 
   packages/calendar-sync:
     dependencies:
+      '@privesauna/booking-engine':
+        specifier: workspace:*
+        version: link:../booking-engine
+      '@privesauna/db':
+        specifier: workspace:*
+        version: link:../db
       '@privesauna/shared':
         specifier: workspace:*
         version: link:../shared
+      luxon:
+        specifier: ^3.6.1
+        version: 3.7.2
+      zod:
+        specifier: ^3.24.2
+        version: 3.25.76
     devDependencies:
+      '@types/luxon':
+        specifier: ^3.6.2
+        version: 3.7.6
+      '@types/node':
+        specifier: ^22.13.10
+        version: 22.20.7
       typescript:
         specifier: ^5.8.2
         version: 5.9.3

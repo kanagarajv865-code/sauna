@@ -132,6 +132,60 @@ enum CalendarHealthStatus {
 }
 
 // =============================================================================
+// Calendar Synchronization, Outbox & Conflict Enums (Phase 4)
+// =============================================================================
+
+enum CalendarSyncDirection {
+  INBOUND
+  OUTBOUND
+  WATCH_RENEW
+}
+
+enum CalendarSyncStatus {
+  SUCCESS
+  PARTIAL
+  FAILED
+  SKIPPED
+}
+
+enum OutboundEventStatus {
+  PENDING
+  SYNCED
+  FAILED
+  DELETED
+}
+
+enum CalendarOutboxOperation {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+enum CalendarOutboxStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  DEAD_LETTER
+}
+
+enum BookingConflictType {
+  EXTERNAL_OVERLAP_WITH_CONFIRMED_BOOKING
+  PARTNER_EDITED_EXTERNALLY
+  LATE_PAYMENT_SLOT_CONFLICT
+}
+
+enum ConflictSeverity {
+  HIGH
+  CRITICAL
+}
+
+enum ConflictStatus {
+  OPEN
+  RESOLVED
+  DISMISSED
+}
+
+// =============================================================================
 // Core Identity & Better Auth Tables
 // =============================================================================
 
@@ -312,19 +366,23 @@ model Suite {
   minLeadTimeMins               Int         @default(60) @map("min_lead_time_mins")
   maxAdvanceDays                Int         @default(180) @map("max_advance_days")
   externalCalendarStalenessMins Int         @default(30) @map("external_calendar_staleness_mins")
+  outboundIcalTokenHash         String?     @unique @map("outbound_ical_token_hash")
   status                        SuiteStatus @default(DRAFT)
   createdAt                     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                     DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  location              Location                    @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  durationOptions       SuiteDurationOption[]
-  weeklySchedules       SuiteWeeklySchedule[]
-  availabilityOverrides SuiteAvailabilityOverride[]
-  dailyAvailability     SuiteDailyAvailability[]
-  calendarConnections   CalendarConnection[]
-  allocations           ResourceAllocation[]
-  bookingHolds          BookingHold[]
-  bookings              Booking[]
+  location               Location                    @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  durationOptions        SuiteDurationOption[]
+  weeklySchedules        SuiteWeeklySchedule[]
+  availabilityOverrides  SuiteAvailabilityOverride[]
+  dailyAvailability      SuiteDailyAvailability[]
+  calendarConnections    CalendarConnection[]
+  externalCalendarEvents ExternalCalendarEvent[]
+  allocations            ResourceAllocation[]
+  bookingHolds           BookingHold[]
+  bookings               Booking[]
+  bookingConflicts       BookingConflict[]
+  calendarOutboxJobs     CalendarOutboxJob[]
 
   @@unique([locationId, slug])
   @@index([locationId, status])
@@ -396,28 +454,164 @@ model SuiteDailyAvailability {
   @@map("suite_daily_availability")
 }
 
-// Minimal calendar connection health model used by Phase 3 fail-closed gate;
-// OAuth tokens, sync cursors, and adapters extend this in Phase 4.
+// Calendar connections, encrypted OAuth/iCal vault, webhooks & sync logs (Phase 4)
 model CalendarConnection {
   id                     String               @id @default(cuid())
   partnerOrgId           String               @map("partner_org_id")
   suiteId                String               @map("suite_id")
   provider               CalendarProvider
   accessMode             CalendarAccessMode   @map("access_mode")
+  externalCalendarId     String?              @map("external_calendar_id")
   externalCalendarName   String?              @map("external_calendar_name")
+  externalAccountEmail   String?              @map("external_account_email")
+  icalUrlEnc             String?              @map("ical_url_enc")
+  icalEtag               String?              @map("ical_etag")
+  icalLastModified       String?              @map("ical_last_modified")
+  accessTokenEnc         String?              @map("access_token_enc")
+  refreshTokenEnc        String?              @map("refresh_token_enc")
+  tokenExpiresAt         DateTime?            @map("token_expires_at") @db.Timestamptz(6)
+  syncCursor             String?              @map("sync_cursor")
+  webhookChannelId       String?              @unique @map("webhook_channel_id")
+  webhookResourceId      String?              @map("webhook_resource_id")
+  webhookSecretEnc       String?              @map("webhook_secret_enc")
+  webhookExpiresAt       DateTime?            @map("webhook_expires_at") @db.Timestamptz(6)
   applyBuffersToExternal Boolean              @default(true) @map("apply_buffers_to_external")
   healthStatus           CalendarHealthStatus @default(HEALTHY) @map("health_status")
+  consecutiveFailures    Int                  @default(0) @map("consecutive_failures")
+  lastAttemptedSyncAt    DateTime?            @map("last_attempted_sync_at") @db.Timestamptz(6)
   lastSyncedAt           DateTime?            @map("last_synced_at") @db.Timestamptz(6)
   lastErrorCode          String?              @map("last_error_code")
   lastErrorMessage       String?              @map("last_error_message")
   createdAt              DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  partnerOrg PartnerOrganization @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
-  suite      Suite               @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  partnerOrg     PartnerOrganization     @relation(fields: [partnerOrgId], references: [id], onDelete: Cascade)
+  suite          Suite                   @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  externalEvents ExternalCalendarEvent[]
+  outboundEvents OutboundCalendarEvent[]
+  syncLogs       CalendarSyncLog[]
+  conflicts      BookingConflict[]
 
   @@index([suiteId, healthStatus])
+  @@index([provider, webhookExpiresAt])
   @@map("calendar_connections")
+}
+
+model ExternalCalendarEvent {
+  id              String    @id @default(cuid())
+  connectionId    String    @map("connection_id")
+  suiteId         String    @map("suite_id")
+  externalEventId String    @map("external_event_id")
+  etag            String?
+  title           String?
+  startUtc        DateTime  @map("start_utc") @db.Timestamptz(6)
+  endUtc          DateTime  @map("end_utc") @db.Timestamptz(6)
+  isBusy          Boolean   @default(true) @map("is_busy")
+  isDeleted       Boolean   @default(false) @map("is_deleted")
+  hasConflict     Boolean   @default(false) @map("has_conflict")
+  linkedBookingId String?   @map("linked_booking_id")
+  rawPayloadJson  Json?     @map("raw_payload_json")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  connection CalendarConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  suite      Suite               @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  allocation ResourceAllocation?
+  conflicts  BookingConflict[]
+
+  @@unique([connectionId, externalEventId])
+  @@index([suiteId, isDeleted, startUtc])
+  @@map("external_calendar_events")
+}
+
+model OutboundCalendarEvent {
+  id              String              @id @default(cuid())
+  connectionId    String              @map("connection_id")
+  bookingId       String              @map("booking_id")
+  externalEventId String?             @map("external_event_id")
+  etag            String?
+  lastSyncedHash  String?             @map("last_synced_hash")
+  status          OutboundEventStatus @default(PENDING)
+  attempts        Int                 @default(0)
+  lastError       String?             @map("last_error")
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  booking    Booking            @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, bookingId])
+  @@index([bookingId, status])
+  @@map("outbound_calendar_events")
+}
+
+model CalendarOutboxJob {
+  id          String                  @id @default(cuid())
+  suiteId     String                  @map("suite_id")
+  bookingId   String                  @map("booking_id")
+  operation   CalendarOutboxOperation
+  status      CalendarOutboxStatus    @default(PENDING)
+  attempts    Int                     @default(0)
+  maxAttempts Int                     @default(8) @map("max_attempts")
+  nextRetryAt DateTime                @default(now()) @map("next_retry_at") @db.Timestamptz(6)
+  lastError   String?                 @map("last_error")
+  payloadJson Json?                   @map("payload_json")
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite   Suite   @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([bookingId, createdAt])
+  @@map("calendar_outbox_jobs")
+}
+
+model CalendarSyncLog {
+  id                String                @id @default(cuid())
+  connectionId      String                @map("connection_id")
+  direction         CalendarSyncDirection
+  status            CalendarSyncStatus
+  eventsImported    Int                   @default(0) @map("events_imported")
+  eventsUpdated     Int                   @default(0) @map("events_updated")
+  eventsDeleted     Int                   @default(0) @map("events_deleted")
+  conflictsDetected Int                   @default(0) @map("conflicts_detected")
+  durationMs        Int                   @default(0) @map("duration_ms")
+  errorCode         String?               @map("error_code")
+  errorMessage      String?               @map("error_message")
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  connection CalendarConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([connectionId, createdAt])
+  @@map("calendar_sync_logs")
+}
+
+model BookingConflict {
+  id               String              @id @default(cuid())
+  suiteId          String              @map("suite_id")
+  bookingId        String?             @map("booking_id")
+  externalEventId  String?             @map("external_event_id")
+  connectionId     String?             @map("connection_id")
+  conflictType     BookingConflictType @map("conflict_type")
+  severity         ConflictSeverity    @default(HIGH)
+  status           ConflictStatus      @default(OPEN)
+  summary          String
+  detailsJson      Json?               @map("details_json")
+  resolvedByUserId String?             @map("resolved_by_user_id")
+  resolvedAt       DateTime?           @map("resolved_at") @db.Timestamptz(6)
+  resolutionNotes  String?             @map("resolution_notes")
+  createdAt        DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  suite         Suite                  @relation(fields: [suiteId], references: [id], onDelete: Cascade)
+  booking       Booking?               @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  externalEvent ExternalCalendarEvent? @relation(fields: [externalEventId], references: [id], onDelete: SetNull)
+  connection    CalendarConnection?    @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+
+  @@index([status, severity, createdAt])
+  @@index([suiteId, status])
+  @@map("booking_conflicts")
 }
 
 // =============================================================================
@@ -483,13 +677,16 @@ model Booking {
   createdAt                      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  suite         Suite                  @relation(fields: [suiteId], references: [id], onDelete: Restrict)
-  location      Location               @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  partnerOrg    PartnerOrganization    @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
-  customer      User?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  hold          BookingHold?           @relation(fields: [holdId], references: [id], onDelete: SetNull)
-  allocation    ResourceAllocation?
-  statusHistory BookingStatusHistory[]
+  suite                  Suite                   @relation(fields: [suiteId], references: [id], onDelete: Restrict)
+  location               Location                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  partnerOrg             PartnerOrganization     @relation(fields: [partnerOrgId], references: [id], onDelete: Restrict)
+  customer               User?                   @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  hold                   BookingHold?            @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  allocation             ResourceAllocation?
+  statusHistory          BookingStatusHistory[]
+  outboundCalendarEvents OutboundCalendarEvent[]
+  bookingConflicts       BookingConflict[]
+  calendarOutboxJobs     CalendarOutboxJob[]
 
   @@index([suiteId, guestStartUtc])
   @@index([partnerOrgId, status])
@@ -522,15 +719,17 @@ model ResourceAllocation {
   occupiedRange     Unsupported("tstzrange") @map("occupied_range")
   holdId            String?                  @unique @map("hold_id")
   bookingId         String?                  @unique @map("booking_id")
+  externalEventId   String?                  @unique @map("external_event_id")
   manualBlockReason String?                  @map("manual_block_reason")
   createdByUserId   String?                  @map("created_by_user_id")
   expiresAtUtc      DateTime?                @map("expires_at_utc") @db.Timestamptz(6)
   createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  suite   Suite        @relation(fields: [suiteId], references: [id], onDelete: Restrict)
-  hold    BookingHold? @relation(fields: [holdId], references: [id], onDelete: SetNull)
-  booking Booking?     @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  suite         Suite                  @relation(fields: [suiteId], references: [id], onDelete: Restrict)
+  hold          BookingHold?           @relation(fields: [holdId], references: [id], onDelete: SetNull)
+  booking       Booking?               @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  externalEvent ExternalCalendarEvent? @relation(fields: [externalEventId], references: [id], onDelete: SetNull)
 
   @@index([suiteId, status])
   @@map("resource_allocations")

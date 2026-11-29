@@ -1,0 +1,616 @@
+import { DateTime } from "luxon";
+import { generateOpaqueSecret, timingSafeEqualString } from "../crypto";
+import {
+  CalendarProviderError,
+  type CalendarProviderAdapter,
+  type DecryptedCalendarConnection,
+  type ExternalCalendarSummary,
+  type InboundSyncResult,
+  type NormalizedExternalEvent,
+  type OAuthTokenSet,
+  type OutboundBookingPayload,
+  type WebhookSubscriptionState,
+} from "../types";
+
+const MS_AUTH_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+const MS_TOKEN_URL = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const MS_GRAPH_BASE = "https://graph.microsoft.com/v1.0";
+
+const MS_SCOPES = ["Calendars.ReadWrite", "offline_access", "User.Read"];
+const MS_EXTENDED_PROP_ID =
+  "String {66f5a359-4659-4830-9070-00047ec6ac6e} Name eigensaunaBookingId";
+
+// Microsoft Graph calendar subscription max lifetime is ~4,230 minutes (< 3 days).
+// We request 4,200 minutes (2 days 22 hours) and renew every 12 hours when < 36h remain.
+export const MS_SUBSCRIPTION_TTL_MINS = 4200;
+
+interface MsGraphEvent {
+  id?: string;
+  "@odata.etag"?: string;
+  "@removed"?: { reason?: string };
+  subject?: string;
+  showAs?: string;
+  isCancelled?: boolean;
+  transactionId?: string;
+  start?: { dateTime?: string; timeZone?: string };
+  end?: { dateTime?: string; timeZone?: string };
+  singleValueExtendedProperties?: Array<{ id?: string; value?: string }>;
+}
+
+interface MsDeltaResponse {
+  value?: MsGraphEvent[];
+  "@odata.nextLink"?: string;
+  "@odata.deltaLink"?: string;
+}
+
+export interface MicrosoftGraphAdapterOptions {
+  clientId?: string;
+  clientSecret?: string;
+  fetchImpl?: typeof fetch;
+}
+
+function classifyMicrosoftError(status: number, bodyText: string): CalendarProviderError {
+  if (status === 401 || status === 403) {
+    return new CalendarProviderError({
+      code: "AUTH_REVOKED",
+      httpStatus: status,
+      message: `Microsoft Graph OAuth authorization failed (${status}): ${bodyText.slice(0, 200)}`,
+    });
+  }
+  if (status === 404) {
+    return new CalendarProviderError({
+      code: "CALENDAR_NOT_FOUND",
+      httpStatus: status,
+      message: `Microsoft calendar or subscription not found (404): ${bodyText.slice(0, 200)}`,
+    });
+  }
+  if (status === 410 || bodyText.includes("syncStateNotFound") || bodyText.includes("SyncStateInvalid")) {
+    return new CalendarProviderError({
+      code: "SYNC_TOKEN_EXPIRED",
+      httpStatus: status,
+      message: "Microsoft Graph deltaLink expired; full reconcile required.",
+    });
+  }
+  if (status === 429) {
+    return new CalendarProviderError({
+      code: "RATE_LIMITED",
+      httpStatus: status,
+      message: "Microsoft Graph API throttled (429).",
+    });
+  }
+  return new CalendarProviderError({
+    code: "UPSTREAM_UNAVAILABLE",
+    httpStatus: status,
+    message: `Microsoft Graph API error (${status}): ${bodyText.slice(0, 200)}`,
+  });
+}
+
+function parseMsDateTime(
+  dt: { dateTime?: string; timeZone?: string } | undefined,
+  fallbackZone: string,
+): Date | null {
+  if (!dt?.dateTime) return null;
+  const zone = dt.timeZone === "UTC" || dt.timeZone === "Etc/UTC" ? "utc" : dt.timeZone ?? fallbackZone;
+  const parsed = DateTime.fromISO(dt.dateTime, { zone });
+  if (parsed.isValid) {
+    return parsed.toUTC().toJSDate();
+  }
+  const fallback = DateTime.fromISO(dt.dateTime, { zone: "utc" });
+  return fallback.isValid ? fallback.toUTC().toJSDate() : null;
+}
+
+function extractMsLinkedBookingId(item: MsGraphEvent): string | null {
+  if (item.transactionId) {
+    const match = item.transactionId.match(/^(?:eigensauna|privesauna):(.+)$/);
+    if (match?.[1]) return match[1];
+  }
+  const ext = item.singleValueExtendedProperties?.find(
+    (p) => p.id?.toLowerCase().includes("eigensaunabookingid") || p.id?.toLowerCase().includes("privesaunabookingid"),
+  );
+  return ext?.value ?? null;
+}
+
+function normalizeMsEvent(
+  item: MsGraphEvent,
+  timezone: string,
+): NormalizedExternalEvent | null {
+  if (!item.id) return null;
+
+  const isDeleted = Boolean(item["@removed"]) || Boolean(item.isCancelled);
+  const linkedBookingId = extractMsLinkedBookingId(item);
+
+  if (isDeleted) {
+    const epoch = new Date(0);
+    return {
+      externalEventId: item.id,
+      etag: item["@odata.etag"] ?? null,
+      title: item.subject ?? null,
+      startUtc: parseMsDateTime(item.start, timezone) ?? epoch,
+      endUtc: parseMsDateTime(item.end, timezone) ?? epoch,
+      isBusy: false,
+      isDeleted: true,
+      linkedBookingId,
+      rawPayload: item as unknown as Record<string, unknown>,
+    };
+  }
+
+  const startUtc = parseMsDateTime(item.start, timezone);
+  const endUtc = parseMsDateTime(item.end, timezone);
+  if (!startUtc || !endUtc || endUtc.getTime() <= startUtc.getTime()) {
+    return null;
+  }
+
+  const showAs = (item.showAs ?? "busy").toLowerCase();
+  const isBusy = showAs !== "free";
+
+  return {
+    externalEventId: item.id,
+    etag: item["@odata.etag"] ?? null,
+    title: item.subject ?? null,
+    startUtc,
+    endUtc,
+    isBusy,
+    isDeleted: false,
+    linkedBookingId,
+    rawPayload: item as unknown as Record<string, unknown>,
+  };
+}
+
+function buildMsEventPayload(booking: OutboundBookingPayload) {
+  return {
+    subject: `EigenSauna ${booking.bookingNumber} — ${booking.customerFirstName} (${booking.guestCount}p)`,
+    body: {
+      contentType: "text",
+      content: [
+        `Bevestigde EigenSauna reservering (${booking.bookingNumber})`,
+        `Suite: ${booking.suiteName} (${booking.locationName})`,
+        `Gasten: ${booking.guestCount} | Duur: ${booking.durationMins} min`,
+        `Beheer in partnerportaal: ${booking.dashboardUrl}`,
+      ].join("\n"),
+    },
+    start: {
+      dateTime: booking.guestStartUtc.toISOString().replace(/Z$/, ""),
+      timeZone: "UTC",
+    },
+    end: {
+      dateTime: booking.guestEndUtc.toISOString().replace(/Z$/, ""),
+      timeZone: "UTC",
+    },
+    showAs: "busy",
+    transactionId: `eigensauna:${booking.bookingId}`,
+    singleValueExtendedProperties: [
+      {
+        id: MS_EXTENDED_PROP_ID,
+        value: booking.bookingId,
+      },
+    ],
+  };
+}
+
+export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
+  public readonly provider = "MICROSOFT" as const;
+  public readonly accessMode = "READ_WRITE" as const;
+  private readonly clientId: string;
+  private readonly clientSecret: string;
+  private readonly fetchImpl: typeof fetch;
+
+  constructor(options: MicrosoftGraphAdapterOptions = {}) {
+    this.clientId = options.clientId ?? "";
+    this.clientSecret = options.clientSecret ?? "";
+    this.fetchImpl = options.fetchImpl ?? fetch;
+  }
+
+  getAuthorizationUrl(params: { state: string; redirectUri: string }): string {
+    const url = new URL(MS_AUTH_URL);
+    url.searchParams.set("client_id", this.clientId);
+    url.searchParams.set("redirect_uri", params.redirectUri);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("response_mode", "query");
+    url.searchParams.set("scope", MS_SCOPES.join(" "));
+    url.searchParams.set("state", params.state);
+    return url.toString();
+  }
+
+  async exchangeCode(code: string, redirectUri: string): Promise<OAuthTokenSet> {
+    const body = new URLSearchParams({
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      code,
+      redirect_uri: redirectUri,
+      grant_type: "authorization_code",
+      scope: MS_SCOPES.join(" "),
+    });
+
+    const response = await this.fetchImpl(MS_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as {
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+
+    return {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? null,
+      expiresAt: data.expires_in
+        ? new Date(Date.now() + data.expires_in * 1000)
+        : null,
+    };
+  }
+
+  async refreshAccessToken(refreshToken: string): Promise<OAuthTokenSet> {
+    const body = new URLSearchParams({
+      client_id: this.clientId,
+      client_secret: this.clientSecret,
+      refresh_token: refreshToken,
+      grant_type: "refresh_token",
+      scope: MS_SCOPES.join(" "),
+    });
+
+    const response = await this.fetchImpl(MS_TOKEN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as {
+      access_token: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+
+    return {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? refreshToken,
+      expiresAt: data.expires_in
+        ? new Date(Date.now() + data.expires_in * 1000)
+        : null,
+    };
+  }
+
+  async listCalendars(tokens: OAuthTokenSet): Promise<readonly ExternalCalendarSummary[]> {
+    const response = await this.fetchImpl(`${MS_GRAPH_BASE}/me/calendars`, {
+      headers: { Authorization: `Bearer ${tokens.accessToken}` },
+    });
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as {
+      value?: Array<{
+        id?: string;
+        name?: string;
+        isDefaultCalendar?: boolean;
+        canEdit?: boolean;
+      }>;
+    };
+
+    return (data.value ?? [])
+      .filter((item): item is { id: string; name?: string; isDefaultCalendar?: boolean; canEdit?: boolean } =>
+        Boolean(item.id),
+      )
+      .map((item) => ({
+        externalCalendarId: item.id,
+        name: item.name ?? item.id,
+        isPrimary: Boolean(item.isDefaultCalendar),
+        accessRole: item.canEdit ? "writer" : "reader",
+      }));
+  }
+
+  async pullChanges(
+    connection: DecryptedCalendarConnection,
+    options?: { now?: Date },
+  ): Promise<InboundSyncResult> {
+    if (!connection.syncCursor) {
+      return this.fullReconcile(connection, options);
+    }
+
+    return this.fetchDeltaPages(connection, connection.syncCursor, false);
+  }
+
+  async fullReconcile(
+    connection: DecryptedCalendarConnection,
+    options?: { now?: Date },
+  ): Promise<InboundSyncResult> {
+    const now = options?.now ?? new Date();
+    const startDateTime = new Date(now.getTime() - 24 * 60 * 60_000).toISOString();
+    const endDateTime = new Date(now.getTime() + 180 * 24 * 60 * 60_000).toISOString();
+
+    const calPath = connection.externalCalendarId
+      ? `/me/calendars/${encodeURIComponent(connection.externalCalendarId)}/calendarView/delta`
+      : `/me/calendarView/delta`;
+
+    const url = new URL(`${MS_GRAPH_BASE}${calPath}`);
+    url.searchParams.set("startDateTime", startDateTime);
+    url.searchParams.set("endDateTime", endDateTime);
+
+    return this.fetchDeltaPages(connection, url.toString(), true);
+  }
+
+  private async fetchDeltaPages(
+    connection: DecryptedCalendarConnection,
+    initialUrl: string,
+    isFullSnapshot: boolean,
+  ): Promise<InboundSyncResult> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    const events: NormalizedExternalEvent[] = [];
+    let nextUrl: string | undefined = initialUrl;
+    let deltaLink: string | null = connection.syncCursor;
+
+    while (nextUrl) {
+      const response = await this.fetchImpl(nextUrl, {
+        headers: {
+          Authorization: `Bearer ${connection.accessToken}`,
+          Prefer: 'outlook.timezone="UTC"',
+        },
+      });
+
+      if (!response.ok) {
+        throw classifyMicrosoftError(response.status, await response.text());
+      }
+
+      const payload = (await response.json()) as MsDeltaResponse;
+      for (const item of payload.value ?? []) {
+        const normalized = normalizeMsEvent(item, connection.timezone);
+        if (normalized) {
+          events.push(normalized);
+        }
+      }
+
+      if (payload["@odata.deltaLink"]) {
+        deltaLink = payload["@odata.deltaLink"];
+      }
+      nextUrl = payload["@odata.nextLink"];
+    }
+
+    return {
+      events,
+      nextCursor: deltaLink,
+      isFullSnapshot,
+    };
+  }
+
+  async createEvent(
+    connection: DecryptedCalendarConnection,
+    booking: OutboundBookingPayload,
+  ): Promise<{ externalEventId: string; etag?: string | null }> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    const calPath = connection.externalCalendarId
+      ? `/me/calendars/${encodeURIComponent(connection.externalCalendarId)}/events`
+      : `/me/events`;
+
+    const response = await this.fetchImpl(`${MS_GRAPH_BASE}${calPath}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${connection.accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(buildMsEventPayload(booking)),
+    });
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as { id: string; "@odata.etag"?: string };
+    return { externalEventId: data.id, etag: data["@odata.etag"] ?? null };
+  }
+
+  async updateEvent(
+    connection: DecryptedCalendarConnection,
+    externalEventId: string,
+    booking: OutboundBookingPayload,
+  ): Promise<{ etag?: string | null }> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    const response = await this.fetchImpl(
+      `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${connection.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(buildMsEventPayload(booking)),
+      },
+    );
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as { "@odata.etag"?: string };
+    return { etag: data["@odata.etag"] ?? null };
+  }
+
+  async deleteEvent(
+    connection: DecryptedCalendarConnection,
+    externalEventId: string,
+  ): Promise<void> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    const response = await this.fetchImpl(
+      `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
+      {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${connection.accessToken}` },
+      },
+    );
+
+    if (response.status === 404 || response.status === 410) {
+      return;
+    }
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+  }
+
+  async registerWebhook(
+    connection: DecryptedCalendarConnection,
+    webhookUrl: string,
+    options?: { now?: Date },
+  ): Promise<WebhookSubscriptionState> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    const now = options?.now ?? new Date();
+    const expiresAt = new Date(now.getTime() + MS_SUBSCRIPTION_TTL_MINS * 60_000);
+    const secret = generateOpaqueSecret(24);
+    const resource = connection.externalCalendarId
+      ? `/me/calendars/${connection.externalCalendarId}/events`
+      : `/me/events`;
+
+    const response = await this.fetchImpl(`${MS_GRAPH_BASE}/subscriptions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${connection.accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        changeType: "created,updated,deleted",
+        notificationUrl: webhookUrl,
+        resource,
+        expirationDateTime: expiresAt.toISOString(),
+        clientState: secret,
+      }),
+    });
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as {
+      id: string;
+      resource?: string;
+      expirationDateTime?: string;
+    };
+
+    return {
+      channelId: data.id,
+      resourceId: data.resource ?? resource,
+      secret,
+      expiresAt: data.expirationDateTime ? new Date(data.expirationDateTime) : expiresAt,
+    };
+  }
+
+  async renewWebhook(
+    connection: DecryptedCalendarConnection,
+    webhookUrl: string,
+    options?: { now?: Date },
+  ): Promise<WebhookSubscriptionState> {
+    if (!connection.accessToken) {
+      throw new CalendarProviderError({
+        code: "AUTH_REVOKED",
+        message: "Missing Microsoft Graph access token.",
+      });
+    }
+
+    if (!connection.webhookChannelId || !connection.webhookSecret) {
+      return this.registerWebhook(connection, webhookUrl, options);
+    }
+
+    const now = options?.now ?? new Date();
+    const expiresAt = new Date(now.getTime() + MS_SUBSCRIPTION_TTL_MINS * 60_000);
+
+    const response = await this.fetchImpl(
+      `${MS_GRAPH_BASE}/subscriptions/${encodeURIComponent(connection.webhookChannelId)}`,
+      {
+        method: "PATCH",
+        headers: {
+          Authorization: `Bearer ${connection.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          expirationDateTime: expiresAt.toISOString(),
+        }),
+      },
+    );
+
+    if (response.status === 404) {
+      // Subscription already expired on Microsoft side — re-create cleanly
+      return this.registerWebhook(connection, webhookUrl, options);
+    }
+
+    if (!response.ok) {
+      throw classifyMicrosoftError(response.status, await response.text());
+    }
+
+    const data = (await response.json()) as { expirationDateTime?: string };
+    return {
+      channelId: connection.webhookChannelId,
+      resourceId: connection.webhookResourceId,
+      secret: connection.webhookSecret,
+      expiresAt: data.expirationDateTime ? new Date(data.expirationDateTime) : expiresAt,
+    };
+  }
+
+  verifyWebhookRequest(
+    _headers: Headers,
+    rawBody: string,
+    connection: DecryptedCalendarConnection,
+  ): boolean {
+    if (!connection.webhookChannelId || !connection.webhookSecret) {
+      return false;
+    }
+
+    let parsed: { value?: Array<{ subscriptionId?: string; clientState?: string }> };
+    try {
+      parsed = JSON.parse(rawBody) as {
+        value?: Array<{ subscriptionId?: string; clientState?: string }>;
+      };
+    } catch {
+      return false;
+    }
+
+    const items = parsed.value ?? [];
+    if (items.length === 0) return false;
+
+    return items.some(
+      (item) =>
+        typeof item.subscriptionId === "string" &&
+        typeof item.clientState === "string" &&
+        timingSafeEqualString(item.subscriptionId, connection.webhookChannelId!) &&
+        timingSafeEqualString(item.clientState, connection.webhookSecret!),
+    );
+  }
+}

@@ -1,0 +1,234 @@
+import crypto from "node:crypto";
+import { recomputeSuiteDailyAvailability } from "@privesauna/booking-engine";
+import { prisma, type CalendarProvider, type PrismaClient } from "@privesauna/db";
+import { ApiError, utcToLocalDateString } from "@privesauna/shared";
+import { encryptSecret, generateOpaqueSecret, hashOpaqueToken } from "./crypto";
+import { validateExternalCalendarUrl, type DnsLookupFn } from "./ssrf";
+import type { OAuthTokenSet } from "./types";
+
+/**
+ * Connects a READ_ONLY iCal (.ics) feed to a suite after strict SSRF validation,
+ * encrypting the feed URL at rest in `calendar_connections.ical_url_enc`.
+ */
+export async function connectIcalCalendar(input: {
+  partnerOrgId: string;
+  suiteId: string;
+  icalUrl: string;
+  externalCalendarName?: string | null;
+  applyBuffersToExternal?: boolean;
+  dnsLookup?: DnsLookupFn;
+  now?: Date;
+  client?: PrismaClient;
+}) {
+  const client = input.client ?? prisma;
+  const now = input.now ?? new Date();
+
+  const suite = await client.suite.findUnique({
+    where: { id: input.suiteId },
+    include: { location: true },
+  });
+
+  if (!suite || suite.location.partnerOrgId !== input.partnerOrgId) {
+    throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden voor deze partnerorganisatie.");
+  }
+
+  const validated = await validateExternalCalendarUrl(input.icalUrl, {
+    ...(input.dnsLookup ? { dnsLookup: input.dnsLookup } : {}),
+  });
+
+  const connectionId = `cal_${crypto.randomUUID().replace(/-/g, "")}`;
+  const aad = `calconn:${connectionId}`;
+
+  return client.calendarConnection.create({
+    data: {
+      id: connectionId,
+      partnerOrgId: input.partnerOrgId,
+      suiteId: suite.id,
+      provider: "ICAL",
+      accessMode: "READ_ONLY",
+      externalCalendarName: input.externalCalendarName?.trim() || `iCal (${validated.hostname})`,
+      icalUrlEnc: encryptSecret(validated.normalizedUrl, { aad }),
+      applyBuffersToExternal: input.applyBuffersToExternal ?? true,
+      healthStatus: "HEALTHY",
+      lastSyncedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+}
+
+/**
+ * Persists a newly authorized Google or Microsoft READ_WRITE OAuth connection
+ * with AES-256-GCM encrypted tokens at rest.
+ */
+export async function connectOAuthCalendar(input: {
+  partnerOrgId: string;
+  suiteId: string;
+  provider: Extract<CalendarProvider, "GOOGLE" | "MICROSOFT">;
+  externalCalendarId: string;
+  externalCalendarName?: string | null;
+  tokens: OAuthTokenSet;
+  applyBuffersToExternal?: boolean;
+  now?: Date;
+  client?: PrismaClient;
+}) {
+  const client = input.client ?? prisma;
+  const now = input.now ?? new Date();
+
+  const suite = await client.suite.findUnique({
+    where: { id: input.suiteId },
+    include: { location: true },
+  });
+
+  if (!suite || suite.location.partnerOrgId !== input.partnerOrgId) {
+    throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden voor deze partnerorganisatie.");
+  }
+
+  const connectionId = `cal_${crypto.randomUUID().replace(/-/g, "")}`;
+  const aad = `calconn:${connectionId}`;
+
+  return client.calendarConnection.create({
+    data: {
+      id: connectionId,
+      partnerOrgId: input.partnerOrgId,
+      suiteId: suite.id,
+      provider: input.provider,
+      accessMode: "READ_WRITE",
+      externalCalendarId: input.externalCalendarId,
+      externalCalendarName: input.externalCalendarName?.trim() || input.externalCalendarId,
+      externalAccountEmail: input.tokens.accountEmail ?? null,
+      accessTokenEnc: encryptSecret(input.tokens.accessToken, { aad }),
+      refreshTokenEnc: input.tokens.refreshToken
+        ? encryptSecret(input.tokens.refreshToken, { aad })
+        : null,
+      tokenExpiresAt: input.tokens.expiresAt ?? null,
+      applyBuffersToExternal: input.applyBuffersToExternal ?? true,
+      healthStatus: "HEALTHY",
+      lastSyncedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+}
+
+/**
+ * Disconnects a calendar connection and releases all of its active EXTERNAL_BUSY allocations,
+ * recomputing daily availability for the suite.
+ */
+export async function disconnectCalendarConnection(input: {
+  connectionId: string;
+  partnerOrgId?: string | null;
+  now?: Date;
+  client?: PrismaClient;
+}) {
+  const client = input.client ?? prisma;
+  const now = input.now ?? new Date();
+
+  const conn = await client.calendarConnection.findUnique({
+    where: { id: input.connectionId },
+    include: { suite: { include: { location: true } } },
+  });
+
+  if (!conn) {
+    throw new ApiError(404, "NOT_FOUND", "Agenda-koppeling niet gevonden.");
+  }
+
+  if (input.partnerOrgId && conn.partnerOrgId !== input.partnerOrgId) {
+    throw new ApiError(403, "FORBIDDEN", "Deze agenda-koppeling hoort niet bij jouw organisatie.");
+  }
+
+  await client.$transaction(async (tx) => {
+    const extEvents = await tx.externalCalendarEvent.findMany({
+      where: { connectionId: conn.id },
+      select: { id: true },
+    });
+    const extIds = extEvents.map((e) => e.id);
+    if (extIds.length > 0) {
+      await tx.$executeRaw`
+        UPDATE "resource_allocations"
+        SET "status" = 'RELEASED'::"AllocationStatus",
+            "updated_at" = ${now}
+        WHERE "external_event_id" = ANY(${extIds}::text[])
+          AND "status" = 'ACTIVE'::"AllocationStatus"
+      `;
+    }
+
+    await tx.calendarConnection.delete({ where: { id: conn.id } });
+  });
+
+  const todayLocal = utcToLocalDateString(now, conn.suite.location.timezone);
+  await recomputeSuiteDailyAvailability({
+    suiteId: conn.suiteId,
+    localDates: [todayLocal],
+    now,
+    client,
+  });
+
+  return { deleted: true, connectionId: conn.id, suiteId: conn.suiteId };
+}
+
+/**
+ * Generates or rotates the secret token for a suite's optional outbound read-only `.ics` feed.
+ * Stores only the SHA-256 hash in PostgreSQL and returns the raw token once.
+ */
+export async function rotateSuiteOutboundIcalToken(input: {
+  suiteId: string;
+  partnerOrgId: string;
+  client?: PrismaClient;
+}): Promise<{ token: string; feedPath: string }> {
+  const client = input.client ?? prisma;
+  const suite = await client.suite.findUnique({
+    where: { id: input.suiteId },
+    include: { location: true },
+  });
+
+  if (!suite || suite.location.partnerOrgId !== input.partnerOrgId) {
+    throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden voor deze partnerorganisatie.");
+  }
+
+  const token = generateOpaqueSecret(24);
+  const tokenHash = hashOpaqueToken(token);
+
+  await client.suite.update({
+    where: { id: suite.id },
+    data: { outboundIcalTokenHash: tokenHash },
+  });
+
+  return {
+    token,
+    feedPath: `/api/v1/ical/suites/${token}.ics`,
+  };
+}
+
+/**
+ * Marks an OPEN BookingConflict as RESOLVED or DISMISSED with audit notes.
+ */
+export async function resolveBookingConflict(input: {
+  conflictId: string;
+  status: "RESOLVED" | "DISMISSED";
+  resolvedByUserId: string;
+  resolutionNotes?: string | null;
+  now?: Date;
+  client?: PrismaClient;
+}) {
+  const client = input.client ?? prisma;
+  const now = input.now ?? new Date();
+
+  const existing = await client.bookingConflict.findUnique({
+    where: { id: input.conflictId },
+  });
+  if (!existing) {
+    throw new ApiError(404, "NOT_FOUND", "Boekingsconflict niet gevonden.");
+  }
+
+  return client.bookingConflict.update({
+    where: { id: existing.id },
+    data: {
+      status: input.status,
+      resolvedByUserId: input.resolvedByUserId,
+      resolvedAt: now,
+      resolutionNotes: input.resolutionNotes?.trim() ?? null,
+      updatedAt: now,
+    },
+  });
+}

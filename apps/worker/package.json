@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@privesauna/booking-engine": "workspace:*",
+    "@privesauna/calendar-sync": "workspace:*",
     "@privesauna/db": "workspace:*",
     "@privesauna/notifications": "workspace:*",
     "@privesauna/shared": "workspace:*",

@@ -1,0 +1,132 @@
+import {
+  connectOAuthCalendar,
+  createCalendarAdapter,
+  decryptCalendarConnection,
+  encryptSecret,
+  syncInboundConnection,
+  verifyOAuthState,
+} from "@privesauna/calendar-sync";
+import { prisma } from "@privesauna/db";
+import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
+import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+
+export const dynamic = "force-dynamic";
+
+function parseOAuthProvider(raw: string): "GOOGLE" | "MICROSOFT" {
+  const upper = raw.trim().toUpperCase();
+  if (upper === "GOOGLE" || upper === "MICROSOFT") {
+    return upper;
+  }
+  throw new ApiError(400, "VALIDATION_ERROR", "Provider moet 'google' of 'microsoft' zijn.");
+}
+
+interface OAuthStatePayload extends Record<string, unknown> {
+  provider: "GOOGLE" | "MICROSOFT";
+  suiteId: string;
+  partnerOrgId: string;
+  userId: string;
+}
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ provider: string }> },
+) {
+  return runApiHandler(async () => {
+    const { provider: rawProvider } = await context.params;
+    const provider = parseOAuthProvider(rawProvider);
+    const principal = await getServerAuthPrincipal(request.headers);
+
+    const url = new URL(request.url);
+    const code = url.searchParams.get("code")?.trim();
+    const stateRaw = url.searchParams.get("state")?.trim();
+    const selectedCalendarId = url.searchParams.get("calendarId")?.trim();
+
+    if (!code || !stateRaw) {
+      throw new ApiError(400, "VALIDATION_ERROR", "OAuth parameters 'code' en 'state' zijn verplicht.");
+    }
+
+    const state = verifyOAuthState<OAuthStatePayload>(stateRaw);
+    if (state.provider !== provider) {
+      throw new ApiError(400, "INVALID_OAUTH_STATE", "OAuth-provider komt niet overeen met state.");
+    }
+
+    assertPartnerOrgAccess(principal, state.partnerOrgId);
+
+    const env = parseEnv();
+    const adapter = createCalendarAdapter(provider, env);
+    if (!adapter.exchangeCode || !adapter.listCalendars) {
+      throw new ApiError(500, "PROVIDER_CONFIG_ERROR", "OAuth code-uitwisseling wordt niet ondersteund.");
+    }
+
+    const baseUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+    const redirectUri = `${baseUrl}/api/v1/partner/calendars/oauth/${provider.toLowerCase()}/callback`;
+
+    const tokens = await adapter.exchangeCode(code, redirectUri);
+    const calendars = await adapter.listCalendars(tokens);
+    const chosen =
+      (selectedCalendarId
+        ? calendars.find((c) => c.externalCalendarId === selectedCalendarId)
+        : undefined) ??
+      calendars.find((c) => c.isPrimary) ??
+      calendars[0];
+
+    if (!chosen) {
+      throw new ApiError(404, "CALENDAR_NOT_FOUND", "Geen geschikte agenda gevonden op dit account.");
+    }
+
+    const connection = await connectOAuthCalendar({
+      partnerOrgId: state.partnerOrgId,
+      suiteId: state.suiteId,
+      provider,
+      externalCalendarId: chosen.externalCalendarId,
+      externalCalendarName: chosen.name,
+      tokens,
+    });
+
+    // Register push webhook if supported (best-effort; periodic reconciliation backs it up)
+    if (adapter.registerWebhook) {
+      try {
+        const suite = await prisma.suite.findUnique({
+          where: { id: state.suiteId },
+          include: { location: true },
+        });
+        const webhookUrl = `${baseUrl}/api/v1/webhooks/calendars/${provider.toLowerCase()}`;
+        const decrypted = decryptCalendarConnection(
+          connection,
+          suite?.location.timezone ?? "Europe/Amsterdam",
+        );
+        const watch = await adapter.registerWebhook(decrypted, webhookUrl);
+        await prisma.calendarConnection.update({
+          where: { id: connection.id },
+          data: {
+            webhookChannelId: watch.channelId,
+            webhookResourceId: watch.resourceId ?? null,
+            webhookSecretEnc: encryptSecret(watch.secret, { aad: `calconn:${connection.id}` }),
+            webhookExpiresAt: watch.expiresAt,
+          },
+        });
+      } catch {
+        // Non-fatal: 15-minute reconciliation remains active
+      }
+    }
+
+    const initialSync = await syncInboundConnection({
+      connectionId: connection.id,
+      adapter,
+      forceFullReconcile: true,
+    });
+
+    return {
+      connection: {
+        id: connection.id,
+        provider: connection.provider,
+        accessMode: connection.accessMode,
+        externalCalendarId: connection.externalCalendarId,
+        externalCalendarName: connection.externalCalendarName,
+        healthStatus: initialSync.healthStatus,
+      },
+      availableCalendars: calendars,
+      initialSync,
+    };
+  });
+}
