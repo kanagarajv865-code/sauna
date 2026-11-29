@@ -20,6 +20,7 @@ import {
   recomputeSuiteDailyAvailability,
   validateSuiteSlotPolicy,
 } from "./availability";
+import { assertHoldOwnership } from "./holds";
 import {
   buildCancellationPolicySnapshot,
   calculateSuiteQuote,
@@ -32,7 +33,6 @@ import {
   type CancellationRefundDecision,
   type PricingSnapshot,
 } from "./types";
-import { assertHoldOwnership } from "./holds";
 
 const BOOKING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
@@ -130,12 +130,58 @@ export interface CreateBookingFromHoldInput {
   idempotencyKey: string;
   customerUserId?: string | null;
   sessionToken?: string | null;
+  requireOwnershipProof?: boolean;
   customerName: string;
   customerEmail: string;
   customerPhone?: string | null;
   notes?: string | null;
   now?: Date;
   client?: PrismaClient;
+}
+
+export interface BookingReplayOwnershipInput {
+  booking: {
+    customerId: string | null;
+    hold?: { userId: string | null; sessionTokenHash: string | null } | null;
+  };
+  actorUserId?: string | null | undefined;
+  sessionToken?: string | null | undefined;
+  requireOwnershipProof?: boolean | undefined;
+}
+
+/**
+ * Verifies that a caller replaying `createBookingFromHold` via `idempotencyKey`
+ * actually owns the existing booking. When `requireOwnershipProof` is true and
+ * neither a hold ownership token nor a customer user ID exists on the booking
+ * (e.g. a guest booking whose hold was purged), replay is denied rather than
+ * leaking booking PII.
+ */
+export function assertBookingReplayOwnership(input: BookingReplayOwnershipInput): void {
+  if (input.booking.hold) {
+    assertHoldOwnership({
+      hold: input.booking.hold,
+      actorUserId: input.actorUserId,
+      sessionToken: input.sessionToken,
+      action: "book",
+      requireOwnershipProof: input.requireOwnershipProof,
+    });
+    return;
+  }
+
+  if (input.booking.customerId !== null) {
+    if (!input.actorUserId || input.booking.customerId !== input.actorUserId) {
+      throw new ApiError(403, "FORBIDDEN", "Deze boeking behoort tot een andere gebruiker.");
+    }
+    return;
+  }
+
+  if (input.requireOwnershipProof) {
+    throw new ApiError(
+      403,
+      "FORBIDDEN",
+      "Eigendom van deze gastboeking kan niet meer worden geverifieerd.",
+    );
+  }
 }
 
 export async function createBookingFromHold(
@@ -157,6 +203,12 @@ export async function createBookingFromHold(
     include: { hold: true },
   });
   if (existing) {
+    assertBookingReplayOwnership({
+      booking: existing,
+      actorUserId: input.customerUserId,
+      sessionToken: input.sessionToken,
+      requireOwnershipProof: input.requireOwnershipProof,
+    });
     return {
       booking: toBookingSummary(existing),
       holdExpiresAtUtc: (existing.hold?.expiresAtUtc ?? now).toISOString(),
@@ -197,15 +249,25 @@ export async function createBookingFromHold(
       actorUserId: input.customerUserId,
       sessionToken: input.sessionToken,
       action: "book",
+      requireOwnershipProof: input.requireOwnershipProof,
     });
 
     const replay = await tx.booking.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
+      include: { hold: true },
     });
     if (replay) {
+      if (replay.holdId !== freshHold.id) {
+        assertBookingReplayOwnership({
+          booking: replay,
+          actorUserId: input.customerUserId,
+          sessionToken: input.sessionToken,
+          requireOwnershipProof: input.requireOwnershipProof,
+        });
+      }
       return {
         booking: toBookingSummary(replay),
-        holdExpiresAtUtc: freshHold.expiresAtUtc.toISOString(),
+        holdExpiresAtUtc: (replay.hold?.expiresAtUtc ?? freshHold.expiresAtUtc).toISOString(),
         idempotentReplay: true,
       };
     }

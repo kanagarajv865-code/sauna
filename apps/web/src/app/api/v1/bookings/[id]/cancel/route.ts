@@ -7,10 +7,11 @@ import {
   refundBookingPayment,
 } from "@privesauna/payments";
 import {
+  ADMIN_MODERATION_ROLES,
   ApiError,
   assertAuthenticated,
   canAccessPartnerOrg,
-  isAdminRole,
+  hasAdminPermission,
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -71,7 +72,7 @@ export async function POST(
       cancelledBy = "CUSTOMER";
     } else if (canAccessPartnerOrg(principal, partnerOrgId)) {
       cancelledBy = "PARTNER";
-    } else if (isAdminRole(principal.platformRole)) {
+    } else if (hasAdminPermission(principal, ADMIN_MODERATION_ROLES)) {
       cancelledBy = "ADMIN";
     } else {
       throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet annuleren.");

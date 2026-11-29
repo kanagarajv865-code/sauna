@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { ADMIN_OPERATIONS_ROLES, type PlatformRole } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 
 interface ApprovalLocation {
@@ -50,7 +51,12 @@ interface ApprovalsData {
   reviews: ModerationReview[];
 }
 
-export function AdminApprovalsClient() {
+export function AdminApprovalsClient({
+  platformRole,
+}: {
+  platformRole: PlatformRole;
+}) {
+  const canManageOperations = ADMIN_OPERATIONS_ROLES.includes(platformRole);
   const [data, setData] = useState<ApprovalsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +71,7 @@ export function AdminApprovalsClient() {
       const res = await fetch("/api/v1/admin/approvals", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Kon goedkeuringen niet laden.");
-      setData(json.data);
+      setData(json);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Onbekende fout");
     } finally {
@@ -80,6 +86,7 @@ export function AdminApprovalsClient() {
   async function updateLocation(locationId: string, payload: Record<string, unknown>, label: string) {
     setBusyId(locationId);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/locations/${locationId}/status`, {
         method: "PATCH",
@@ -100,6 +107,7 @@ export function AdminApprovalsClient() {
   async function updatePartner(orgId: string, status: "ACTIVE" | "SUSPENDED" | "ONBOARDING") {
     setBusyId(orgId);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/partners/${orgId}/status`, {
         method: "PATCH",
@@ -120,6 +128,7 @@ export function AdminApprovalsClient() {
   async function moderateReview(reviewId: string, status: "PUBLISHED" | "HIDDEN") {
     setBusyId(reviewId);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/reviews/${reviewId}`, {
         method: "PATCH",
@@ -195,7 +204,7 @@ export function AdminApprovalsClient() {
                   {loc.city} ({loc.province}) · Partner: {loc.partnerOrg.tradeName} · KvK:{" "}
                   {loc.partnerOrg.kvkNumber ?? "-"} · {loc.suiteCount} suites · {loc.bookingCount} boekingen
                 </p>
-                {loc.status === "PENDING_APPROVAL" && (
+                {canManageOperations && loc.status === "PENDING_APPROVAL" && (
                   <input
                     type="text"
                     placeholder="Optionele reden bij afwijzing..."
@@ -208,55 +217,57 @@ export function AdminApprovalsClient() {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                {loc.status !== "ACTIVE" && (
-                  <Button
-                    size="sm"
-                    disabled={busyId === loc.id}
-                    onClick={() =>
-                      void updateLocation(
-                        loc.id,
-                        { status: "ACTIVE" },
-                        `${loc.name} is goedgekeurd en staat nu live.`,
-                      )
-                    }
-                  >
-                    Goedkeuren
-                  </Button>
-                )}
-                {loc.status !== "REJECTED" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === loc.id}
-                    onClick={() =>
-                      void updateLocation(
-                        loc.id,
-                        { status: "REJECTED", reason: rejectReasons[loc.id] || undefined },
-                        `${loc.name} is afgewezen.`,
-                      )
-                    }
-                  >
-                    Afwijzen
-                  </Button>
-                )}
-                {loc.status !== "PAUSED" && loc.status === "ACTIVE" && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busyId === loc.id}
-                    onClick={() =>
-                      void updateLocation(
-                        loc.id,
-                        { status: "PAUSED" },
-                        `${loc.name} is gepauzeerd.`,
-                      )
-                    }
-                  >
-                    Pauzeren
-                  </Button>
-                )}
-              </div>
+              {canManageOperations && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {loc.status !== "ACTIVE" && (
+                    <Button
+                      size="sm"
+                      disabled={busyId === loc.id}
+                      onClick={() =>
+                        void updateLocation(
+                          loc.id,
+                          { status: "ACTIVE" },
+                          `${loc.name} is goedgekeurd en staat nu live.`,
+                        )
+                      }
+                    >
+                      Goedkeuren
+                    </Button>
+                  )}
+                  {loc.status !== "REJECTED" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === loc.id}
+                      onClick={() =>
+                        void updateLocation(
+                          loc.id,
+                          { status: "REJECTED", reason: rejectReasons[loc.id] || undefined },
+                          `${loc.name} is afgewezen.`,
+                        )
+                      }
+                    >
+                      Afwijzen
+                    </Button>
+                  )}
+                  {loc.status !== "PAUSED" && loc.status === "ACTIVE" && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busyId === loc.id}
+                      onClick={() =>
+                        void updateLocation(
+                          loc.id,
+                          { status: "PAUSED" },
+                          `${loc.name} is gepauzeerd.`,
+                        )
+                      }
+                    >
+                      Pauzeren
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </CardContent>
@@ -284,23 +295,25 @@ export function AdminApprovalsClient() {
                   {org.bookingCount} boekingen
                 </p>
               </div>
-              <div className="flex gap-2">
-                {org.status !== "ACTIVE" && (
-                  <Button size="sm" disabled={busyId === org.id} onClick={() => void updatePartner(org.id, "ACTIVE")}>
-                    Activeer
-                  </Button>
-                )}
-                {org.status !== "SUSPENDED" && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === org.id}
-                    onClick={() => void updatePartner(org.id, "SUSPENDED")}
-                  >
-                    Pauzeer
-                  </Button>
-                )}
-              </div>
+              {canManageOperations && (
+                <div className="flex gap-2">
+                  {org.status !== "ACTIVE" && (
+                    <Button size="sm" disabled={busyId === org.id} onClick={() => void updatePartner(org.id, "ACTIVE")}>
+                      Activeer
+                    </Button>
+                  )}
+                  {org.status !== "SUSPENDED" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busyId === org.id}
+                      onClick={() => void updatePartner(org.id, "SUSPENDED")}
+                    >
+                      Pauzeer
+                    </Button>
+                  )}
+                </div>
+              )}
             </div>
           ))}
         </CardContent>

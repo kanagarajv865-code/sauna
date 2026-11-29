@@ -2,10 +2,11 @@ import { z } from "zod";
 import { rescheduleBooking } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
+  ADMIN_MODERATION_ROLES,
   ApiError,
   assertAuthenticated,
   canAccessPartnerOrg,
-  isAdminRole,
+  hasAdminPermission,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
@@ -67,7 +68,7 @@ export async function POST(
       actorRole = "CUSTOMER";
     } else if (canAccessPartnerOrg(principal, partnerOrgId)) {
       actorRole = "PARTNER";
-    } else if (isAdminRole(principal.platformRole)) {
+    } else if (hasAdminPermission(principal, ADMIN_MODERATION_ROLES)) {
       actorRole = "ADMIN";
     } else {
       throw new ApiError(403, "FORBIDDEN", "Je mag deze boeking niet verplaatsen.");

@@ -7,7 +7,12 @@ import {
   verifyOAuthState,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
+import {
+  ApiError,
+  assertPartnerOrgAccess,
+  parseEnv,
+  PARTNER_MANAGER_ROLES,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
 
@@ -51,9 +56,13 @@ export async function GET(
       throw new ApiError(400, "INVALID_OAUTH_STATE", "OAuth-provider komt niet overeen met state.");
     }
 
-    assertPartnerOrgAccess(principal, state.partnerOrgId);
-    if (state.userId !== principal!.userId) {
-      throw new ApiError(403, "FORBIDDEN", "OAuth-state behoort tot een andere sessie.");
+    assertPartnerOrgAccess(principal, state.partnerOrgId, PARTNER_MANAGER_ROLES);
+    if (principal!.userId !== state.userId) {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "OAuth-callback behoort tot een andere sessie of gebruiker.",
+      );
     }
 
     await enforceRateLimits([
@@ -71,6 +80,18 @@ export async function GET(
         subjectKey: principal!.userId,
       },
     ]);
+
+    const suite = await prisma.suite.findUnique({
+      where: { id: state.suiteId },
+      include: { location: true },
+    });
+    if (!suite || suite.location.partnerOrgId !== state.partnerOrgId) {
+      throw new ApiError(
+        404,
+        "NOT_FOUND",
+        "Suite niet gevonden voor deze partnerorganisatie.",
+      );
+    }
 
     const env = parseEnv();
     const adapter = createCalendarAdapter(provider, env);
@@ -106,14 +127,10 @@ export async function GET(
     // Register push webhook if supported (best-effort; periodic reconciliation backs it up)
     if (adapter.registerWebhook) {
       try {
-        const suite = await prisma.suite.findUnique({
-          where: { id: state.suiteId },
-          include: { location: true },
-        });
         const webhookUrl = `${baseUrl}/api/v1/webhooks/calendars/${provider.toLowerCase()}`;
         const decrypted = decryptCalendarConnection(
           connection,
-          suite?.location.timezone ?? "Europe/Amsterdam",
+          suite.location.timezone ?? "Europe/Amsterdam",
         );
         const watch = await adapter.registerWebhook(decrypted, webhookUrl);
         await prisma.calendarConnection.update({

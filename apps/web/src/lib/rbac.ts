@@ -2,7 +2,13 @@ import crypto from "node:crypto";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { loadAuthPrincipalByUserId } from "@privesauna/db";
-import { toErrorEnvelope, type AuthPrincipal } from "@privesauna/shared";
+import {
+  assertAdminAccess,
+  parseEnv,
+  toErrorEnvelope,
+  type AuthPrincipal,
+  type PlatformRole,
+} from "@privesauna/shared";
 import { auth } from "./auth";
 
 export async function getServerAuthPrincipal(
@@ -14,6 +20,18 @@ export async function getServerAuthPrincipal(
     return null;
   }
   return loadAuthPrincipalByUserId(session.user.id);
+}
+
+/**
+ * Enforces admin role boundaries and requires MFA for sensitive mutations in production.
+ */
+export function assertAdminRouteAccess(
+  principal: AuthPrincipal | null | undefined,
+  allowedRoles: readonly PlatformRole[],
+  options?: { sensitive?: boolean },
+): AuthPrincipal {
+  const requireMfa = Boolean(options?.sensitive) && parseEnv().NODE_ENV === "production";
+  return assertAdminAccess(principal, { allowedRoles, requireMfa });
 }
 
 export async function runApiHandler<T>(

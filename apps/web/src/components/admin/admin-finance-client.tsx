@@ -83,7 +83,11 @@ export function AdminFinanceClient() {
     setMessage(null);
     setError(null);
     try {
-      const bps = Math.round(Number(commissionPct) * 100);
+      const pct = Number(commissionPct);
+      if (!Number.isFinite(pct) || pct < 0 || pct > 50) {
+        throw new Error("Commissie moet tussen 0% en 50% liggen.");
+      }
+      const bps = Math.round(pct * 100);
       const res = await fetch("/api/v1/admin/commission-rules", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

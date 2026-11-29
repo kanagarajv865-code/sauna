@@ -7,9 +7,10 @@ import {
   createPaymentProvider,
 } from "@privesauna/payments";
 import {
+  ADMIN_MODERATION_ROLES,
   ApiError,
   canAccessPartnerOrg,
-  isAdminRole,
+  hasAdminPermission,
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -73,7 +74,7 @@ export async function POST(
     const isStaff =
       principal !== null &&
       (canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId) ||
-        isAdminRole(principal.platformRole));
+        hasAdminPermission(principal, ADMIN_MODERATION_ROLES));
     const isGuest = verifySessionTokenHash(
       parsed.data.sessionToken,
       booking.hold?.sessionTokenHash,

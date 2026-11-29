@@ -1,4 +1,13 @@
 import { getTranslations } from "next-intl/server";
+import {
+  ADMIN_APPROVALS_READ_ROLES,
+  ADMIN_AUDIT_ROLES,
+  ADMIN_FINANCE_ROLES,
+  ADMIN_MODERATION_ROLES,
+  ADMIN_PLATFORM_ROLES,
+  hasAdminPermission,
+  type PlatformRole,
+} from "@privesauna/shared";
 import { Badge, Button } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { BrandMark } from "@/components/brand-mark";
@@ -18,14 +27,23 @@ export default async function AdminLayout({
     getServerAuthPrincipal(),
   ]);
 
-  const navLinks = [
-    { href: "/admin", label: admin("navOverview"), exact: true },
-    { href: "/admin/goedkeuringen", label: admin("navApprovals") },
-    { href: "/admin/integraties", label: admin("navIntegrations") },
-    { href: "/admin/financien", label: admin("navPartners") },
-    { href: "/admin/notificaties", label: admin("navNotifications") },
-    { href: "/admin/audit", label: admin("navAudit") },
+  const allNavLinks: Array<{
+    href: string;
+    label: string;
+    exact?: boolean;
+    roles: readonly PlatformRole[];
+  }> = [
+    { href: "/admin", label: admin("navOverview"), exact: true, roles: ADMIN_PLATFORM_ROLES },
+    { href: "/admin/goedkeuringen", label: admin("navApprovals"), roles: ADMIN_APPROVALS_READ_ROLES },
+    { href: "/admin/integraties", label: admin("navIntegrations"), roles: ADMIN_MODERATION_ROLES },
+    { href: "/admin/financien", label: admin("navPartners"), roles: ADMIN_FINANCE_ROLES },
+    { href: "/admin/notificaties", label: admin("navNotifications"), roles: ADMIN_MODERATION_ROLES },
+    { href: "/admin/audit", label: admin("navAudit"), roles: ADMIN_AUDIT_ROLES },
   ];
+
+  const navLinks = allNavLinks
+    .filter((item) => hasAdminPermission(principal, item.roles))
+    .map(({ roles: _roles, ...link }) => link);
 
   return (
     <div className="min-h-screen bg-canvas md:grid md:grid-cols-[260px_1fr]">

@@ -6,7 +6,13 @@ import {
   getSharedStubProvider,
   reconcileProviderPayment,
 } from "@privesauna/payments";
-import { ApiError, canAccessPartnerOrg, isAdminRole, parseEnv } from "@privesauna/shared";
+import {
+  ADMIN_MODERATION_ROLES,
+  ApiError,
+  canAccessPartnerOrg,
+  hasAdminPermission,
+  parseEnv,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { notifyBookingConfirmed } from "@/lib/booking-notifications";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -90,7 +96,7 @@ export async function POST(request: Request) {
     const isStaff =
       principal !== null &&
       (canAccessPartnerOrg(principal, payment.booking.suite.location.partnerOrgId) ||
-        isAdminRole(principal.platformRole));
+        hasAdminPermission(principal, ADMIN_MODERATION_ROLES));
     const isGuest = verifySessionTokenHash(
       parsed.data.sessionToken,
       payment.booking.hold?.sessionTokenHash,

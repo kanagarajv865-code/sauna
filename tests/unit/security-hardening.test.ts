@@ -618,16 +618,24 @@ describe("Phase 10 — Production launch readiness audit & redaction", () => {
 });
 
 describe("Phase 10 — Static codebase security guardrails", () => {
-  it("enforces assertAdminAccess on every /api/v1/admin route", () => {
+  it("enforces role-scoped admin access on every /api/v1/admin route", () => {
     const adminDir = path.join(REPO_ROOT, "apps/web/src/app/api/v1/admin");
     const routes = collectFiles(adminDir, (f) => f.endsWith("/route.ts"));
     expect(routes.length).toBeGreaterThanOrEqual(15);
 
     for (const routeFile of routes) {
       const content = fs.readFileSync(routeFile, "utf8");
-      expect(content, `${path.relative(REPO_ROOT, routeFile)} must enforce assertAdminAccess`).toMatch(
-        /assertAdminAccess/,
+      const rel = path.relative(REPO_ROOT, routeFile);
+      expect(content, `${rel} must enforce assertAdminAccess or assertAdminRouteAccess`).toMatch(
+        /assertAdmin(Route)?Access/,
       );
+      if (!rel.endsWith("admin/overview/route.ts")) {
+        expect(
+          content,
+          `${rel} must enforce role-scoped assertAdminRouteAccess with explicit ADMIN_*_ROLES`,
+        ).toMatch(/assertAdminRouteAccess/);
+        expect(content, `${rel} must specify explicit ADMIN_*_ROLES`).toMatch(/ADMIN_[A-Z_]+_ROLES/);
+      }
     }
   });
 

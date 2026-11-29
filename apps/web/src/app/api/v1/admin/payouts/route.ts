@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { prisma } from "@privesauna/db";
 import { buildPartnerPayouts } from "@privesauna/payments";
-import { ApiError, assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_FINANCE_ROLES, ApiError } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,11 @@ const buildPayoutsSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
-    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_FINANCE_ROLES,
+      { sensitive: true },
+    );
 
     await enforceRateLimit({
       request,
@@ -35,6 +40,22 @@ export async function POST(request: Request) {
       periodStart: new Date(parsed.data.periodStart),
       periodEnd: new Date(parsed.data.periodEnd),
     });
+
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: principal.userId,
+        actorRole: principal.platformRole,
+        action: "admin.payout.build_batch",
+        targetType: "partner_payout",
+        metadataJson: {
+          periodStart: parsed.data.periodStart,
+          periodEnd: parsed.data.periodEnd,
+          payoutCount: payouts.length,
+          payoutIds: payouts.map((p) => p.payoutId),
+        },
+      },
+    });
+
     return { payouts };
   }, 201);
 }

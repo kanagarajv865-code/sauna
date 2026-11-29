@@ -1,8 +1,10 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import {
+  ADMIN_AUDIT_ROLES,
   assertAdminAccess,
   assertAnyPartnerAccess,
   assertPartnerOrgAccess,
+  hasAdminPermission,
   type AuthPrincipal,
   type PartnerMemberRole,
   type PlatformRole,
@@ -146,26 +148,29 @@ export async function getAdminPlatformSummary(
     client?: PrismaClient;
   },
 ) {
-  assertAdminAccess(principal, options);
+  const admin = assertAdminAccess(principal, options);
   const client = options?.client ?? prisma;
+  const canReadAudit = hasAdminPermission(admin, ADMIN_AUDIT_ROLES);
 
   const [userCount, partnerOrgCount, activePartnerOrgCount, recentAuditLogs] =
     await Promise.all([
       client.user.count(),
       client.partnerOrganization.count(),
       client.partnerOrganization.count({ where: { status: "ACTIVE" } }),
-      client.auditLog.findMany({
-        take: 10,
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          action: true,
-          targetType: true,
-          targetId: true,
-          actorRole: true,
-          createdAt: true,
-        },
-      }),
+      canReadAudit
+        ? client.auditLog.findMany({
+            take: 10,
+            orderBy: { createdAt: "desc" },
+            select: {
+              id: true,
+              action: true,
+              targetType: true,
+              targetId: true,
+              actorRole: true,
+              createdAt: true,
+            },
+          })
+        : Promise.resolve([]),
     ]);
 
   return {

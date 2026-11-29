@@ -4,7 +4,7 @@ import {
   updateCalendarConnectionSettings,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertPartnerOrgAccess, PARTNER_MANAGER_ROLES } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,11 @@ export async function PATCH(
       throw new ApiError(404, "NOT_FOUND", "Agenda-koppeling niet gevonden.");
     }
 
-    const membership = assertPartnerOrgAccess(principal, conn.partnerOrgId);
+    const membership = assertPartnerOrgAccess(
+      principal,
+      conn.partnerOrgId,
+      PARTNER_MANAGER_ROLES,
+    );
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateSchema.safeParse(body);
@@ -74,7 +78,11 @@ export async function DELETE(
       throw new ApiError(404, "NOT_FOUND", "Agenda-koppeling niet gevonden.");
     }
 
-    const membership = assertPartnerOrgAccess(principal, conn.partnerOrgId);
+    const membership = assertPartnerOrgAccess(
+      principal,
+      conn.partnerOrgId,
+      PARTNER_MANAGER_ROLES,
+    );
 
     return disconnectCalendarConnection({
       connectionId: conn.id,

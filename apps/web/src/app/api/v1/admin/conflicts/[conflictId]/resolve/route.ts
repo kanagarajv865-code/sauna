@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { resolveBookingConflict } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_MODERATION_ROLES, ApiError } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function POST(
   return runApiHandler(async () => {
     const { conflictId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
-    const admin = assertAdminAccess(principal);
+    const admin = assertAdminRouteAccess(principal, ADMIN_MODERATION_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = resolveSchema.safeParse(body);

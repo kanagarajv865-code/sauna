@@ -4,8 +4,8 @@ import {
   normalizeNotificationLocale,
   sendTransactionalNotification,
 } from "@privesauna/notifications";
-import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_OPERATIONS_ROLES, ApiError, parseEnv } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,11 @@ export async function PATCH(
   context: { params: Promise<{ locationId: string }> },
 ) {
   return runApiHandler(async () => {
-    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_OPERATIONS_ROLES,
+      { sensitive: true },
+    );
     const { locationId } = await context.params;
 
     const body: unknown = await request.json().catch(() => null);
@@ -48,37 +52,49 @@ export async function PATCH(
     }
 
     const nextStatus = parsed.data.status;
-    const updated = await prisma.location.update({
-      where: { id: locationId },
-      data: { status: nextStatus },
-    });
-
-    if (nextStatus === "ACTIVE" && location.partnerOrg.status === "ONBOARDING") {
-      await prisma.partnerOrganization.update({
-        where: { id: location.partnerOrgId },
-        data: { status: "ACTIVE" },
-      });
+    if (nextStatus === "ACTIVE" && location.partnerOrg.status === "SUSPENDED") {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Kan locatie niet activeren terwijl de partnerorganisatie gepauzeerd is. Activeer eerst de partner.",
+      );
     }
 
-    await prisma.auditLog.create({
-      data: {
-        actorUserId: principal.userId,
-        actorRole: principal.platformRole,
-        partnerOrgId: location.partnerOrgId,
-        action:
-          nextStatus === "ACTIVE"
-            ? "admin.location.approve"
-            : nextStatus === "REJECTED"
-              ? "admin.location.reject"
-              : "admin.location.update_status",
-        targetType: "location",
-        targetId: location.id,
-        metadataJson: {
-          previousStatus: location.status,
-          nextStatus,
-          reason: parsed.data.reason ?? null,
+    const updated = await prisma.$transaction(async (tx) => {
+      const updatedLocation = await tx.location.update({
+        where: { id: locationId },
+        data: { status: nextStatus },
+      });
+
+      if (nextStatus === "ACTIVE" && location.partnerOrg.status === "ONBOARDING") {
+        await tx.partnerOrganization.update({
+          where: { id: location.partnerOrgId },
+          data: { status: "ACTIVE" },
+        });
+      }
+
+      await tx.auditLog.create({
+        data: {
+          actorUserId: principal.userId,
+          actorRole: principal.platformRole,
+          partnerOrgId: location.partnerOrgId,
+          action:
+            nextStatus === "ACTIVE"
+              ? "admin.location.approve"
+              : nextStatus === "REJECTED"
+                ? "admin.location.reject"
+                : "admin.location.update_status",
+          targetType: "location",
+          targetId: location.id,
+          metadataJson: {
+            previousStatus: location.status,
+            nextStatus,
+            reason: parsed.data.reason ?? null,
+          },
         },
-      },
+      });
+
+      return updatedLocation;
     });
 
     const partnerOwner = location.partnerOrg.members[0]?.user ?? null;

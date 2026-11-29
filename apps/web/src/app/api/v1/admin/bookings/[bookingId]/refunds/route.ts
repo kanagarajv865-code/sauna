@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { prisma } from "@privesauna/db";
 import {
   createObjectStorageWriter,
   createPaymentProvider,
   refundBookingPayment,
 } from "@privesauna/payments";
-import { ApiError, assertAdminAccess, parseEnv } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_REFUND_ROLES, ApiError, parseEnv } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +22,11 @@ export async function POST(
 ) {
   return runApiHandler(async () => {
     const { bookingId } = await context.params;
-    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_REFUND_ROLES,
+      { sensitive: true },
+    );
 
     await enforceRateLimit({
       request,
@@ -45,7 +50,7 @@ export async function POST(
     }
 
     const env = parseEnv();
-    return refundBookingPayment({
+    const result = await refundBookingPayment({
       bookingId,
       ...(parsed.data.amountCents === undefined ? {} : { amountCents: parsed.data.amountCents }),
       reason: parsed.data.reason,
@@ -54,5 +59,29 @@ export async function POST(
       provider: createPaymentProvider(env),
       storage: createObjectStorageWriter(env),
     });
+
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: { partnerOrgId: true },
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorUserId: principal.userId,
+        actorRole: principal.platformRole,
+        partnerOrgId: booking?.partnerOrgId ?? null,
+        action: "admin.booking.refund",
+        targetType: "booking",
+        targetId: bookingId,
+        metadataJson: {
+          refundedCents: result.refundedCents,
+          bookingStatus: result.bookingStatus,
+          reason: parsed.data.reason,
+          refundIds: result.refunds.map((r) => r.refundId),
+        },
+      },
+    });
+
+    return result;
   }, 201);
 }

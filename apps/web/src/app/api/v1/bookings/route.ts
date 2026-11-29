@@ -63,6 +63,7 @@ export async function POST(request: Request) {
       idempotencyKey,
       customerUserId: principal?.userId ?? null,
       sessionToken: parsed.data.sessionToken ?? null,
+      requireOwnershipProof: true,
       customerName: parsed.data.customerName,
       customerEmail: parsed.data.customerEmail,
       customerPhone: parsed.data.customerPhone ?? null,

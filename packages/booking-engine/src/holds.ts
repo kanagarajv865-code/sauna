@@ -22,16 +22,24 @@ export function verifySessionTokenHash(
   return crypto.timingSafeEqual(a, b);
 }
 
+export interface HoldOwnershipCheckInput {
+  hold: { userId: string | null; sessionTokenHash: string | null };
+  actorUserId?: string | null | undefined;
+  sessionToken?: string | null | undefined;
+  action?: "release" | "book" | undefined;
+  allowAdminOverride?: boolean | undefined;
+  requireOwnershipProof?: boolean | undefined;
+}
+
 /**
  * Enforces strict hold ownership so neither unauthenticated callers nor
  * mismatched users can hijack or release another actor's active hold.
  */
-export function assertHoldOwnership(input: {
-  hold: { userId: string | null; sessionTokenHash: string | null };
-  actorUserId?: string | null | undefined;
-  sessionToken?: string | null | undefined;
-  action?: "release" | "book";
-}): void {
+export function assertHoldOwnership(input: HoldOwnershipCheckInput): void {
+  if (input.allowAdminOverride) {
+    return;
+  }
+
   const forbiddenMessage =
     input.action === "release"
       ? "Je mag deze reserveringshold niet vrijgeven."
@@ -48,6 +56,11 @@ export function assertHoldOwnership(input: {
     if (!verifySessionTokenHash(input.sessionToken, input.hold.sessionTokenHash)) {
       throw new ApiError(403, "FORBIDDEN", "Ongeldige sessie voor deze reserveringshold.");
     }
+    return;
+  }
+
+  if (input.requireOwnershipProof) {
+    throw new ApiError(403, "FORBIDDEN", "Geen geldige eigendomstoken voor deze reserveringshold.");
   }
 }
 import {
@@ -315,6 +328,8 @@ export interface ReleaseBookingHoldInput {
   holdId: string;
   actorUserId?: string | null;
   sessionToken?: string | null;
+  allowAdminOverride?: boolean;
+  requireOwnershipProof?: boolean;
   reason?: string;
   now?: Date;
   client?: PrismaClient;
@@ -341,6 +356,8 @@ export async function releaseBookingHold(
       actorUserId: input.actorUserId,
       sessionToken: input.sessionToken,
       action: "release",
+      allowAdminOverride: input.allowAdminOverride,
+      requireOwnershipProof: input.requireOwnershipProof,
     });
 
     if (hold.status !== "ACTIVE") {

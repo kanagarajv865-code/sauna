@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { resendNotificationLog, sweepDueNotifications } from "@privesauna/notifications";
-import { ApiError, assertAdminAccess } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { ADMIN_MODERATION_ROLES, ApiError } from "@privesauna/shared";
+import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,10 @@ const actionSchema = z.discriminatedUnion("action", [
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
-    assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_MODERATION_ROLES,
+    );
 
     const [logs, counts] = await Promise.all([
       prisma.notificationLog.findMany({
@@ -59,7 +62,10 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
-    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminRouteAccess(
+      await getServerAuthPrincipal(request.headers),
+      ADMIN_MODERATION_ROLES,
+    );
 
     await enforceRateLimit({
       request,
