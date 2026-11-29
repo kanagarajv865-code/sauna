@@ -34,7 +34,7 @@ describe("Env-driven switchover adapters", () => {
       DATABASE_URL: "postgresql://postgres:secret@aws-0-eu-central-1.pooler.supabase.com:6543/postgres",
       REDIS_URL: "rediss://default:secret@redis.eu.railway.internal:6379",
       STORAGE_PROVIDER: "r2",
-      R2_PUBLIC_BASE_URL: "https://media.privesauna.nl",
+      R2_PUBLIC_BASE_URL: "https://media.eigensauna.nl",
     });
 
     const status = getSwitchoverStatus(env);
@@ -45,7 +45,7 @@ describe("Env-driven switchover adapters", () => {
     const storage = createStorageAdapter(env);
     expect(storage.provider).toBe("r2");
     expect(storage.getPublicUrl("suites/demo.jpg")).toBe(
-      "https://media.privesauna.nl/suites/demo.jpg",
+      "https://media.eigensauna.nl/suites/demo.jpg",
     );
 
     const redisOpts = parseRedisConnectionOptions(env.REDIS_URL);

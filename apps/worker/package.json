@@ -11,6 +11,7 @@
     "build": "tsc --noEmit"
   },
   "dependencies": {
+    "@privesauna/booking-engine": "workspace:*",
     "@privesauna/db": "workspace:*",
     "@privesauna/notifications": "workspace:*",
     "@privesauna/shared": "workspace:*",

@@ -1,8 +1,10 @@
-# Privesauna
+# EigenSauna
 
-> *De beste privé sauna voor de beste prijs, eenvoudig online geboekt.*
+> *Vind jouw perfecte privé sauna — rustig, transparant en direct online geboekt.*
 
-Phase 2 Foundation monorepo for the Privesauna multi-vendor private-sauna booking marketplace (Netherlands primary `nl`, structured for `en` and `de`).
+Multi-vendor private-sauna booking marketplace for the Netherlands (`nl` default, structured for `en` and `de`).
+
+> **Internal package scope note:** Workspace package scopes (`@privesauna/*`) and default local Docker database/user names remain unchanged in this phase to keep diffs focused and are scheduled for a dedicated internal cleanup rename. All customer-facing branding, UI copy, metadata, and domain defaults use **EigenSauna** (`eigensauna.nl`).
 
 ## Repository Structure
 
@@ -10,21 +12,41 @@ Phase 2 Foundation monorepo for the Privesauna multi-vendor private-sauna bookin
 sauna/
 ├── apps/
 │   ├── web/                       # Next.js 15 App Router (Storefront, /partner, /admin, /api/v1)
-│   └── worker/                    # Dedicated BullMQ worker & scheduler shell (Node.js)
+│   └── worker/                    # Dedicated BullMQ worker & scheduler (hold-expiry-reaper + health)
 ├── packages/
-│   ├── db/                        # Prisma schema, SQL migrations (btree_gist + postgis), RBAC queries, dev seed
-│   ├── shared/                    # Zod env config, RBAC guards, EUR-cent money helpers, Europe/Amsterdam time helpers
+│   ├── db/                        # Prisma schema, SQL migrations (btree_gist + postgis + GiST exclusion), RBAC queries, dev seed
+│   ├── shared/                    # Zod env config, RBAC guards, EUR-cent money helpers, Luxon Europe/Amsterdam DST time helpers
 │   ├── ui/                        # Quiet-luxury wellness design tokens & accessible UI primitives
-│   ├── booking-engine/            # Phase 3 skeleton (policy defaults & availability port)
+│   ├── booking-engine/            # Phase 3 core booking engine (availability, holds, GiST exclusion locks, bookings, cancel/reschedule, manual blocks)
 │   ├── calendar-sync/             # Phase 4 skeleton (Google/Microsoft/iCal adapter interfaces & stubs)
 │   ├── payments/                  # Phase 5 skeleton (Mollie & R2/local storage adapter interfaces & stubs)
 │   └── notifications/             # Phase 8 skeleton (Postmark/Resend/console email adapter interfaces & stubs)
 ├── tests/
-│   ├── unit/                      # RBAC policy, env switchover, money/time, i18n key parity tests
-│   └── integration/               # Real PostgreSQL extension & multi-tenant RBAC isolation tests
+│   ├── unit/                      # RBAC, env switchover, money/DST/buffer/state-machine, i18n key parity tests
+│   └── integration/               # Real PostgreSQL GiST exclusion, 20-way parallel hold race, cancel/reschedule, & multi-tenant RBAC tests
 ├── docker-compose.yml             # Local Postgres 16 (btree_gist + postgis) & Redis 7
 └── .env.example                   # Local vs. production env configuration guide
 ```
+
+## Phase 3 Booking Engine Invariants
+
+- **Database-enforced double-booking prevention:** `resource_allocations` enforces `EXCLUDE USING gist (suite_id WITH =, occupied_range WITH &&) WHERE (status = 'ACTIVE')` using half-open `[effective_start_utc, effective_end_utc)` `TSTZRANGE` intervals that include prep and cleaning buffers (`30m` default cleaning buffer, `30m` default slot granularity).
+- **Concurrency & holds:** Per-suite PostgreSQL advisory locks (`pg_advisory_xact_lock`) + lazy stale-hold expiry + optional fast-fail Redis mutex + BullMQ `hold-expiry-reaper` (60s cadence). Default hold TTL is `12` minutes (`15` minutes hard cap during checkout).
+- **DST & timezone safety:** All instants stored in UTC (`TIMESTAMPTZ`); all scheduling windows calculated with IANA `Europe/Amsterdam` via Luxon, stepping monotonically in UTC across spring-forward and fall-back transitions.
+- **Fail-closed external calendar gate:** Suites with external calendar connections that are `STALE`, `DISCONNECTED`, or older than `30` minutes fail closed (`bookable: false` / `503 CALENDAR_UNAVAILABLE`).
+- **Atomic reschedule & late-payment guard:** Reschedules update the active allocation in place in a single transaction (rolling back cleanly on `23P01` collision so the original booking stays intact); late payment confirmations after hold expiry never double-book and return `CONFLICT_REQUIRES_REFUND` on collision.
+
+### Booking Engine API Routes (`/api/v1`)
+
+- `GET /api/v1/suites/:suiteId/availability?date=YYYY-MM-DD&duration_mins=120`
+- `POST /api/v1/suites/:suiteId/quote`
+- `POST /api/v1/holds` (requires `Idempotency-Key` header)
+- `DELETE /api/v1/holds/:holdId`
+- `POST /api/v1/bookings` (requires `Idempotency-Key` header)
+- `GET /api/v1/bookings/:id`
+- `POST /api/v1/bookings/:id/cancel`
+- `POST /api/v1/bookings/:id/reschedule`
+- `POST /api/v1/partner/suites/:suiteId/blocks` & `DELETE /api/v1/partner/suites/:suiteId/blocks?allocationId=...`
 
 ## Running Locally (Free / Private / Sandbox Only)
 
@@ -56,14 +78,14 @@ pnpm db:migrate:deploy
 pnpm db:seed
 ```
 
-The initial Prisma SQL migration automatically enables `btree_gist` (for Phase 3 GiST exclusion constraints preventing double bookings) and `postgis` (for NL/BE radius search).
+The Prisma SQL migrations enable `btree_gist` and `postgis` and install the `no_overlapping_active_suite_allocations` GiST exclusion constraint on `resource_allocations`.
 
 Synthetic local dev accounts created by `pnpm db:seed` (all use password `LocalDevPassword123!`):
 
 | Role | Email | Access |
 |---|---|---|
 | Customer | `klant@example.local` | Storefront & `/api/v1/me` |
-| Partner Alpha (Owner) | `partner-alpha@example.local` | `/partner` (isolated to Org Alpha only) |
+| Partner Alpha (Owner) | `partner-alpha@example.local` | `/partner` (isolated to Org Alpha only, includes 2 synthetic dev suites) |
 | Partner Beta (Owner) | `partner-beta@example.local` | `/partner` (isolated to Org Beta only) |
 | Platform Super Admin | `admin@example.local` | `/admin` (MFA-enabled flag set for local dev) |
 
@@ -73,7 +95,7 @@ Synthetic local dev accounts created by `pnpm db:seed` (all use password `LocalD
 # Terminal 1 — Next.js storefront, /partner, /admin & Better Auth API
 pnpm dev:web
 
-# Terminal 2 — BullMQ worker & scheduler shell
+# Terminal 2 — BullMQ worker (hold-expiry-reaper + health heartbeat)
 pnpm dev:worker
 ```
 

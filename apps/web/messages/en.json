@@ -1,6 +1,6 @@
 {
   "brand": {
-    "name": "Privesauna",
+    "name": "EigenSauna",
     "tagline": "The finest private sauna at the best price, effortlessly booked online.",
     "mainCta": "Find your perfect private sauna"
   },
@@ -30,10 +30,10 @@
     "pillar2Body": "Exact total pricing upfront including extra guests, duration, and VAT — no hidden checkout surprises.",
     "pillar3Title": "Verified calm & hygiene",
     "pillar3Body": "Clear partner cancellation policies, direct calendar sync, and strictly verified post-stay reviews.",
-    "footerNote": "Privesauna — Phase 2 Foundation (local development and sandbox profile)."
+    "footerNote": "EigenSauna — Phase 2 Foundation (local development and sandbox profile)."
   },
   "auth": {
-    "title": "Sign in to Privesauna",
+    "title": "Sign in to EigenSauna",
     "subtitle": "Sign in as a customer, sauna partner, or platform admin to access protected surfaces.",
     "registerTitle": "Create an account",
     "registerSubtitle": "Create a customer account. Partner and admin roles are granted via RBAC in PostgreSQL.",

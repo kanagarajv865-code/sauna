@@ -1,0 +1,41 @@
+import { z } from "zod";
+import { getSuiteAvailability } from "@privesauna/booking-engine";
+import { ApiError } from "@privesauna/shared";
+import { runApiHandler } from "@/lib/rbac";
+
+export const dynamic = "force-dynamic";
+
+const querySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum moet formaat YYYY-MM-DD hebben."),
+  duration_mins: z.coerce.number().int().min(30).max(1440).optional(),
+});
+
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ suiteId: string }> },
+) {
+  return runApiHandler(async () => {
+    const { suiteId } = await context.params;
+    const url = new URL(request.url);
+    const parsed = querySchema.safeParse({
+      date: url.searchParams.get("date"),
+      duration_mins: url.searchParams.get("duration_mins") ?? undefined,
+    });
+
+    if (!parsed.success) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Ongeldige beschikbaarheidsparameters.", {
+        issues: parsed.error.issues,
+      });
+    }
+
+    const availability = await getSuiteAvailability({
+      suiteId,
+      localDate: parsed.data.date,
+      ...(parsed.data.duration_mins !== undefined
+        ? { durationMins: parsed.data.duration_mins }
+        : {}),
+    });
+
+    return { availability };
+  });
+}

@@ -1,6 +1,6 @@
 {
   "brand": {
-    "name": "Privesauna",
+    "name": "EigenSauna",
     "tagline": "De beste privé sauna voor de beste prijs, eenvoudig online geboekt.",
     "mainCta": "Vind jouw perfecte privé sauna"
   },
@@ -30,10 +30,10 @@
     "pillar2Body": "Direct de volledige prijs inclusief extra gasten, gekozen duur en BTW — geen verborgen toeslagen aan het einde van de checkout.",
     "pillar3Title": "Geverifieerde rust & hygiëne",
     "pillar3Body": "Heldere annuleringsvoorwaarden per locatie, directe kalendersynchronisatie met partners en uitsluitend geverifieerde beoordelingen na verblijf.",
-    "footerNote": "Privesauna — Fase 2 Foundation (lokaal ontwikkel- en sandboxprofiel)."
+    "footerNote": "EigenSauna — Fase 2 Foundation (lokaal ontwikkel- en sandboxprofiel)."
   },
   "auth": {
-    "title": "Inloggen bij Privesauna",
+    "title": "Inloggen bij EigenSauna",
     "subtitle": "Log in als klant, saunapartner of platformbeheerder om de beveiligde omgevingen te openen.",
     "registerTitle": "Nieuw account aanmaken",
     "registerSubtitle": "Maak een klantaccount aan. Partner- en beheerrechten worden via RBAC in PostgreSQL toegekend.",
