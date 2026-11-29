@@ -92,7 +92,7 @@ export default async function HowItWorksPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
 
-      <section className="max-w-3xl space-y-4">
+      <section className="ps-reveal max-w-3xl space-y-4">
         <Badge tone="bronze" className="type-kicker">Hoe werkt EigenSauna</Badge>
         <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">
           Privé wellness boeken zonder gedoe, wachttijden of verborgen toeslagen.

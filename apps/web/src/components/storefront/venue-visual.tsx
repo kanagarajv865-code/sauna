@@ -2,10 +2,10 @@ import * as React from "react";
 import { isSafeMediaImageUrl } from "@privesauna/shared";
 
 const PALETTES = [
-  { bg: "#ede4d6", wood: "#c7ad8d", accent: "#9a7448", shadow: "#3a3630" },
-  { bg: "#e8e3da", wood: "#b8a892", accent: "#7c6548", shadow: "#2b2824" },
-  { bg: "#efe8dc", wood: "#cfb89a", accent: "#8c6b43", shadow: "#332f2a" },
-  { bg: "#e6e0d5", wood: "#bda78c", accent: "#4a6b57", shadow: "#272522" },
+  { bg: "#ede4d6", wood: "#c4a886", accent: "#9a7448", shadow: "#3a3630", water: "#856744" },
+  { bg: "#e8e3da", wood: "#b6a58d", accent: "#7c6548", shadow: "#2b2824", water: "#6f5d47" },
+  { bg: "#efe8dc", wood: "#cbb394", accent: "#8c6b43", shadow: "#332f2a", water: "#7e6342" },
+  { bg: "#e6e0d5", wood: "#bba488", accent: "#446652", shadow: "#272522", water: "#4f6d5b" },
 ] as const;
 
 function hashSlug(slug: string): number {
@@ -18,6 +18,7 @@ function hashSlug(slug: string): number {
 
 /**
  * Quiet-luxury architectural spa artwork used when a venue has no uploaded photo yet.
+ * Warm travertine, vertical cedar slats, calm water reflection, and whisper-quiet steam drift.
  * Zero external stock dependencies and instant LCP.
  */
 export function VenueVisual({
@@ -44,6 +45,7 @@ export function VenueVisual({
   }
 
   const palette = PALETTES[hashSlug(slug) % PALETTES.length]!;
+  const safeId = slug.replace(/[^a-zA-Z0-9_-]/g, "");
 
   return (
     <div
@@ -59,35 +61,79 @@ export function VenueVisual({
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id={`glow-${slug}`} x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#faf8f4" stopOpacity="0.65" />
-            <stop offset="100%" stopColor={palette.wood} stopOpacity="0.4" />
+          <linearGradient id={`glow-${safeId}`} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#fffdf9" stopOpacity="0.72" />
+            <stop offset="55%" stopColor={palette.bg} stopOpacity="0.2" />
+            <stop offset="100%" stopColor={palette.wood} stopOpacity="0.46" />
+          </linearGradient>
+          <radialGradient id={`sun-${safeId}`} cx="50%" cy="22%" r="55%">
+            <stop offset="0%" stopColor="#fffdf9" stopOpacity="0.7" />
+            <stop offset="100%" stopColor="#fffdf9" stopOpacity="0" />
+          </radialGradient>
+          <linearGradient id={`steam-${safeId}`} x1="0%" y1="100%" x2="0%" y2="0%">
+            <stop offset="0%" stopColor="#fffdf9" stopOpacity="0.65" />
+            <stop offset="100%" stopColor="#fffdf9" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <rect width="600" height="360" fill={`url(#glow-${slug})`} />
-        {Array.from({ length: 14 }).map((_, idx) => (
+
+        <rect width="600" height="360" fill={`url(#glow-${safeId})`} />
+
+        {/* Architectural cedar wall slats */}
+        {Array.from({ length: 15 }).map((_, idx) => (
           <rect
             key={idx}
-            x={idx * 44 + 8}
+            x={idx * 42 + 6}
             y={0}
-            width={16}
+            width={14}
             height={360}
             fill={palette.wood}
-            fillOpacity="0.22"
+            fillOpacity={idx % 2 === 0 ? "0.24" : "0.14"}
           />
         ))}
+
+        {/* Warm daylight arch reveal */}
         <path
-          d="M170 360 L170 155 C170 85 430 85 430 155 L430 360 Z"
+          d="M168 360 L168 152 C168 80 432 80 432 152 L432 360 Z"
           fill={palette.shadow}
           fillOpacity="0.14"
         />
         <path
-          d="M210 360 L210 175 C210 120 390 120 390 175 L390 360 Z"
-          fill="#faf8f4"
-          fillOpacity="0.72"
+          d="M206 360 L206 172 C206 116 394 116 394 172 L394 360 Z"
+          fill="#fffdf9"
+          fillOpacity="0.76"
         />
-        <ellipse cx="300" cy="312" rx="135" ry="26" fill={palette.accent} fillOpacity="0.25" />
-        <ellipse cx="300" cy="316" rx="92" ry="15" fill={palette.accent} fillOpacity="0.32" />
+        <ellipse cx="300" cy="145" rx="110" ry="72" fill={`url(#sun-${safeId})`} />
+
+        {/* Whisper-quiet rising thermal steam wisps */}
+        <path
+          d="M262 292 C248 258 278 232 266 196 C258 176 270 158 278 144"
+          fill="none"
+          stroke={`url(#steam-${safeId})`}
+          strokeWidth="12"
+          strokeLinecap="round"
+          className="ps-steam-drift"
+        />
+        <path
+          d="M332 296 C346 264 316 238 330 202 C338 182 326 164 318 150"
+          fill="none"
+          stroke={`url(#steam-${safeId})`}
+          strokeWidth="10"
+          strokeLinecap="round"
+          className="ps-steam-drift-delayed"
+        />
+
+        {/* Calm thermal basin reflection */}
+        <ellipse cx="300" cy="312" rx="142" ry="26" fill={palette.water} fillOpacity="0.22" />
+        <ellipse cx="300" cy="316" rx="94" ry="14" fill={palette.accent} fillOpacity="0.32" />
+        <line
+          x1="234"
+          y1="316"
+          x2="366"
+          y2="316"
+          stroke="#fffdf9"
+          strokeOpacity="0.55"
+          strokeWidth="1.25"
+        />
       </svg>
     </div>
   );

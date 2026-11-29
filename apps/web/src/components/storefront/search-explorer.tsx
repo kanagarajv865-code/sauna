@@ -416,8 +416,8 @@ export function SearchExplorer({
                     >
                       <path
                         d="M155,48 L225,38 L315,62 L342,145 L330,220 L292,292 L262,385 L228,415 L205,355 L140,340 L76,305 L82,235 L118,160 L132,96 Z"
-                        fill="#faf8f4"
-                        stroke="#c9baa4"
+                        fill="var(--ps-canvas)"
+                        stroke="var(--ps-border-strong)"
                         strokeWidth="2"
                       />
                       {locations.map((loc) => {
@@ -437,8 +437,8 @@ export function SearchExplorer({
                               width={68}
                               height={28}
                               rx={14}
-                              fill={active ? "#1f1d1a" : "#9a7448"}
-                              stroke="#faf8f4"
+                              fill={active ? "var(--ps-charcoal)" : "var(--ps-bronze)"}
+                              stroke="var(--ps-canvas)"
                               strokeWidth="2"
                             />
                             <text
@@ -448,7 +448,7 @@ export function SearchExplorer({
                               fontSize="11"
                               fontWeight="600"
                               fontFamily="var(--ps-font-sans)"
-                              fill="#faf8f4"
+                              fill="var(--ps-canvas)"
                             >
                               {formatEuroCents(loc.minPriceCents)}
                             </text>
@@ -458,7 +458,7 @@ export function SearchExplorer({
                               textAnchor="middle"
                               fontSize="10"
                               fontFamily="var(--ps-font-sans)"
-                              fill="#3a3630"
+                              fill="var(--ps-charcoal-soft)"
                             >
                               {loc.city}
                             </text>
@@ -527,17 +527,17 @@ export function SearchExplorer({
               {locations.map((loc) => (
                 <Card
                   key={loc.id}
-                  className="flex flex-col overflow-hidden transition-shadow hover:shadow-md"
+                  className="ps-card-interactive group flex flex-col overflow-hidden"
                 >
                   <Link
                     href={`/sauna/${loc.slug}${effectiveDate ? `?date=${effectiveDate}` : ""}`}
-                    className="block"
+                    className="block overflow-hidden"
                   >
                     <VenueVisual
                       slug={loc.slug}
                       label={loc.name}
                       imageUrl={loc.coverImageUrl}
-                      className="h-44 w-full"
+                      className="ps-media-drift h-44 w-full"
                     />
                   </Link>
                   <CardHeader className="flex-1 space-y-2 pb-3">
@@ -547,7 +547,7 @@ export function SearchExplorer({
                         {loc.suiteCount === 1 ? "suite" : "suites"} · max {loc.maxGuests} gasten
                       </span>
                       {loc.reviewCount > 0 ? (
-                        <Badge tone="sage">
+                        <Badge tone="sage" className="ps-tabular">
                           ★ {loc.ratingAvg.toFixed(1)} ({loc.reviewCount})
                         </Badge>
                       ) : (
@@ -557,7 +557,7 @@ export function SearchExplorer({
                     <CardTitle className="text-xl">
                       <Link
                         href={`/sauna/${loc.slug}${effectiveDate ? `?date=${effectiveDate}` : ""}`}
-                        className="hover:text-bronze transition-colors"
+                        className="transition-colors hover:text-bronze"
                       >
                         {loc.name}
                       </Link>
@@ -568,20 +568,21 @@ export function SearchExplorer({
 
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {loc.availableSlotCount !== null ? (
-                        <Badge tone="sage">
+                        <Badge tone="sage" className="ps-tabular">
+                          <span className="ps-live-dot" aria-hidden="true" />
                           {loc.availableSlotCount} tijden vrij
                           {loc.earliestSlotTime ? ` vanaf ${loc.earliestSlotTime}` : ""}
                         </Badge>
                       ) : null}
                       {loc.depositBps > 0 ? (
-                        <Badge tone="bronze">
+                        <Badge tone="bronze" className="ps-tabular">
                           {(loc.depositBps / 100).toFixed(0)}% aanbetaling
                         </Badge>
                       ) : null}
                       {loc.facilities.slice(0, 4).map((fac) => (
                         <span
                           key={fac}
-                          className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-charcoal-soft"
+                          className="rounded-full border border-border/70 bg-surface/80 px-2.5 py-0.5 text-[11px] text-charcoal-soft"
                         >
                           {getFacilityLabel(fac)}
                         </span>
@@ -593,7 +594,7 @@ export function SearchExplorer({
                       <p className="type-kicker text-[0.65rem] text-ink-muted">
                         Vanaf (incl. BTW)
                       </p>
-                      <p className="type-price text-2xl font-normal text-charcoal">
+                      <p className="type-price ps-tabular text-2xl font-normal text-charcoal">
                         {formatEuroCents(loc.minPriceCents)}
                       </p>
                     </div>

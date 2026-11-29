@@ -55,12 +55,12 @@ export default async function StorefrontHomePage() {
 
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-12 pt-14 sm:px-6 sm:pt-16 md:pb-14 md:pt-20">
           <div className="max-w-3xl">
-            <div className="type-kicker inline-flex items-center gap-3 text-[11px] font-medium text-[#e5d5be]">
+            <div className="ps-reveal type-kicker inline-flex items-center gap-3 text-[11px] font-medium text-[#e5d5be]">
               <span className="h-px w-7 bg-bronze" aria-hidden="true" />
               <span>{home("eyebrow")}</span>
             </div>
 
-            <h1 className="type-display mt-5 text-4xl font-normal leading-[1.08] tracking-[-0.02em] text-[#faf8f4] sm:text-5xl lg:text-[3.75rem]">
+            <h1 className="ps-reveal ps-reveal-delay-1 type-display mt-5 text-4xl font-normal leading-[1.08] tracking-[-0.02em] text-[#faf8f4] sm:text-5xl lg:text-[3.75rem]">
               {heroLeadPhrase}
               {heroAccentPhrase ? (
                 <>
@@ -72,12 +72,12 @@ export default async function StorefrontHomePage() {
               ) : null}
             </h1>
 
-            <p className="type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#e6ddd0]/90 sm:text-lg">
+            <p className="ps-reveal ps-reveal-delay-2 type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#e6ddd0]/90 sm:text-lg">
               {home("heroSubtitle")}
             </p>
           </div>
 
-          <div className="mt-9 max-w-5xl sm:mt-11">
+          <div className="ps-reveal ps-reveal-delay-3 mt-9 max-w-5xl sm:mt-11">
             <HeroSearchForm
               placeLabel={home("searchPlaceLabel")}
               placePlaceholder={home("searchPlacePlaceholder")}
@@ -95,10 +95,7 @@ export default async function StorefrontHomePage() {
                   href="/zoeken?available_today=true"
                   className="inline-flex items-center gap-2 rounded-full border border-[#d4b48c]/55 bg-[#9a7448]/25 px-3.5 py-1.5 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#9a7448]/45"
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full bg-[#7db592]"
-                    aria-hidden="true"
-                  />
+                  <span className="ps-live-dot text-[#7db592]" aria-hidden="true" />
                   {home("availableTodayCta")}
                 </Link>
 
@@ -197,14 +194,14 @@ export default async function StorefrontHomePage() {
             {featured.map((loc) => (
               <Card
                 key={loc.id}
-                className="group flex flex-col overflow-hidden transition-shadow hover:shadow-md"
+                className="ps-card-interactive group flex flex-col overflow-hidden"
               >
                 <Link href={`/sauna/${loc.slug}`} className="block overflow-hidden">
                   <VenueVisual
                     slug={loc.slug}
                     label={loc.name}
                     imageUrl={loc.coverImageUrl}
-                    className="h-48 w-full transition-transform duration-500 group-hover:scale-[1.02]"
+                    className="ps-media-drift h-48 w-full"
                   />
                 </Link>
                 <CardHeader className="flex-1 space-y-2 pb-3">
@@ -214,7 +211,7 @@ export default async function StorefrontHomePage() {
                       {loc.province ? `, ${loc.province}` : ""}
                     </span>
                     {loc.reviewCount > 0 ? (
-                      <Badge tone="sage" className="type-numeric">
+                      <Badge tone="sage" className="type-numeric ps-tabular">
                         ★ {loc.ratingAvg.toFixed(1)} ({loc.reviewCount})
                       </Badge>
                     ) : (
@@ -233,7 +230,7 @@ export default async function StorefrontHomePage() {
                     {loc.facilities.slice(0, 4).map((slug) => (
                       <span
                         key={slug}
-                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft"
+                        className="rounded-full border border-border/70 bg-surface/80 px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft"
                       >
                         {getFacilityLabel(slug)}
                       </span>
@@ -245,7 +242,7 @@ export default async function StorefrontHomePage() {
                     <p className="type-kicker text-[0.65rem] text-ink-muted">
                       Vanaf (incl. BTW)
                     </p>
-                    <p className="type-price text-2xl font-normal text-charcoal">
+                    <p className="type-price ps-tabular text-2xl font-normal text-charcoal">
                       {formatEuroCents(loc.minPriceCents)}
                     </p>
                   </div>
@@ -259,7 +256,7 @@ export default async function StorefrontHomePage() {
         )}
       </section>
 
-      <section className="border-y border-border bg-surface/50">
+      <section className="ps-band-atmosphere border-y border-border">
         <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6">
           <h2 className="font-serif text-2xl text-charcoal">{home("citiesHeading")}</h2>
           <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -267,10 +264,15 @@ export default async function StorefrontHomePage() {
               <Link
                 key={city.name}
                 href={`/zoeken?city=${encodeURIComponent(city.name)}`}
-                className="rounded-lg border border-border bg-surface-elevated p-5 transition-colors hover:border-bronze"
+                className="ps-card-interactive group rounded-xl border border-border bg-surface-elevated p-5 shadow-xs"
               >
-                <p className="font-serif text-xl text-charcoal">{city.name}</p>
-                <p className="mt-1 text-xs text-ink-muted">{city.blurb}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-serif text-xl text-charcoal">{city.name}</p>
+                  <span className="ps-arrow-glide text-sm text-bronze" aria-hidden="true">
+                    →
+                  </span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-ink-muted">{city.blurb}</p>
               </Link>
             ))}
           </div>

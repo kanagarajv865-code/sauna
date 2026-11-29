@@ -85,7 +85,7 @@ export function ConsentBanner({
     <aside
       role="dialog"
       aria-label="Cookievoorkeuren en Consent Mode v2"
-      className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-3xl rounded-2xl border border-border bg-surface p-5 shadow-xl"
+      className="ps-search-dock fixed inset-x-4 bottom-4 z-50 mx-auto max-w-3xl rounded-2xl border border-border-strong/75 p-5 shadow-float backdrop-blur-md"
     >
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

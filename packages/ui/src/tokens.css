@@ -1,43 +1,93 @@
 /* ============================================================================
  * EigenSauna Quiet-Luxury Wellness Design System Tokens
- * Palette: Off-white, Warm Beige/Sand, Deep Charcoal, Muted Bronze
+ * Palette: Sunlit Off-White, Warm Travertine Sand, Smoked Charcoal, Muted Bronze
+ * Zero purple / neon gradients — tactile Nordic-Dutch spa sanctuary tokens.
  * ============================================================================ */
 
 :root {
-  /* Surfaces */
+  /* Surfaces & Stone Elevation Ladder */
   --ps-canvas: #faf8f4;
-  --ps-surface: #f3ede2;
-  --ps-surface-elevated: #ffffff;
-  --ps-surface-muted: #eae1d2;
+  --ps-canvas-warm: #f6f1e8;
+  --ps-surface: #f2ebe0;
+  --ps-surface-elevated: #fffdf9;
+  --ps-surface-muted: #e8dfd0;
+  --ps-surface-glass: rgba(250, 248, 244, 0.84);
+  --ps-surface-glass-strong: rgba(255, 253, 249, 0.92);
 
-  /* Borders */
-  --ps-border-subtle: #e2d8c8;
-  --ps-border-strong: #c9baa4;
+  /* Architectural Borders & Inner Highlights */
+  --ps-border-subtle: #e4dac9;
+  --ps-border-strong: #c8b8a0;
+  --ps-border-bronze: rgba(154, 116, 72, 0.42);
+  --ps-inner-highlight: inset 0 1px 0 rgba(255, 253, 249, 0.88);
 
-  /* Ink / Charcoal */
-  --ps-charcoal: #1f1d1a;
-  --ps-charcoal-soft: #3a3630;
-  --ps-ink-muted: #665f55;
+  /* Ink / Smoked Charcoal */
+  --ps-charcoal: #1e1c19;
+  --ps-charcoal-deep: #151311;
+  --ps-charcoal-soft: #3b3630;
+  --ps-ink-muted: #655e54;
+  --ps-ink-subtle: #857c70;
+  --ps-selection-bg: #ebdecb;
+  --ps-selection-ink: #1e1c19;
 
-  /* Muted Bronze Accent */
+  /* Muted Bronze & Warm Cedar Accents */
   --ps-bronze: #9a7448;
-  --ps-bronze-hover: #805e38;
-  --ps-bronze-soft: #f1e6d6;
-  --ps-bronze-ink: #5d4324;
+  --ps-bronze-hover: #7f5d36;
+  --ps-bronze-soft: #f2e7d7;
+  --ps-bronze-subtle: rgba(154, 116, 72, 0.12);
+  --ps-bronze-border: rgba(154, 116, 72, 0.28);
+  --ps-bronze-ink: #5b4122;
+  --ps-cedar: #b89872;
+  --ps-cedar-soft: rgba(184, 152, 114, 0.18);
 
-  /* Semantic Status (wellness-toned, never harsh neon) */
-  --ps-sage: #4a6b57;
+  /* Semantic Status (botanical / mineral tones, never harsh neon) */
+  --ps-sage: #446652;
   --ps-sage-soft: #e6efe9;
+  --ps-sage-border: rgba(68, 102, 82, 0.26);
   --ps-ochre: #9c6f27;
   --ps-ochre-soft: #f5ebd8;
+  --ps-ochre-border: rgba(156, 111, 39, 0.28);
   --ps-terracotta: #9e483c;
   --ps-terracotta-soft: #f6e4e1;
+  --ps-terracotta-border: rgba(158, 72, 60, 0.3);
 
-  /* Radii & Shadows */
+  /* Radii */
   --ps-radius-sm: 0.5rem;
   --ps-radius-md: 0.75rem;
   --ps-radius-lg: 1.25rem;
-  --ps-shadow-soft: 0 10px 30px -15px rgba(31, 29, 26, 0.12);
+  --ps-radius-xl: 1.5rem;
+
+  /* Warm Charcoal-Tinted Shadows */
+  --ps-shadow-xs: 0 1px 2px rgba(30, 28, 25, 0.05);
+  --ps-shadow-soft:
+    0 10px 28px -14px rgba(30, 28, 25, 0.11),
+    0 2px 6px -2px rgba(30, 28, 25, 0.04);
+  --ps-shadow-elevated:
+    0 20px 44px -18px rgba(30, 28, 25, 0.16),
+    0 6px 14px -6px rgba(154, 116, 72, 0.09);
+  --ps-shadow-float:
+    0 24px 54px -20px rgba(30, 28, 25, 0.2),
+    0 4px 12px -4px rgba(30, 28, 25, 0.06);
+
+  /* Atmospheric Backgrounds (Sunlit Travertine, Warm Linen, Soft Sage Mist) */
+  --ps-atmo-hero:
+    radial-gradient(ellipse 68% 58% at 14% 0%, rgba(219, 198, 168, 0.44) 0%, rgba(219, 198, 168, 0) 70%),
+    radial-gradient(ellipse 52% 46% at 88% 12%, rgba(74, 107, 87, 0.075) 0%, rgba(74, 107, 87, 0) 68%),
+    linear-gradient(180deg, #f5efe4 0%, #faf8f4 64%, #faf8f4 100%);
+  --ps-atmo-band:
+    radial-gradient(ellipse 60% 70% at 85% 0%, rgba(184, 152, 114, 0.14) 0%, rgba(184, 152, 114, 0) 70%),
+    linear-gradient(180deg, #f3ede2 0%, #efe7d9 100%);
+  --ps-atmo-dark-panel:
+    radial-gradient(ellipse 80% 45% at 20% 0%, rgba(154, 116, 72, 0.18) 0%, rgba(154, 116, 72, 0) 68%),
+    linear-gradient(180deg, #23201c 0%, #181613 100%);
+
+  /* Intentional Motion Tokens */
+  --ps-ease-sanctuary: cubic-bezier(0.22, 1, 0.36, 1);
+  --ps-ease-tactile: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ps-duration-fast: 160ms;
+  --ps-duration-base: 260ms;
+  --ps-duration-slow: 520ms;
+  --ps-duration-media: 680ms;
+  --ps-duration-steam: 9500ms;
 
   /* Expressive Typography — Self-hosted Fraunces Variable, Plus Jakarta Sans Variable & IBM Plex Mono */
   --ps-font-serif: "Fraunces Variable", "Fraunces", Georgia, serif;
@@ -54,4 +104,13 @@
   --ps-leading-display: 1.07;
   --ps-leading-heading: 1.18;
   --ps-leading-body: 1.65;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --ps-duration-fast: 1ms;
+    --ps-duration-base: 1ms;
+    --ps-duration-slow: 1ms;
+    --ps-duration-media: 1ms;
+  }
 }

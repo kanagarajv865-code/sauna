@@ -203,7 +203,7 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
           </div>
 
           {error ? (
-            <div className="rounded-lg border border-[#d6b3ad] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
+            <div className="rounded-lg border border-[var(--ps-terracotta-border)] bg-[var(--ps-terracotta-soft)] px-3.5 py-2.5 text-sm text-[var(--ps-terracotta)]">
               {error}
             </div>
           ) : null}
