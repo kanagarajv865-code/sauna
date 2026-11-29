@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
+import { ApiError, assertPartnerOrgAccess, isSafeMediaImageUrl } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { slugifyDutch } from "@/lib/partner-context";
 
@@ -11,7 +11,12 @@ const createSuiteSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(2000).optional(),
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
-  coverImageUrl: z.string().trim().max(500).optional(),
+  coverImageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
+    .optional(),
   minGuests: z.number().int().min(1).max(24).default(1),
   maxGuests: z.number().int().min(1).max(24).default(4),
   includedGuests: z.number().int().min(1).max(24).default(2),

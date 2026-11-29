@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { ApiError, detectImageMagicMime, type SupportedImageMime } from "@privesauna/shared";
+import {
+  ApiError,
+  assertAnyPartnerAccess,
+  DEFAULT_IMAGE_MAX_BYTES,
+  validateUploadedImageBytes,
+  type SupportedImageMime,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
 import { enforceRateLimit } from "@/lib/rate-limit";
@@ -14,7 +20,8 @@ const ALLOWED_MIME_TO_EXT: Record<SupportedImageMime, string> = {
   "image/webp": ".webp",
 };
 
-const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_BYTES = DEFAULT_IMAGE_MAX_BYTES; // 5 MB
+const MAX_MULTIPART_CONTENT_LENGTH = MAX_BYTES + 256 * 1024; // 5 MB + multipart boundary overhead
 
 /**
  * Local-filesystem photo upload for partner venues & suites (zero paid object storage).
@@ -28,8 +35,30 @@ export async function POST(request: Request) {
       windowMs: 60_000,
     });
 
+    // Authenticate and verify partner access BEFORE parsing multipart body into memory
     const principal = await getServerAuthPrincipal(request.headers);
-    const formData = await request.formData();
+    assertAnyPartnerAccess(principal);
+
+    const contentType = request.headers.get("content-type")?.toLowerCase() ?? "";
+    if (!contentType.includes("multipart/form-data")) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Upload moet als multipart/form-data worden verzonden.");
+    }
+
+    const contentLengthHeader = request.headers.get("content-length");
+    if (contentLengthHeader) {
+      const declaredContentLength = Number(contentLengthHeader);
+      if (Number.isFinite(declaredContentLength) && declaredContentLength > MAX_MULTIPART_CONTENT_LENGTH) {
+        throw new ApiError(413, "PAYLOAD_TOO_LARGE", "Bestand mag maximaal 5 MB groot zijn.");
+      }
+    }
+
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      throw new ApiError(400, "VALIDATION_ERROR", "Ongeldig multipart-uploadverzoek.");
+    }
+
     const orgIdRaw = formData.get("orgId");
     const membership = resolvePartnerOrgAccess(
       principal,
@@ -51,8 +80,14 @@ export async function POST(request: Request) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const detectedMime = detectImageMagicMime(bytes);
-    if (!detectedMime || (file.type && file.type !== detectedMime)) {
+    const validation = validateUploadedImageBytes(bytes, {
+      declaredMime: file.type,
+      maxBytes: MAX_BYTES,
+    });
+    if (!validation.ok) {
+      if (validation.reason === "EMPTY_OR_TOO_LARGE") {
+        throw new ApiError(400, "VALIDATION_ERROR", "Bestand mag maximaal 5 MB groot zijn.");
+      }
       throw new ApiError(
         400,
         "VALIDATION_ERROR",
@@ -60,17 +95,33 @@ export async function POST(request: Request) {
       );
     }
 
-    const ext = ALLOWED_MIME_TO_EXT[detectedMime];
+    const ext = ALLOWED_MIME_TO_EXT[validation.mimeType];
     const safeOrgDir = membership.partnerOrgId.replace(/[^a-zA-Z0-9_-]/g, "");
-    const fileName = `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`;
-    const targetDir = path.join(process.cwd(), "public", "uploads", "partner", safeOrgDir);
+    if (!safeOrgDir) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Ongeldige organisatie-identificatie voor upload.");
+    }
+
+    const uploadsRoot = path.resolve(process.cwd(), "public", "uploads", "partner");
+    const targetDir = path.resolve(uploadsRoot, safeOrgDir);
+    const fileName = `${Date.now()}-${crypto.randomBytes(12).toString("hex")}${ext}`;
+    const targetPath = path.resolve(targetDir, fileName);
+
+    if (
+      !targetDir.startsWith(`${uploadsRoot}${path.sep}`) ||
+      !targetPath.startsWith(`${targetDir}${path.sep}`)
+    ) {
+      throw new ApiError(400, "VALIDATION_ERROR", "Ongeldig uploadpad.");
+    }
+
     await fs.mkdir(targetDir, { recursive: true });
-    await fs.writeFile(path.join(targetDir, fileName), bytes);
+    await fs.writeFile(targetPath, bytes, { flag: "wx", mode: 0o644 });
 
     return {
       url: `/uploads/partner/${safeOrgDir}/${fileName}`,
-      mimeType: detectedMime,
-      sizeBytes: bytes.length,
+      mimeType: validation.mimeType,
+      sizeBytes: validation.sizeBytes,
+      width: validation.width,
+      height: validation.height,
     };
   }, 201);
 }

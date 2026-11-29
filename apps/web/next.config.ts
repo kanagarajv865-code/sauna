@@ -2,7 +2,11 @@ import fs from "node:fs";
 import path from "node:path";
 import createNextIntlPlugin from "next-intl/plugin";
 import type { NextConfig } from "next";
-import { buildApiNoStoreHeaders, buildSecurityHeaders } from "@privesauna/shared";
+import {
+  buildApiNoStoreHeaders,
+  buildSecurityHeaders,
+  buildUploadResponseHeaders,
+} from "@privesauna/shared";
 
 const rootEnvPath = path.resolve(process.cwd(), "../../.env");
 if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
@@ -32,6 +36,10 @@ const nextConfig: NextConfig = {
       {
         source: "/api/(.*)",
         headers: buildApiNoStoreHeaders(),
+      },
+      {
+        source: "/uploads/(.*)",
+        headers: buildUploadResponseHeaders(),
       },
     ];
   },

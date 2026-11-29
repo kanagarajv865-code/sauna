@@ -26,6 +26,7 @@ export {
 } from "./crypto";
 
 export {
+  createPinnedDnsLookup,
   ICAL_DEFAULT_TIMEOUT_MS,
   ICAL_MAX_BYTES,
   ICAL_MAX_REDIRECTS,
@@ -33,6 +34,8 @@ export {
   safeFetchExternalUrl,
   validateExternalCalendarUrl,
   type DnsLookupFn,
+  type NodeLookupCallback,
+  type NodeLookupFn,
   type SafeFetchResult,
   type ValidatedExternalUrl,
 } from "./ssrf";

@@ -15,6 +15,7 @@ import {
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_API_BASE = "https://www.googleapis.com/calendar/v3";
+const MAX_GOOGLE_SYNC_PAGES = 50;
 
 const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
@@ -320,8 +321,16 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     const events: NormalizedExternalEvent[] = [];
     let pageToken: string | undefined;
     let nextSyncToken: string | null = connection.syncCursor;
+    let pageCount = 0;
 
     do {
+      pageCount += 1;
+      if (pageCount > MAX_GOOGLE_SYNC_PAGES) {
+        throw new CalendarProviderError({
+          code: "INVALID_RESPONSE",
+          message: "Google Calendar paginatie overschreed het maximale aantal pagina's.",
+        });
+      }
       const url = new URL(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`);
       url.searchParams.set("syncToken", connection.syncCursor);
       url.searchParams.set("showDeleted", "true");
@@ -378,8 +387,16 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     const events: NormalizedExternalEvent[] = [];
     let pageToken: string | undefined;
     let nextSyncToken: string | null = null;
+    let pageCount = 0;
 
     do {
+      pageCount += 1;
+      if (pageCount > MAX_GOOGLE_SYNC_PAGES) {
+        throw new CalendarProviderError({
+          code: "INVALID_RESPONSE",
+          message: "Google Calendar paginatie overschreed het maximale aantal pagina's.",
+        });
+      }
       const url = new URL(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`);
       url.searchParams.set("singleEvents", "true");
       url.searchParams.set("showDeleted", "true");

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { z } from "zod";
 import { prisma, type Prisma } from "@privesauna/db";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, isSafeMediaImageUrl } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess, slugifyDutch } from "@/lib/partner-context";
 
@@ -22,7 +22,12 @@ const createLocationSchema = z.object({
   facilities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
   cancellationPolicyType: z.enum(["FLEXIBLE", "MODERATE", "STRICT"]).default("MODERATE"),
   depositBps: z.number().int().min(0).max(10000).default(0),
-  coverImageUrl: z.string().trim().max(500).optional(),
+  coverImageUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine(isSafeMediaImageUrl, "Ongeldige of onveilige afbeeldings-URL.")
+    .optional(),
 });
 
 export async function GET(request: Request) {

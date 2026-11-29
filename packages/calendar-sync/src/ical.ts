@@ -290,6 +290,9 @@ function expandOccurrences(
   return results;
 }
 
+export const MAX_ICAL_RAW_VEVENTS = 2_000;
+export const MAX_ICAL_EMITTED_EVENTS = 5_000;
+
 /**
  * Parses an RFC 5545 iCalendar string into normalized UTC events within
  * `[windowStartUtc, windowEndUtc]`, expanding RRULEs, applying EXDATE exclusions,
@@ -301,9 +304,13 @@ export function parseIcalFeed(
     windowStartUtc?: Date;
     windowEndUtc?: Date;
     defaultTimezone?: string;
+    maxRawEvents?: number;
+    maxEmittedEvents?: number;
   },
 ): ParsedIcalEvent[] {
   const defaultZone = options?.defaultTimezone ?? EUROPE_AMSTERDAM_TZ;
+  const maxRawEvents = options?.maxRawEvents ?? MAX_ICAL_RAW_VEVENTS;
+  const maxEmittedEvents = options?.maxEmittedEvents ?? MAX_ICAL_EMITTED_EVENTS;
   const now = new Date();
   const windowStart = DateTime.fromJSDate(
     options?.windowStartUtc ?? new Date(now.getTime() - 24 * 60 * 60_000),
@@ -352,7 +359,7 @@ export function parseIcalFeed(
     }
 
     if (upper === "END:VEVENT") {
-      if (current && current.uid && current.dtStartRaw) {
+      if (current && current.uid && current.dtStartRaw && rawEvents.length < maxRawEvents) {
         rawEvents.push(current);
       }
       current = null;
@@ -429,6 +436,7 @@ export function parseIcalFeed(
   const emitted: ParsedIcalEvent[] = [];
 
   const emitSingle = (ev: RawVEvent, externalEventId: string) => {
+    if (emitted.length >= maxEmittedEvents) return;
     const startParsed = parseIcalDateTime(ev.dtStartRaw!, ev.dtStartParams, defaultZone);
     if (!startParsed) return;
 
@@ -514,6 +522,9 @@ export function parseIcalFeed(
     const isBusy = !isCancelled && ev.transp !== "TRANSPARENT";
 
     for (const occStart of occurrences) {
+      if (emitted.length >= maxEmittedEvents) {
+        break;
+      }
       const occStartUtc = occStart.toUTC();
       const occKey = `${ev.uid}::${occStartUtc.toMillis()}`;
 
@@ -557,12 +568,31 @@ export function parseIcalFeed(
   return emitted;
 }
 
+function stripControlChars(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    // Keep TAB (0x09), LF (0x0a), CR (0x0d) so line breaks are escaped properly below.
+    if (
+      (code >= 0x00 && code <= 0x08) ||
+      code === 0x0b ||
+      code === 0x0c ||
+      (code >= 0x0e && code <= 0x1f) ||
+      code === 0x7f
+    ) {
+      continue;
+    }
+    out += value[i];
+  }
+  return out;
+}
+
 function escapeIcalText(value: string): string {
-  return value
+  return stripControlChars(value)
     .replace(/\\/g, "\\\\")
     .replace(/;/g, "\\;")
     .replace(/,/g, "\\,")
-    .replace(/\r?\n/g, "\\n");
+    .replace(/\r\n|\r|\n/g, "\\n");
 }
 
 function formatIcalUtc(date: Date): string {
