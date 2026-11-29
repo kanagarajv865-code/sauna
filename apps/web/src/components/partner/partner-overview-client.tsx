@@ -160,18 +160,18 @@ export function PartnerOverviewClient({ organizations }: { organizations: OrgSum
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Omzet (30 dagen)</CardDescription>
-                <CardTitle className="font-serif text-3xl">
+                <CardTitle className="type-price text-3xl font-normal">
                   {formatEuroCents(data.kpis.grossRevenue30dCents)}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-ink-muted">
+              <CardContent className="type-numeric text-xs text-ink-muted">
                 {data.kpis.bookings30dCount} bevestigde/afgeronde boekingen
               </CardContent>
             </Card>
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Aankomende boekingen</CardDescription>
-                <CardTitle className="font-serif text-3xl">
+                <CardTitle className="type-price text-3xl font-normal">
                   {data.kpis.upcomingBookingsCount}
                 </CardTitle>
               </CardHeader>
@@ -182,7 +182,7 @@ export function PartnerOverviewClient({ organizations }: { organizations: OrgSum
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Locaties &amp; suites</CardDescription>
-                <CardTitle className="font-serif text-3xl">
+                <CardTitle className="type-price text-3xl font-normal">
                   {data.kpis.locationsCount} / {data.kpis.suitesCount}
                 </CardTitle>
               </CardHeader>
@@ -193,7 +193,7 @@ export function PartnerOverviewClient({ organizations }: { organizations: OrgSum
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Agendakoppelingen</CardDescription>
-                <CardTitle className="font-serif text-3xl">
+                <CardTitle className="type-price text-3xl font-normal">
                   {data.kpis.connectedCalendarsCount}
                 </CardTitle>
               </CardHeader>

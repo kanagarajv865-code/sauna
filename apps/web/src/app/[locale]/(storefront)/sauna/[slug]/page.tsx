@@ -158,11 +158,15 @@ export default async function LocationDetailPage({
                 </Badge>
               ) : null}
             </div>
-            <h1 className="font-serif text-3xl text-charcoal md:text-4xl">{location.name}</h1>
-            <p className="text-sm text-ink-muted">
+            <h1 className="type-display text-3xl font-normal text-charcoal md:text-5xl">
+              {location.name}
+            </h1>
+            <p className="type-numeric text-sm text-ink-muted">
               {location.addressLine1}, {location.postcode} {location.city}
               {location.province ? ` (${location.province})` : ""} · Vanaf{" "}
-              <strong className="text-charcoal">{formatEuroCents(location.minPriceCents)}</strong>{" "}
+              <strong className="font-semibold text-charcoal">
+                {formatEuroCents(location.minPriceCents)}
+              </strong>{" "}
               incl. BTW
             </p>
           </div>
@@ -245,10 +249,10 @@ export default async function LocationDetailPage({
                         <span className="font-medium text-charcoal">
                           {review.customerFirstName} · {review.suiteName}
                         </span>
-                        <Badge tone="sage">★ {review.ratingOverall}/5</Badge>
+                        <Badge tone="sage" className="type-numeric">★ {review.ratingOverall}/5</Badge>
                       </div>
                       <p className="text-sm leading-relaxed text-charcoal-soft">{review.comment}</p>
-                      <div className="flex flex-wrap gap-3 pt-1 text-[11px] text-ink-muted">
+                      <div className="type-numeric flex flex-wrap gap-3 pt-1 text-[11px] text-ink-muted">
                         <span>Hygiëne {review.ratingCleanliness}/5</span>
                         <span>Privacy {review.ratingPrivacy}/5</span>
                         <span>Faciliteiten {review.ratingFacilities}/5</span>

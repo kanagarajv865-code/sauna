@@ -82,9 +82,9 @@ export default async function RegionLandingPage({
       </nav>
 
       <header className="max-w-3xl space-y-3">
-        <Badge tone="bronze">{region.province}</Badge>
-        <h1 className="font-serif text-4xl text-charcoal">{region.headline}</h1>
-        <p className="text-base text-ink-muted">{region.intro}</p>
+        <Badge tone="bronze" className="type-kicker">{region.province}</Badge>
+        <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">{region.headline}</h1>
+        <p className="type-lead text-base text-ink-muted">{region.intro}</p>
       </header>
 
       {results.length === 0 ? (

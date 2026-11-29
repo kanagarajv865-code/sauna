@@ -93,11 +93,11 @@ export default async function HowItWorksPage({
       />
 
       <section className="max-w-3xl space-y-4">
-        <Badge tone="bronze">Hoe werkt EigenSauna</Badge>
-        <h1 className="font-serif text-4xl leading-tight text-charcoal sm:text-5xl">
+        <Badge tone="bronze" className="type-kicker">Hoe werkt EigenSauna</Badge>
+        <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">
           Privé wellness boeken zonder gedoe, wachttijden of verborgen toeslagen.
         </h1>
-        <p className="text-base leading-relaxed text-ink-muted">
+        <p className="type-lead text-base text-ink-muted">
           EigenSauna verbindt je rechtstreeks met de live beschikbaarheid van geselecteerde privé
           sauna suites door heel Nederland.
         </p>
@@ -115,7 +115,9 @@ export default async function HowItWorksPage({
         {STEPS.map((item) => (
           <Card key={item.step}>
             <CardHeader>
-              <span className="font-serif text-3xl text-bronze">{item.step}</span>
+              <span className="type-editorial-italic type-numeric text-3xl text-bronze">
+                {item.step}
+              </span>
               <CardTitle className="mt-2">{item.title}</CardTitle>
             </CardHeader>
             <CardContent>

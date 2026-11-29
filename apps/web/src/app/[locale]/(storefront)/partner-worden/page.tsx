@@ -67,11 +67,11 @@ export default async function BecomePartnerPage({
 
       <section className="rounded-3xl border border-border bg-surface p-8 sm:p-12">
         <div className="max-w-3xl space-y-4">
-          <Badge tone="sage">Voor privé sauna ondernemers</Badge>
-          <h1 className="font-serif text-4xl leading-tight text-charcoal sm:text-5xl">
+          <Badge tone="sage" className="type-kicker">Voor privé sauna ondernemers</Badge>
+          <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">
             Vul rustige uren met directe, betrouwbare online reserveringen.
           </h1>
-          <p className="text-base leading-relaxed text-ink-muted">
+          <p className="type-lead text-base text-ink-muted">
             EigenSauna is gebouwd rond de praktijk van Nederlandse privé sauna locaties: geen
             handmatige bevestigingsmails, geen dubbele boekingen en volledige transparantie over
             uitbetalingen en reviews.

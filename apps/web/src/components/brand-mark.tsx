@@ -29,7 +29,7 @@ export function BrandMark({
           strokeLinecap="round"
         />
       </svg>
-      <span className={`font-serif ${textSize} tracking-tight ${textColor}`}>
+      <span className={`type-display ${textSize} font-normal tracking-[-0.03em] ${textColor}`}>
         {name}
       </span>
     </span>

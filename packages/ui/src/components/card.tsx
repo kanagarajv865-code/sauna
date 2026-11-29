@@ -32,7 +32,7 @@ export function CardTitle({
   return (
     <h3
       className={cn(
-        "font-[var(--ps-font-serif)] text-xl font-medium tracking-tight text-[var(--ps-charcoal)]",
+        "font-serif text-xl font-medium leading-snug tracking-[-0.016em] text-[var(--ps-charcoal)]",
         className,
       )}
       {...props}

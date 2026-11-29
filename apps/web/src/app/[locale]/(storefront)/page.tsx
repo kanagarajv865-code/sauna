@@ -36,17 +36,30 @@ export default async function StorefrontHomePage() {
 
   const todayAmsterdam = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const featured = searchResult.locations.slice(0, 6);
+  const heroTitleParts = home("heroTitle").split(" — ");
+  const heroLeadPhrase = heroTitleParts[0] ?? home("heroTitle");
+  const heroAccentPhrase = heroTitleParts.length > 1 ? heroTitleParts.slice(1).join(" — ") : null;
 
   return (
     <div>
       <section className="border-b border-border bg-gradient-to-b from-surface/85 via-canvas to-canvas">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 md:py-24">
           <div className="max-w-3xl space-y-6">
-            <Badge tone="bronze">{home("eyebrow")}</Badge>
-            <h1 className="font-serif text-4xl font-normal leading-tight tracking-tight text-charcoal md:text-6xl">
-              {home("heroTitle")}
+            <Badge tone="bronze" className="type-kicker">
+              {home("eyebrow")}
+            </Badge>
+            <h1 className="type-display text-[2.5rem] font-normal text-charcoal sm:text-5xl md:text-[3.85rem]">
+              {heroLeadPhrase}
+              {heroAccentPhrase ? (
+                <>
+                  {" "}
+                  <span className="type-editorial-italic text-bronze-ink">
+                    — {heroAccentPhrase}
+                  </span>
+                </>
+              ) : null}
             </h1>
-            <p className="max-w-2xl text-base leading-relaxed text-ink-muted md:text-lg">
+            <p className="type-lead max-w-2xl text-base text-ink-muted md:text-lg">
               {home("heroSubtitle")}
             </p>
           </div>
@@ -124,15 +137,15 @@ export default async function StorefrontHomePage() {
                       {loc.province ? `, ${loc.province}` : ""}
                     </span>
                     {loc.reviewCount > 0 ? (
-                      <Badge tone="sage">
+                      <Badge tone="sage" className="type-numeric">
                         ★ {loc.ratingAvg.toFixed(1)} ({loc.reviewCount})
                       </Badge>
                     ) : (
                       <Badge tone="sand">Nieuw</Badge>
                     )}
                   </div>
-                  <CardTitle className="text-xl">
-                    <Link href={`/sauna/${loc.slug}`} className="hover:text-bronze transition-colors">
+                  <CardTitle className="text-[1.35rem]">
+                    <Link href={`/sauna/${loc.slug}`} className="transition-colors hover:text-bronze">
                       {loc.name}
                     </Link>
                   </CardTitle>
@@ -143,7 +156,7 @@ export default async function StorefrontHomePage() {
                     {loc.facilities.slice(0, 4).map((slug) => (
                       <span
                         key={slug}
-                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] text-charcoal-soft"
+                        className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft"
                       >
                         {getFacilityLabel(slug)}
                       </span>
@@ -152,10 +165,10 @@ export default async function StorefrontHomePage() {
                 </CardHeader>
                 <CardContent className="flex items-center justify-between border-t border-border/70 pt-4">
                   <div>
-                    <p className="text-[11px] uppercase tracking-wider text-ink-muted">
+                    <p className="type-kicker text-[0.65rem] text-ink-muted">
                       Vanaf (incl. BTW)
                     </p>
-                    <p className="font-serif text-xl text-charcoal">
+                    <p className="type-price text-2xl font-normal text-charcoal">
                       {formatEuroCents(loc.minPriceCents)}
                     </p>
                   </div>
@@ -195,27 +208,21 @@ export default async function StorefrontHomePage() {
         <div className="grid gap-6 md:grid-cols-3">
           <Card>
             <CardHeader>
-              <Badge tone="sand" className="w-fit">
-                01
-              </Badge>
+              <span className="type-editorial-italic type-numeric text-3xl text-bronze">01</span>
               <CardTitle className="pt-2">{home("pillar1Title")}</CardTitle>
               <CardDescription>{home("pillar1Body")}</CardDescription>
             </CardHeader>
           </Card>
           <Card>
             <CardHeader>
-              <Badge tone="sand" className="w-fit">
-                02
-              </Badge>
+              <span className="type-editorial-italic type-numeric text-3xl text-bronze">02</span>
               <CardTitle className="pt-2">{home("pillar2Title")}</CardTitle>
               <CardDescription>{home("pillar2Body")}</CardDescription>
             </CardHeader>
           </Card>
           <Card>
             <CardHeader>
-              <Badge tone="sand" className="w-fit">
-                03
-              </Badge>
+              <span className="type-editorial-italic type-numeric text-3xl text-bronze">03</span>
               <CardTitle className="pt-2">{home("pillar3Title")}</CardTitle>
               <CardDescription>{home("pillar3Body")}</CardDescription>
             </CardHeader>

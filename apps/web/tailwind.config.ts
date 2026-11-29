@@ -25,6 +25,7 @@ const config: Config = {
       fontFamily: {
         serif: ["var(--ps-font-serif)"],
         sans: ["var(--ps-font-sans)"],
+        mono: ["var(--ps-font-mono)"],
       },
     },
   },

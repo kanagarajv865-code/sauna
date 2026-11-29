@@ -93,33 +93,33 @@ export function PartnerFinanceClient() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Totale bruto omzet</CardDescription>
-            <CardTitle className="font-serif text-3xl">
+            <CardTitle className="type-price text-3xl font-normal">
               {formatEuroCents(data.summary.totalGrossCents)}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
+          <CardContent className="type-numeric text-xs text-ink-muted">
             {data.summary.totalBookingsCount} bevestigde/afgeronde boekingen
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Openstaand netto saldo</CardDescription>
-            <CardTitle className="font-serif text-3xl">
+            <CardTitle className="type-price text-3xl font-normal">
               {formatEuroCents(data.summary.unsettledNetCents)}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
+          <CardContent className="type-numeric text-xs text-ink-muted">
             {data.summary.unsettledItemsCount} nog uit te betalen boekingsregel(s)
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardDescription>Commissie (openstaand)</CardDescription>
-            <CardTitle className="font-serif text-3xl">
+            <CardTitle className="type-price text-3xl font-normal">
               {formatEuroCents(data.summary.unsettledCommissionCents)}
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-ink-muted">
+          <CardContent className="type-numeric text-xs text-ink-muted">
             Tarief {(data.organization.effectiveCommissionBps / 100).toFixed(2)}%
           </CardContent>
         </Card>
