@@ -1,22 +1,45 @@
+import crypto from "node:crypto";
+import { NextResponse } from "next/server";
+import { checkRedisHealth } from "@privesauna/booking-engine";
 import { checkDatabaseHealth } from "@privesauna/db";
-import { getSwitchoverStatus } from "@privesauna/shared";
-import { runApiHandler } from "@/lib/rbac";
+import { auditProductionReadiness, getSwitchoverStatus, parseEnv } from "@privesauna/shared";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return runApiHandler(async () => {
-    const db = await checkDatabaseHealth();
-    const switchover = getSwitchoverStatus();
+  const requestId = crypto.randomUUID();
+  const env = parseEnv();
+  const [db, redis] = await Promise.all([
+    checkDatabaseHealth(),
+    checkRedisHealth(env.REDIS_URL),
+  ]);
+  const switchover = getSwitchoverStatus(env);
+  const readiness = auditProductionReadiness(env);
 
-    return {
-      status: db.connected ? "ok" : "degraded",
+  const healthy = db.connected && db.extensions.btree_gist && db.extensions.postgis;
+
+  return NextResponse.json(
+    {
+      status: healthy ? "ok" : "degraded",
       timestamp: new Date().toISOString(),
       database: {
         connected: db.connected,
         extensions: db.extensions,
       },
+      redis,
       switchover,
-    };
-  });
+      productionReadiness: {
+        ready: readiness.ready,
+        errorCount: readiness.errors.length,
+        warningCount: readiness.warnings.length,
+      },
+    },
+    {
+      status: healthy ? 200 : 503,
+      headers: {
+        "x-request-id": requestId,
+        "cache-control": "no-store, max-age=0",
+      },
+    },
+  );
 }

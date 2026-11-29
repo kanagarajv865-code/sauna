@@ -81,3 +81,64 @@ export async function tryAcquireOptionalSlotMutex(input: {
     return { acquired: true, release: async () => undefined };
   }
 }
+
+const RATE_LIMIT_LUA = `
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+local ttl = redis.call("PTTL", KEYS[1])
+if ttl < 0 then
+  ttl = tonumber(ARGV[1])
+  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+return { current, ttl }
+`;
+
+export async function incrementRedisRateLimitWindow(input: {
+  redisUrl: string;
+  key: string;
+  windowMs: number;
+  nowMs?: number;
+}): Promise<{ count: number; resetAtMs: number } | null> {
+  const nowMs = input.nowMs ?? Date.now();
+  try {
+    const client = getRedisClient(input.redisUrl);
+    if (client.status === "wait") {
+      await client.connect();
+    }
+    const raw = (await client.eval(
+      RATE_LIMIT_LUA,
+      1,
+      `rl:${input.key}`,
+      String(input.windowMs),
+    )) as [number, number];
+    const count = Number(raw[0]);
+    const ttlMs = Math.max(1, Number(raw[1]));
+    return { count, resetAtMs: nowMs + ttlMs };
+  } catch {
+    return null;
+  }
+}
+
+export async function checkRedisHealth(
+  redisUrl: string,
+): Promise<{ connected: boolean; latencyMs: number | null }> {
+  const startedAt = Date.now();
+  try {
+    const client = getRedisClient(redisUrl);
+    if (client.status === "wait") {
+      await client.connect();
+    }
+    const pong = await client.ping();
+    return {
+      connected: pong === "PONG",
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch {
+    return {
+      connected: false,
+      latencyMs: null,
+    };
+  }
+}

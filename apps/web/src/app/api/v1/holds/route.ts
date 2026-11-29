@@ -3,6 +3,7 @@ import { createBookingHold, resolveBookingPolicy } from "@privesauna/booking-eng
 import { prisma } from "@privesauna/db";
 import { ApiError, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,13 @@ const createHoldSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "holds-create",
+      limit: 40,
+      windowMs: 60_000,
+    });
+
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey) {
       throw new ApiError(

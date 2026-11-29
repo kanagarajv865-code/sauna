@@ -563,21 +563,36 @@ export async function refundBookingPayment(input: RefundBookingInput): Promise<R
     const existing = await client.refund.findUnique({ where: { idempotencyKey: chunk.idempotencyKey } });
     if (existing?.externalRefundId) continue;
 
-    const refundRow =
-      existing ??
-      (await client.refund.create({
-        data: {
-          paymentId: chunk.paymentId,
-          bookingId: booking.id,
-          amountCents: chunk.amountCents,
-          reason: input.reason,
-          status: "PENDING",
-          initiatedByUserId: input.initiatedByUserId,
-          idempotencyKey: chunk.idempotencyKey,
-          createdAt: now,
-          updatedAt: now,
-        },
-      }));
+    let refundRow = existing;
+    if (!refundRow) {
+      try {
+        refundRow = await client.refund.create({
+          data: {
+            paymentId: chunk.paymentId,
+            bookingId: booking.id,
+            amountCents: chunk.amountCents,
+            reason: input.reason,
+            status: "PENDING",
+            initiatedByUserId: input.initiatedByUserId,
+            idempotencyKey: chunk.idempotencyKey,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+      } catch (error) {
+        if (isPgUniqueViolation(error)) {
+          const raced = await client.refund.findUnique({
+            where: { idempotencyKey: chunk.idempotencyKey },
+          });
+          if (!raced || raced.externalRefundId) {
+            continue;
+          }
+          refundRow = raced;
+        } else {
+          throw error;
+        }
+      }
+    }
 
     const remote = await input.provider.createRefund({
       paymentId: chunk.externalPaymentId,

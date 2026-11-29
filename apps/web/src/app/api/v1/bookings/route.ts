@@ -2,6 +2,7 @@ import { z } from "zod";
 import { createBookingFromHold } from "@privesauna/booking-engine";
 import { ApiError } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,13 @@ const createBookingSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "bookings-create",
+      limit: 25,
+      windowMs: 60_000,
+    });
+
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey) {
       throw new ApiError(
