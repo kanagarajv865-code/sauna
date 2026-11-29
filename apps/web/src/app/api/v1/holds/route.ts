@@ -1,11 +1,14 @@
+import crypto from "node:crypto";
 import { z } from "zod";
 import { createBookingHold, resolveBookingPolicy } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
-import { ApiError, parseEnv } from "@privesauna/shared";
+import { ApiError, extractClientIp, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+const MAX_ACTIVE_HOLDS_PER_ACTOR = 3;
 
 const createHoldSchema = z.object({
   suiteId: z.string().min(1),
@@ -18,12 +21,16 @@ const createHoldSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
-    await enforceRateLimit({
-      request,
-      scope: "holds-create",
-      limit: 40,
-      windowMs: 60_000,
-    });
+    const clientIp = extractClientIp(request.headers);
+    await enforceRateLimits([
+      {
+        request,
+        scope: "holds-create-ip",
+        limit: 15,
+        windowMs: 60_000,
+        subjectKey: clientIp,
+      },
+    ]);
 
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey) {
@@ -43,6 +50,64 @@ export async function POST(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
+    if (!principal && !parsed.data.sessionToken) {
+      throw new ApiError(
+        400,
+        "VALIDATION_ERROR",
+        "Een sessietoken of ingelogd account is verplicht om een tijdslot te reserveren.",
+      );
+    }
+
+    const actorKey = principal
+      ? `user:${principal.userId}`
+      : `session:${hashRateLimitSubject(parsed.data.sessionToken!)}`;
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "holds-create-actor",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: actorKey,
+      },
+      {
+        request,
+        scope: "holds-create-suite",
+        limit: 6,
+        windowMs: 60_000,
+        subjectKey: `${clientIp}:${parsed.data.suiteId}`,
+      },
+    ]);
+
+    const existingReplay = await prisma.bookingHold.findUnique({
+      where: { idempotencyKey },
+      select: { id: true },
+    });
+
+    if (!existingReplay) {
+      const now = new Date();
+      const sessionTokenHash = parsed.data.sessionToken
+        ? crypto.createHash("sha256").update(parsed.data.sessionToken).digest("hex")
+        : null;
+      const activeHoldCount = await prisma.bookingHold.count({
+        where: {
+          status: "ACTIVE",
+          expiresAtUtc: { gt: now },
+          ...(principal
+            ? { userId: principal.userId }
+            : { sessionTokenHash }),
+        },
+      });
+      if (activeHoldCount >= MAX_ACTIVE_HOLDS_PER_ACTOR) {
+        throw new ApiError(
+          429,
+          "RATE_LIMITED",
+          "Je hebt al het maximale aantal actieve tijdslot-reserveringen. Rond een lopende boeking af of annuleer een eerdere selectie.",
+          { maxActiveHolds: MAX_ACTIVE_HOLDS_PER_ACTOR },
+        );
+      }
+    }
+
     const env = parseEnv();
 
     let extrasCents = 0;

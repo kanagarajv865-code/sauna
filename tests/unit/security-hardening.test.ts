@@ -1,6 +1,8 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { assertHoldOwnership, verifySessionTokenHash } from "@privesauna/booking-engine";
 import {
   auditProductionReadiness,
   buildApiContentSecurityPolicy,
@@ -389,7 +391,7 @@ describe("Phase 10 — Upload magic-byte & structural image verification", () =>
 });
 
 describe("Phase 10 — Rate limiting & client IP extraction", () => {
-  it("enforces window limit, emits 429 headers, isolates keys, and resets after window", async () => {
+  it("enforces sliding window limit, prevents boundary bursts, emits 429 headers, and resets cleanly", async () => {
     const store = createMemoryRateLimitStore();
     const t0 = 1_700_000_000_000;
 
@@ -412,23 +414,135 @@ describe("Phase 10 — Rate limiting & client IP extraction", () => {
     expect(headers["x-ratelimit-remaining"]).toBe("0");
     expect(headers["retry-after"]).toBe("60");
 
-    // Window expires -> allowed again
-    const afterReset = await evaluateRateLimit({
+    // Sliding window: at t0 + 60_001, r1 expired but r2 (t0 + 100) is still active -> only 1 slot free
+    const partialSlide = await evaluateRateLimit({
       store,
       key: "auth:1.2.3.4",
       limit: 2,
       windowMs: 60_000,
       nowMs: t0 + 60_001,
     });
+    expect(partialSlide.allowed).toBe(true);
+    expect(partialSlide.remaining).toBe(0);
+
+    // Immediate extra request at t0 + 60_002 is rejected (no 2x boundary burst)
+    const burstAttempt = await evaluateRateLimit({
+      store,
+      key: "auth:1.2.3.4",
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: t0 + 60_002,
+    });
+    expect(burstAttempt.allowed).toBe(false);
+
+    // Full window passes after latest accepted timestamp -> fresh quota
+    const afterReset = await evaluateRateLimit({
+      store,
+      key: "auth:1.2.3.4",
+      limit: 2,
+      windowMs: 60_000,
+      nowMs: t0 + 120_002,
+    });
     expect(afterReset.allowed).toBe(true);
     expect(afterReset.remaining).toBe(1);
   });
 
-  it("extracts and sanitizes client IPs safely", () => {
+  it("resists memory-store eviction floods targeting actively blocked buckets", async () => {
+    const store = createMemoryRateLimitStore(4);
+    const t0 = 1_700_000_000_000;
+
+    // Attacker exhausts auth limit (count = 3 hits)
+    await evaluateRateLimit({ store, key: "auth:198.51.100.9", limit: 3, windowMs: 60_000, nowMs: t0 });
+    await evaluateRateLimit({ store, key: "auth:198.51.100.9", limit: 3, windowMs: 60_000, nowMs: t0 + 10 });
+    await evaluateRateLimit({ store, key: "auth:198.51.100.9", limit: 3, windowMs: 60_000, nowMs: t0 + 20 });
+
+    // Flood 20 single-hit keys to overflow maxEntries=4
+    for (let i = 0; i < 20; i += 1) {
+      await evaluateRateLimit({ store, key: `noise:203.0.113.${i}`, limit: 10, windowMs: 60_000, nowMs: t0 + 30 + i });
+    }
+
+    // High-count attacker bucket must still be retained and blocked
+    const stillBlocked = await evaluateRateLimit({
+      store,
+      key: "auth:198.51.100.9",
+      limit: 3,
+      windowMs: 60_000,
+      nowMs: t0 + 100,
+    });
+    expect(stillBlocked.allowed).toBe(false);
+  });
+
+  it("extracts client IPs safely and resists X-Forwarded-For spoofing", () => {
+    // Skips internal/private proxy hop on the right
     expect(extractClientIp({ "x-forwarded-for": "203.0.113.10, 10.0.0.1" })).toBe("203.0.113.10");
-    expect(extractClientIp({ "x-real-ip": "2001:db8::1" })).toBe("2001:db8::1");
-    expect(extractClientIp({ "x-forwarded-for": "bad<script>ip" })).toBe("badc");
+    // Ignores client-spoofed leftmost IP in X-Forwarded-For
+    expect(extractClientIp({ "x-forwarded-for": "1.1.1.1, 198.51.100.42" })).toBe("198.51.100.42");
+    expect(extractClientIp({ "x-forwarded-for": "1.1.1.1, 198.51.100.42, 10.0.0.1" })).toBe("198.51.100.42");
+    // Prefers edge-overwritten headers over X-Forwarded-For
+    expect(
+      extractClientIp({
+        "x-forwarded-for": "1.1.1.1, 2.2.2.2",
+        "cf-connecting-ip": "198.51.100.77",
+      }),
+    ).toBe("198.51.100.77");
+    expect(extractClientIp({ "x-real-ip": "2001:DB8::1" })).toBe("2001:db8::1");
+    // Normalizes IPv4-mapped IPv6 so callers cannot rotate representations
+    expect(extractClientIp({ "x-real-ip": "::ffff:203.0.113.10" })).toBe("203.0.113.10");
+    // Rejects injected / malformed values instead of producing partial tokens
+    expect(extractClientIp({ "x-forwarded-for": "bad<script>ip" })).toBe("unknown");
     expect(extractClientIp({})).toBe("unknown");
+  });
+});
+
+describe("Hold ownership authorization invariants", () => {
+  it("blocks unauthenticated and cross-actor access to user-owned and guest-owned holds", () => {
+    const token = "guest-session-secret-token-1234";
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+
+    expect(verifySessionTokenHash(token, tokenHash)).toBe(true);
+    expect(verifySessionTokenHash("wrong-session-token", tokenHash)).toBe(false);
+    expect(verifySessionTokenHash(null, tokenHash)).toBe(false);
+
+    // User-owned hold
+    const userHold = { userId: "user-a", sessionTokenHash: null };
+    expect(() =>
+      assertHoldOwnership({ hold: userHold, actorUserId: "user-a", sessionToken: null }),
+    ).not.toThrow();
+    expect(() =>
+      assertHoldOwnership({ hold: userHold, actorUserId: null, sessionToken: null }),
+    ).toThrow(/reserveringshold/i);
+    expect(() =>
+      assertHoldOwnership({ hold: userHold, actorUserId: "user-b", sessionToken: null }),
+    ).toThrow(/reserveringshold/i);
+
+    // Guest-owned hold
+    const guestHold = { userId: null, sessionTokenHash: tokenHash };
+    expect(() =>
+      assertHoldOwnership({ hold: guestHold, actorUserId: null, sessionToken: token }),
+    ).not.toThrow();
+    // Guest who logs in mid-checkout with matching sessionToken is still authorized
+    expect(() =>
+      assertHoldOwnership({ hold: guestHold, actorUserId: "user-a", sessionToken: token }),
+    ).not.toThrow();
+    // Missing sessionToken or wrong user without token must be rejected
+    expect(() =>
+      assertHoldOwnership({ hold: guestHold, actorUserId: null, sessionToken: null }),
+    ).toThrow(/Ongeldige sessie/i);
+    expect(() =>
+      assertHoldOwnership({ hold: guestHold, actorUserId: "user-attacker", sessionToken: null }),
+    ).toThrow(/Ongeldige sessie/i);
+    expect(() =>
+      assertHoldOwnership({ hold: guestHold, actorUserId: null, sessionToken: "wrong-token" }),
+    ).toThrow(/Ongeldige sessie/i);
+
+    // Unowned internal fixture hold remains allowed
+    expect(() =>
+      assertHoldOwnership({
+        hold: { userId: null, sessionTokenHash: null },
+        actorUserId: null,
+        sessionToken: null,
+      }),
+    ).not.toThrow();
   });
 });
 
@@ -600,5 +714,70 @@ describe("Phase 10 — Static codebase security guardrails", () => {
     expect(middlewareContent).toContain("generateCspNonce");
     expect(middlewareContent).toContain("buildContentSecurityPolicy");
     expect(middlewareContent).toContain("Strict-Transport-Security");
+  });
+
+  it("enforces rate limiting across all public, auth, booking, payment, webhook, and sensitive mutation routes", () => {
+    const requiredRateLimitedRoutes = [
+      "apps/web/src/app/api/auth/[...all]/route.ts",
+      "apps/web/src/app/api/v1/holds/route.ts",
+      "apps/web/src/app/api/v1/holds/[holdId]/route.ts",
+      "apps/web/src/app/api/v1/bookings/route.ts",
+      "apps/web/src/app/api/v1/bookings/[id]/route.ts",
+      "apps/web/src/app/api/v1/bookings/[id]/payments/route.ts",
+      "apps/web/src/app/api/v1/bookings/[id]/cancel/route.ts",
+      "apps/web/src/app/api/v1/bookings/[id]/reschedule/route.ts",
+      "apps/web/src/app/api/v1/payments/stub/simulate/route.ts",
+      "apps/web/src/app/api/v1/vouchers/route.ts",
+      "apps/web/src/app/api/v1/promos/validate/route.ts",
+      "apps/web/src/app/api/v1/referrals/route.ts",
+      "apps/web/src/app/api/v1/newsletter/route.ts",
+      "apps/web/src/app/api/v1/reviews/route.ts",
+      "apps/web/src/app/api/v1/locations/route.ts",
+      "apps/web/src/app/api/v1/locations/[slug]/route.ts",
+      "apps/web/src/app/api/v1/suites/[suiteId]/availability/route.ts",
+      "apps/web/src/app/api/v1/suites/[suiteId]/quote/route.ts",
+      "apps/web/src/app/api/v1/ical/suites/[token]/route.ts",
+      "apps/web/src/app/api/v1/health/route.ts",
+      "apps/web/src/app/api/v1/webhooks/mollie/route.ts",
+      "apps/web/src/app/api/v1/webhooks/calendars/google/route.ts",
+      "apps/web/src/app/api/v1/webhooks/calendars/microsoft/route.ts",
+      "apps/web/src/app/api/v1/me/export/route.ts",
+      "apps/web/src/app/api/v1/me/delete/route.ts",
+      "apps/web/src/app/api/v1/partner/onboarding/route.ts",
+      "apps/web/src/app/api/v1/partner/staff/route.ts",
+      "apps/web/src/app/api/v1/partner/uploads/route.ts",
+      "apps/web/src/app/api/v1/partner/locations/route.ts",
+      "apps/web/src/app/api/v1/partner/bookings/[bookingId]/route.ts",
+      "apps/web/src/app/api/v1/partner/reviews/[reviewId]/reply/route.ts",
+      "apps/web/src/app/api/v1/partner/calendars/[connectionId]/sync/route.ts",
+      "apps/web/src/app/api/v1/partner/suites/[suiteId]/calendars/route.ts",
+      "apps/web/src/app/api/v1/partner/calendars/oauth/[provider]/start/route.ts",
+      "apps/web/src/app/api/v1/partner/calendars/oauth/[provider]/callback/route.ts",
+      "apps/web/src/app/api/v1/admin/notifications/route.ts",
+      "apps/web/src/app/api/v1/admin/bookings/[bookingId]/refunds/route.ts",
+      "apps/web/src/app/api/v1/admin/payouts/route.ts",
+      "apps/web/src/app/api/v1/admin/calendars/outbox/[jobId]/replay/route.ts",
+    ];
+
+    for (const relPath of requiredRateLimitedRoutes) {
+      const content = fs.readFileSync(path.join(REPO_ROOT, relPath), "utf8");
+      expect(content, `${relPath} must enforce rate limiting`).toMatch(
+        /enforceRateLimit|enforceRateLimits|checkRequestRateLimit/,
+      );
+    }
+
+    // Guardrail: sandbox gift voucher minting must never be enabled in live payment mode
+    const vouchersRoute = fs.readFileSync(
+      path.join(REPO_ROOT, "apps/web/src/app/api/v1/vouchers/route.ts"),
+      "utf8",
+    );
+    expect(vouchersRoute).toMatch(/PAYMENTS_PROVIDER\s*!==\s*"stub"/);
+
+    // Guardrail: active concurrent hold cap must be enforced on HTTP hold creation
+    const holdsRoute = fs.readFileSync(
+      path.join(REPO_ROOT, "apps/web/src/app/api/v1/holds/route.ts"),
+      "utf8",
+    );
+    expect(holdsRoute).toMatch(/MAX_ACTIVE_HOLDS_PER_ACTOR/);
   });
 });

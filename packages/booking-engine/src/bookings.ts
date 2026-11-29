@@ -32,13 +32,9 @@ import {
   type CancellationRefundDecision,
   type PricingSnapshot,
 } from "./types";
+import { assertHoldOwnership } from "./holds";
 
 const BOOKING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-
-function hashSessionToken(token: string | null | undefined): string | null {
-  if (!token) return null;
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
 
 export function generateBookingNumber(now: Date = new Date()): string {
   const yy = String(now.getUTCFullYear()).slice(-2);
@@ -196,6 +192,13 @@ export async function createBookingFromHold(
       throw new ApiError(404, "NOT_FOUND", "Reserveringshold niet gevonden.");
     }
 
+    assertHoldOwnership({
+      hold: freshHold,
+      actorUserId: input.customerUserId,
+      sessionToken: input.sessionToken,
+      action: "book",
+    });
+
     const replay = await tx.booking.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
     });
@@ -205,24 +208,6 @@ export async function createBookingFromHold(
         holdExpiresAtUtc: freshHold.expiresAtUtc.toISOString(),
         idempotentReplay: true,
       };
-    }
-
-    if (
-      input.customerUserId &&
-      freshHold.userId &&
-      freshHold.userId !== input.customerUserId
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Deze reserveringshold behoort tot een andere gebruiker.");
-    }
-
-    const providedTokenHash = hashSessionToken(input.sessionToken);
-    if (
-      !input.customerUserId &&
-      providedTokenHash &&
-      freshHold.sessionTokenHash &&
-      freshHold.sessionTokenHash !== providedTokenHash
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Ongeldige sessie voor deze reserveringshold.");
     }
 
     if (freshHold.status !== "ACTIVE" || freshHold.expiresAtUtc <= now) {

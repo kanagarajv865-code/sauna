@@ -82,17 +82,37 @@ export async function tryAcquireOptionalSlotMutex(input: {
   }
 }
 
-const RATE_LIMIT_LUA = `
-local current = redis.call("INCR", KEYS[1])
-if current == 1 then
-  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+const RATE_LIMIT_SLIDING_WINDOW_LUA = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+local cutoff = now - window
+
+redis.call("ZREMRANGEBYSCORE", key, "-inf", cutoff)
+local current = redis.call("ZCARD", key)
+
+if limit > 0 and current >= limit then
+  local oldest = redis.call("ZRANGE", key, 0, 0, "WITHSCORES")
+  local resetAt = now + window
+  if oldest[2] then
+    resetAt = tonumber(oldest[2]) + window
+  end
+  local ttl = math.max(1, resetAt - now)
+  redis.call("PEXPIRE", key, ttl)
+  return { current + 1, ttl }
 end
-local ttl = redis.call("PTTL", KEYS[1])
-if ttl < 0 then
-  ttl = tonumber(ARGV[1])
-  redis.call("PEXPIRE", KEYS[1], ARGV[1])
+
+redis.call("ZADD", key, now, member)
+redis.call("PEXPIRE", key, window)
+local oldest = redis.call("ZRANGE", key, 0, 0, "WITHSCORES")
+local resetAt = now + window
+if oldest[2] then
+  resetAt = tonumber(oldest[2]) + window
 end
-return { current, ttl }
+local ttl = math.max(1, resetAt - now)
+return { current + 1, ttl }
 `;
 
 export async function incrementRedisRateLimitWindow(input: {
@@ -100,18 +120,24 @@ export async function incrementRedisRateLimitWindow(input: {
   key: string;
   windowMs: number;
   nowMs?: number;
+  limit?: number;
 }): Promise<{ count: number; resetAtMs: number } | null> {
   const nowMs = input.nowMs ?? Date.now();
+  const limit = input.limit && input.limit > 0 ? Math.floor(input.limit) : 0;
+  const member = `${nowMs}:${crypto.randomUUID()}`;
   try {
     const client = getRedisClient(input.redisUrl);
     if (client.status === "wait") {
       await client.connect();
     }
     const raw = (await client.eval(
-      RATE_LIMIT_LUA,
+      RATE_LIMIT_SLIDING_WINDOW_LUA,
       1,
       `rl:${input.key}`,
+      String(nowMs),
       String(input.windowMs),
+      String(limit),
+      member,
     )) as [number, number];
     const count = Number(raw[0]);
     const ttlMs = Math.max(1, Number(raw[1]));

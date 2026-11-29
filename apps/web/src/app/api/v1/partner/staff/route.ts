@@ -3,6 +3,7 @@ import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess } from "@/lib/partner-context";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,21 @@ export async function POST(request: Request) {
 
     const d = parsed.data;
     const membership = resolvePartnerOrgAccess(principal, d.orgId, ["OWNER", "MANAGER"]);
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-staff-write-ip",
+        limit: 30,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-staff-write-org",
+        limit: 20,
+        windowMs: 60 * 60_000,
+        subjectKey: membership.partnerOrgId,
+      },
+    ]);
     if (d.role === "OWNER" && membership.role !== "OWNER") {
       throw new ApiError(403, "FORBIDDEN", "Alleen een eigenaar kan een andere eigenaar toevoegen.");
     }
@@ -138,6 +154,22 @@ export async function PATCH(request: Request) {
     const d = parsed.data;
     const membership = resolvePartnerOrgAccess(principal, d.orgId, ["OWNER"]);
 
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-staff-write-ip",
+        limit: 30,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-staff-write-org",
+        limit: 20,
+        windowMs: 60 * 60_000,
+        subjectKey: membership.partnerOrgId,
+      },
+    ]);
+
     const target = await prisma.partnerMember.findUnique({ where: { id: d.memberId } });
     if (!target || target.partnerOrgId !== membership.partnerOrgId) {
       throw new ApiError(404, "NOT_FOUND", "Teamlid niet gevonden.");
@@ -188,6 +220,22 @@ export async function DELETE(request: Request) {
     const membership = resolvePartnerOrgAccess(principal, url.searchParams.get("orgId"), [
       "OWNER",
       "MANAGER",
+    ]);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-staff-write-ip",
+        limit: 30,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-staff-write-org",
+        limit: 20,
+        windowMs: 60 * 60_000,
+        subjectKey: membership.partnerOrgId,
+      },
     ]);
 
     const target = await prisma.partnerMember.findUnique({ where: { id: memberId } });

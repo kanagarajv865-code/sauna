@@ -3,6 +3,7 @@ import { calculateSuiteQuote } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,13 @@ export async function POST(
   context: { params: Promise<{ suiteId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "suites-quote",
+      limit: 60,
+      windowMs: 60_000,
+    });
+
     const { suiteId } = await context.params;
     const body: unknown = await request.json().catch(() => null);
     const parsed = quoteSchema.safeParse(body);

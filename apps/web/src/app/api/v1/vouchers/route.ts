@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError } from "@privesauna/shared";
+import { ApiError, parseEnv } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateVoucherCode } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +18,21 @@ const purchaseVoucherSchema = z.object({
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimits([
+      {
+        request,
+        scope: "vouchers-lookup-ip",
+        limit: 15,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "vouchers-lookup-hour",
+        limit: 60,
+        windowMs: 60 * 60_000,
+      },
+    ]);
+
     const url = new URL(request.url);
     const code = url.searchParams.get("code")?.trim().toUpperCase();
     if (!code) {
@@ -43,6 +59,30 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimits([
+      {
+        request,
+        scope: "vouchers-create-ip",
+        limit: 5,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "vouchers-create-hour",
+        limit: 15,
+        windowMs: 60 * 60_000,
+      },
+    ]);
+
+    const env = parseEnv();
+    if (env.PAYMENTS_PROVIDER !== "stub") {
+      throw new ApiError(
+        403,
+        "FORBIDDEN",
+        "Direct aanmaken van cadeaubonnen zonder betaling is alleen beschikbaar in sandbox-modus.",
+      );
+    }
+
     const body: unknown = await request.json().catch(() => null);
     const parsed = purchaseVoucherSchema.safeParse(body);
     if (!parsed.success) {
@@ -50,6 +90,16 @@ export async function POST(request: Request) {
         issues: parsed.error.issues,
       });
     }
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "vouchers-create-email",
+        limit: 5,
+        windowMs: 60 * 60_000,
+        subjectKey: hashRateLimitSubject(parsed.data.purchaserEmail),
+      },
+    ]);
 
     // 2-year statutory NL gift voucher validity
     const expiresAt = new Date();

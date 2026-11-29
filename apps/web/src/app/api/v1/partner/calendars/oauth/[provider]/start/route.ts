@@ -5,6 +5,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess, parseEnv } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,21 @@ export async function GET(
     }
 
     const membership = assertPartnerOrgAccess(principal, suite.location.partnerOrgId);
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-oauth-start-ip",
+        limit: 15,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-oauth-start-user",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+    ]);
     const env = parseEnv();
     const adapter = createCalendarAdapter(provider, env);
 

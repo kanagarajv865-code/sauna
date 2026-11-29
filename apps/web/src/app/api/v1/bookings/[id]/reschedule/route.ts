@@ -8,6 +8,7 @@ import {
   isAdminRole,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,22 @@ export async function POST(
     const { id } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     assertAuthenticated(principal);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "booking-reschedule-ip",
+        limit: 10,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "booking-reschedule-user",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: principal.userId,
+      },
+    ]);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = rescheduleSchema.safeParse(body);

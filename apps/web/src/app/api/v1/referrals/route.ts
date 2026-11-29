@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit, enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateReferralCode } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,13 @@ const claimReferralSchema = z.object({
 
 export async function GET(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "referrals-get",
+      limit: 20,
+      windowMs: 60_000,
+    });
+
     const url = new URL(request.url);
     const codeParam = url.searchParams.get("code")?.trim().toUpperCase();
 
@@ -70,6 +78,21 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
+    await enforceRateLimits([
+      {
+        request,
+        scope: "referrals-post-min",
+        limit: 10,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "referrals-post-hour",
+        limit: 30,
+        windowMs: 60 * 60_000,
+      },
+    ]);
+
     const body: unknown = await request.json().catch(() => null);
 
     // Branch 1: Claim / register a friend attribution against an existing referral code
@@ -77,6 +100,23 @@ export async function POST(request: Request) {
     if (claimParsed.success) {
       const normalizedCode = claimParsed.data.code.toUpperCase();
       const referredEmail = claimParsed.data.referredEmail.toLowerCase();
+
+      await enforceRateLimits([
+        {
+          request,
+          scope: "referrals-claim-email",
+          limit: 5,
+          windowMs: 15 * 60_000,
+          subjectKey: hashRateLimitSubject(referredEmail),
+        },
+        {
+          request,
+          scope: "referrals-claim-code",
+          limit: 15,
+          windowMs: 15 * 60_000,
+          subjectKey: hashRateLimitSubject(normalizedCode),
+        },
+      ]);
 
       const referral = await prisma.referralCode.findUnique({
         where: { code: normalizedCode },
@@ -128,12 +168,32 @@ export async function POST(request: Request) {
       throw new ApiError(400, "VALIDATION_ERROR", "Naam en e-mailadres zijn verplicht om een vriendencode aan te maken.");
     }
 
+    await enforceRateLimit({
+      request,
+      scope: "referrals-issue-email",
+      limit: 5,
+      windowMs: 60 * 60_000,
+      subjectKey: hashRateLimitSubject(ownerEmail),
+    });
+
     const existing = await prisma.referralCode.findFirst({
       where: { ownerEmail },
       include: { _count: { select: { attributions: true } } },
     });
 
     if (existing) {
+      const ownsExisting =
+        principal !== null &&
+        (existing.ownerUserId === principal.userId ||
+          principal.email.toLowerCase() === ownerEmail);
+      if (!ownsExisting) {
+        throw new ApiError(
+          401,
+          "UNAUTHORIZED",
+          "Log in met dit e-mailadres om je bestaande vriendencode te bekijken.",
+        );
+      }
+
       return {
         created: false,
         code: existing.code,

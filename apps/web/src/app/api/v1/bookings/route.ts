@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createBookingFromHold } from "@privesauna/booking-engine";
 import { ApiError } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit, hashRateLimitSubject } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     await enforceRateLimit({
       request,
       scope: "bookings-create",
-      limit: 25,
+      limit: 15,
       windowMs: 60_000,
     });
 
@@ -42,6 +42,21 @@ export async function POST(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
+
+    const actorKey = principal
+      ? `user:${principal.userId}`
+      : parsed.data.sessionToken
+        ? `session:${hashRateLimitSubject(parsed.data.sessionToken)}`
+        : null;
+    if (actorKey) {
+      await enforceRateLimit({
+        request,
+        scope: "bookings-create-actor",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: actorKey,
+      });
+    }
 
     const result = await createBookingFromHold({
       holdId: parsed.data.holdId,

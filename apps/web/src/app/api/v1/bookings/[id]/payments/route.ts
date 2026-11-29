@@ -1,5 +1,5 @@
-import crypto from "node:crypto";
 import { z } from "zod";
+import { verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import {
   createBookingCheckout,
@@ -13,6 +13,7 @@ import {
   parseEnv,
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -20,16 +21,28 @@ const checkoutSchema = z.object({
   sessionToken: z.string().min(8).max(128).optional(),
 });
 
-function hashSessionToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
-
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   return runApiHandler(async () => {
     const { id } = await context.params;
+    await enforceRateLimits([
+      {
+        request,
+        scope: "booking-payments-ip",
+        limit: 10,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "booking-payments-booking",
+        limit: 6,
+        windowMs: 60_000,
+        subjectKey: id,
+      },
+    ]);
+
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey) {
       throw new ApiError(
@@ -61,11 +74,10 @@ export async function POST(
       principal !== null &&
       (canAccessPartnerOrg(principal, booking.suite.location.partnerOrgId) ||
         isAdminRole(principal.platformRole));
-    const guestTokenHash = booking.hold?.sessionTokenHash ?? null;
-    const isGuest =
-      guestTokenHash !== null &&
-      parsed.data.sessionToken !== undefined &&
-      hashSessionToken(parsed.data.sessionToken) === guestTokenHash;
+    const isGuest = verifySessionTokenHash(
+      parsed.data.sessionToken,
+      booking.hold?.sessionTokenHash,
+    );
     if (!isOwner && !isStaff && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot betaling van deze boeking.");
     }

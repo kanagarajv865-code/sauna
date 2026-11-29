@@ -5,6 +5,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { assertAdminAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +17,14 @@ export async function POST(
     const { jobId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     const admin = assertAdminAccess(principal);
+
+    await enforceRateLimit({
+      request,
+      scope: "admin-calendar-replay-post",
+      limit: 20,
+      windowMs: 60_000,
+      subjectKey: admin.userId,
+    });
 
     const reset = await replayDeadLetterOutboxJob({ jobId });
     const processed = await processCalendarOutboxJob({ jobId: reset.id });

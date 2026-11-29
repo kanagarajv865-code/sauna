@@ -36,14 +36,13 @@ export async function runApiHandler<T>(
       typeof body.error.details.headers === "object" &&
       body.error.details.headers !== null
     ) {
-      for (const [k, v] of Object.entries(
-        body.error.details.headers as Record<string, unknown>,
-      )) {
+      const { headers: rateHeaders, ...restDetails } = body.error.details;
+      for (const [k, v] of Object.entries(rateHeaders as Record<string, unknown>)) {
         if (typeof v === "string") {
           responseHeaders[k] = v;
         }
       }
-      delete body.error.details.headers;
+      body.error.details = restDetails;
     }
     return NextResponse.json(body, {
       status: statusCode,

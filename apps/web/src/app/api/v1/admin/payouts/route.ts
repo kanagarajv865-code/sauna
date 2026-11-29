@@ -2,6 +2,7 @@ import { z } from "zod";
 import { buildPartnerPayouts } from "@privesauna/payments";
 import { ApiError, assertAdminAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,15 @@ const buildPayoutsSchema = z.object({
 
 export async function POST(request: Request) {
   return runApiHandler(async () => {
-    assertAdminAccess(await getServerAuthPrincipal(request.headers));
+    const principal = assertAdminAccess(await getServerAuthPrincipal(request.headers));
+
+    await enforceRateLimit({
+      request,
+      scope: "admin-payouts-post",
+      limit: 10,
+      windowMs: 60_000,
+      subjectKey: principal.userId,
+    });
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = buildPayoutsSchema.safeParse(body);

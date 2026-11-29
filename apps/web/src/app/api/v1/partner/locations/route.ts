@@ -4,6 +4,7 @@ import { prisma, type Prisma } from "@privesauna/db";
 import { ApiError, isSafeMediaImageUrl } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { resolvePartnerOrgAccess, slugifyDutch } from "@/lib/partner-context";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,21 @@ export async function POST(request: Request) {
 
     const d = parsed.data;
     const membership = resolvePartnerOrgAccess(principal, d.orgId, ["OWNER", "MANAGER"]);
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-location-create-ip",
+        limit: 20,
+        windowMs: 60 * 60_000,
+      },
+      {
+        request,
+        scope: "partner-location-create-org",
+        limit: 15,
+        windowMs: 60 * 60_000,
+        subjectKey: membership.partnerOrgId,
+      },
+    ]);
     const suffix = crypto.randomBytes(3).toString("hex");
     const slug = `${slugifyDutch(d.name) || "locatie"}-${suffix}`;
 

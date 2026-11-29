@@ -2,6 +2,7 @@ import { z } from "zod";
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,22 @@ export async function POST(
     }
 
     assertPartnerOrgAccess(principal, review.location.partnerOrgId);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-review-reply-ip",
+        limit: 20,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-review-reply-user",
+        limit: 20,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
+    ]);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = replySchema.safeParse(body);

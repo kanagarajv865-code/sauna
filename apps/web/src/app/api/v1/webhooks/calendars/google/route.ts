@@ -6,6 +6,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,26 @@ export async function POST(request: Request) {
   return runApiHandler(async () => {
     const channelId = request.headers.get("x-goog-channel-id");
     const resourceState = request.headers.get("x-goog-resource-state");
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "webhook-google-cal-ip",
+        limit: 120,
+        windowMs: 60_000,
+      },
+      ...(channelId
+        ? [
+            {
+              request,
+              scope: "webhook-google-cal-channel",
+              limit: 20,
+              windowMs: 60_000,
+              subjectKey: channelId.slice(0, 128),
+            },
+          ]
+        : []),
+    ]);
 
     if (!channelId) {
       throw new ApiError(400, "INVALID_WEBHOOK", "Ontbrekende x-goog-channel-id header.");

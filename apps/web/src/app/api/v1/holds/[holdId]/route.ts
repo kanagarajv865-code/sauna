@@ -1,20 +1,23 @@
-import crypto from "node:crypto";
-import { releaseBookingHold } from "@privesauna/booking-engine";
+import { releaseBookingHold, verifySessionTokenHash } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import { ApiError, isAdminRole } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
-
-function hashSessionToken(token: string): string {
-  return crypto.createHash("sha256").update(token).digest("hex");
-}
 
 export async function GET(
   request: Request,
   context: { params: Promise<{ holdId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "holds-get",
+      limit: 60,
+      windowMs: 60_000,
+    });
+
     const { holdId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     const url = new URL(request.url);
@@ -37,10 +40,7 @@ export async function GET(
 
     const isOwner = principal !== null && hold.userId === principal.userId;
     const isAdmin = principal !== null && isAdminRole(principal.platformRole);
-    const isGuest =
-      hold.sessionTokenHash !== null &&
-      sessionToken !== null &&
-      hashSessionToken(sessionToken) === hold.sessionTokenHash;
+    const isGuest = verifySessionTokenHash(sessionToken, hold.sessionTokenHash);
 
     if (!isOwner && !isAdmin && !isGuest) {
       throw new ApiError(403, "FORBIDDEN", "Geen toegang tot dit gereserveerde tijdslot.");
@@ -83,6 +83,13 @@ export async function DELETE(
   context: { params: Promise<{ holdId: string }> },
 ) {
   return runApiHandler(async () => {
+    await enforceRateLimit({
+      request,
+      scope: "holds-delete",
+      limit: 20,
+      windowMs: 60_000,
+    });
+
     const { holdId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
     const sessionToken = request.headers.get("x-session-token")?.trim() ?? null;

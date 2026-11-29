@@ -5,6 +5,51 @@ function hashSessionToken(token: string | null | undefined): string | null {
   if (!token) return null;
   return crypto.createHash("sha256").update(token).digest("hex");
 }
+
+export function verifySessionTokenHash(
+  providedToken: string | null | undefined,
+  expectedHash: string | null | undefined,
+): boolean {
+  const providedHash = hashSessionToken(providedToken);
+  if (!providedHash || !expectedHash) {
+    return false;
+  }
+  const a = Buffer.from(providedHash, "utf8");
+  const b = Buffer.from(expectedHash, "utf8");
+  if (a.length !== b.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Enforces strict hold ownership so neither unauthenticated callers nor
+ * mismatched users can hijack or release another actor's active hold.
+ */
+export function assertHoldOwnership(input: {
+  hold: { userId: string | null; sessionTokenHash: string | null };
+  actorUserId?: string | null | undefined;
+  sessionToken?: string | null | undefined;
+  action?: "release" | "book";
+}): void {
+  const forbiddenMessage =
+    input.action === "release"
+      ? "Je mag deze reserveringshold niet vrijgeven."
+      : "Deze reserveringshold behoort tot een andere gebruiker.";
+
+  if (input.hold.userId !== null) {
+    if (!input.actorUserId || input.actorUserId !== input.hold.userId) {
+      throw new ApiError(403, "FORBIDDEN", forbiddenMessage);
+    }
+    return;
+  }
+
+  if (input.hold.sessionTokenHash !== null) {
+    if (!verifySessionTokenHash(input.sessionToken, input.hold.sessionTokenHash)) {
+      throw new ApiError(403, "FORBIDDEN", "Ongeldige sessie voor deze reserveringshold.");
+    }
+  }
+}
 import {
   addMinutes,
   ApiError,
@@ -291,23 +336,12 @@ export async function releaseBookingHold(
       throw new ApiError(404, "NOT_FOUND", "Reserveringshold niet gevonden.");
     }
 
-    if (
-      input.actorUserId &&
-      hold.userId &&
-      hold.userId !== input.actorUserId
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Je mag deze reserveringshold niet vrijgeven.");
-    }
-
-    const providedTokenHash = hashSessionToken(input.sessionToken);
-    if (
-      !input.actorUserId &&
-      providedTokenHash &&
-      hold.sessionTokenHash &&
-      hold.sessionTokenHash !== providedTokenHash
-    ) {
-      throw new ApiError(403, "FORBIDDEN", "Ongeldige sessie voor deze reserveringshold.");
-    }
+    assertHoldOwnership({
+      hold,
+      actorUserId: input.actorUserId,
+      sessionToken: input.sessionToken,
+      action: "release",
+    });
 
     if (hold.status !== "ACTIVE") {
       return {

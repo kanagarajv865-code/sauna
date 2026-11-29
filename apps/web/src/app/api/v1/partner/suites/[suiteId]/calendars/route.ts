@@ -7,7 +7,7 @@ import {
 import { prisma } from "@privesauna/db";
 import { ApiError, assertPartnerOrgAccess } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
-import { enforceRateLimit } from "@/lib/rate-limit";
+import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +140,22 @@ export async function POST(
     const membership = assertPartnerOrgAccess(principal, suite.location.partnerOrgId, [
       "OWNER",
       "MANAGER",
+    ]);
+
+    await enforceRateLimits([
+      {
+        request,
+        scope: "partner-calendar-connect-ip",
+        limit: 15,
+        windowMs: 60_000,
+      },
+      {
+        request,
+        scope: "partner-calendar-connect-user",
+        limit: 10,
+        windowMs: 60_000,
+        subjectKey: principal!.userId,
+      },
     ]);
 
     const body: unknown = await request.json().catch(() => null);

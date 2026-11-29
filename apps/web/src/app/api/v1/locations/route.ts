@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
+import { enforceRateLimit } from "@/lib/rate-limit";
 import { searchPublicLocations } from "@/lib/storefront";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,17 @@ const searchQuerySchema = z.object({
 export async function GET(request: Request) {
   return runApiHandler(async () => {
     const url = new URL(request.url);
+    const hasAvailabilityFanout =
+      Boolean(url.searchParams.get("date")?.trim()) ||
+      url.searchParams.get("available_today") === "true";
+
+    await enforceRateLimit({
+      request,
+      scope: hasAvailabilityFanout ? "locations-search-availability" : "locations-search",
+      limit: hasAvailabilityFanout ? 25 : 60,
+      windowMs: 60_000,
+    });
+
     const raw: Record<string, string | undefined> = {};
     for (const [k, v] of url.searchParams.entries()) {
       if (v.trim() !== "") raw[k] = v;
