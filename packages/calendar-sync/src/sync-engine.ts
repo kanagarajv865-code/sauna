@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import {
   acquireSuiteAdvisoryLock,
   expireStaleHoldsForSuite,
@@ -114,18 +115,74 @@ export interface InboundSyncSummary {
   errorMessage: string | null;
 }
 
-function collectAffectedDates(
+const MAX_AFFECTED_DAYS_PER_EVENT = 180;
+
+export function collectAffectedDates(
   startUtc: Date,
   endUtc: Date,
   timezone: string,
   bag: Set<string>,
 ): void {
   if (startUtc.getTime() <= 0 || endUtc.getTime() <= 0) return;
-  bag.add(utcToLocalDateString(startUtc, timezone));
-  bag.add(utcToLocalDateString(endUtc, timezone));
+  const startLocal = utcToLocalDateString(startUtc, timezone);
+  const endLocal = utcToLocalDateString(endUtc, timezone);
+  bag.add(startLocal);
+  if (endLocal === startLocal) {
+    return;
+  }
+  const startDt = DateTime.fromISO(startLocal, { zone: "utc" });
+  const endDt = DateTime.fromISO(endLocal, { zone: "utc" });
+  if (!startDt.isValid || !endDt.isValid || endDt < startDt) {
+    bag.add(endLocal);
+    return;
+  }
+  const spanDays = Math.min(
+    MAX_AFFECTED_DAYS_PER_EVENT,
+    Math.ceil(endDt.diff(startDt, "days").days),
+  );
+  for (let i = 1; i <= spanDays; i += 1) {
+    const iso = startDt.plus({ days: i }).toISODate();
+    if (iso) bag.add(iso);
+  }
 }
 
-async function ensureFreshAccessToken(input: {
+export async function refreshSuiteCachedDailyAvailability(input: {
+  client: PrismaClient;
+  suiteId: string;
+  timezone: string;
+  now: Date;
+  extraDates?: Iterable<string>;
+}): Promise<number> {
+  const todayLocal = utcToLocalDateString(input.now, input.timezone);
+  const todayDbDate = new Date(`${todayLocal}T00:00:00.000Z`);
+  const cachedRows = await input.client.suiteDailyAvailability.findMany({
+    where: {
+      suiteId: input.suiteId,
+      localDate: { gte: todayDbDate },
+    },
+    select: { localDate: true },
+    take: MAX_AFFECTED_DAYS_PER_EVENT + 5,
+  });
+
+  const dates = new Set<string>([todayLocal]);
+  for (const row of cachedRows) {
+    dates.add(row.localDate.toISOString().slice(0, 10));
+  }
+  if (input.extraDates) {
+    for (const d of input.extraDates) {
+      dates.add(d);
+    }
+  }
+
+  return recomputeSuiteDailyAvailability({
+    suiteId: input.suiteId,
+    localDates: [...dates],
+    now: input.now,
+    client: input.client,
+  });
+}
+
+export async function ensureFreshAccessToken(input: {
   client: PrismaClient;
   connection: DecryptedCalendarConnection;
   adapter: CalendarProviderAdapter;
@@ -208,6 +265,14 @@ function computeNextFailureHealth(input: {
     };
   }
 
+  if (error instanceof ApiError && error.code === "VAULT_DECRYPT_FAILED") {
+    return {
+      healthStatus: "DISCONNECTED",
+      errorCode: error.code,
+      errorMessage: error.message.slice(0, 500),
+    };
+  }
+
   const message = error instanceof Error ? error.message : String(error);
   const isStaleByAge =
     lastSyncedAt === null ||
@@ -265,10 +330,15 @@ export async function syncInboundConnection(input: {
 
   const timezone = connRow.suite.location.timezone;
   const affectedDates = new Set<string>();
-  let decrypted = decryptCalendarConnection(connRow, timezone);
+  const wasUnhealthyOrStale =
+    connRow.healthStatus !== "HEALTHY" ||
+    (connRow.lastSyncedAt !== null &&
+      now.getTime() - connRow.lastSyncedAt.getTime() >
+        connRow.suite.externalCalendarStalenessMins * 60_000);
 
   let pullResult: InboundSyncResult;
   try {
+    let decrypted = decryptCalendarConnection(connRow, timezone);
     decrypted = await ensureFreshAccessToken({
       client,
       connection: decrypted,
@@ -276,7 +346,12 @@ export async function syncInboundConnection(input: {
       now,
     });
 
-    if (input.forceFullReconcile || !decrypted.syncCursor) {
+    const hasIncrementalState = Boolean(
+      decrypted.syncCursor ||
+        (decrypted.provider === "ICAL" && (decrypted.icalEtag || decrypted.icalLastModified)),
+    );
+
+    if (input.forceFullReconcile || !hasIncrementalState) {
       pullResult = await adapter.fullReconcile(decrypted, { now });
     } else {
       try {
@@ -328,13 +403,12 @@ export async function syncInboundConnection(input: {
     });
 
     if (failureState.healthStatus === "STALE" || failureState.healthStatus === "DISCONNECTED") {
-      // Fail-closed: refresh today's daily availability cache immediately
-      const todayLocal = utcToLocalDateString(now, timezone);
-      await recomputeSuiteDailyAvailability({
-        suiteId: connRow.suiteId,
-        localDates: [todayLocal],
-        now,
+      // Fail-closed: refresh all cached upcoming daily availability rows immediately
+      await refreshSuiteCachedDailyAvailability({
         client,
+        suiteId: connRow.suiteId,
+        timezone,
+        now,
       });
     }
 
@@ -383,6 +457,15 @@ export async function syncInboundConnection(input: {
         createdAt: now,
       },
     });
+
+    if (wasUnhealthyOrStale) {
+      await refreshSuiteCachedDailyAvailability({
+        client,
+        suiteId: connRow.suiteId,
+        timezone,
+        now,
+      });
+    }
 
     return {
       connectionId: connRow.id,
@@ -534,6 +617,12 @@ export async function syncInboundConnection(input: {
       }
 
       // 3. Active BUSY external event -> compute occupied interval (respecting applyBuffersToExternal)
+      // Skip malformed non-positive intervals so a single bad upstream event
+      // cannot violate chk_guest_order and abort the entire sync transaction.
+      if (ev.endUtc.getTime() <= ev.startUtc.getTime()) {
+        return;
+      }
+
       const prepBufferMins = connRow.applyBuffersToExternal ? connRow.suite.prepBufferMins : 0;
       const cleaningBufferMins = connRow.applyBuffersToExternal
         ? connRow.suite.cleaningBufferMins
@@ -546,7 +635,7 @@ export async function syncInboundConnection(input: {
         cleaningBufferMins,
       });
 
-      collectAffectedDates(ev.startUtc, ev.endUtc, timezone, affectedDates);
+      collectAffectedDates(occupied.effectiveStartUtc, occupied.effectiveEndUtc, timezone, affectedDates);
       if (existing) {
         collectAffectedDates(existing.startUtc, existing.endUtc, timezone, affectedDates);
       }
@@ -577,10 +666,26 @@ export async function syncInboundConnection(input: {
             updatedAt: now,
           },
         });
-        await tx.booking.updateMany({
+        const bookingsToExpire = await tx.booking.findMany({
           where: { holdId: { in: preemptedHoldIds }, status: "PENDING_PAYMENT" },
-          data: { status: "EXPIRED", updatedAt: now },
+          select: { id: true },
         });
+        if (bookingsToExpire.length > 0) {
+          const bookingIds = bookingsToExpire.map((b) => b.id);
+          await tx.booking.updateMany({
+            where: { id: { in: bookingIds }, status: "PENDING_PAYMENT" },
+            data: { status: "EXPIRED", updatedAt: now },
+          });
+          await tx.bookingStatusHistory.createMany({
+            data: bookingIds.map((bookingId) => ({
+              bookingId,
+              fromStatus: "PENDING_PAYMENT",
+              toStatus: "EXPIRED",
+              reason: "PREEMPTED_BY_EXTERNAL_CALENDAR",
+              createdAt: now,
+            })),
+          });
+        }
       }
 
       const rawJson = ev.rawPayload ? (ev.rawPayload as Prisma.InputJsonValue) : null;
@@ -770,6 +875,15 @@ export async function syncInboundConnection(input: {
       }
     }
 
+    // Avoid regressing syncCursor if a newer concurrent sync already advanced it.
+    const latestConn = await tx.calendarConnection.findUnique({
+      where: { id: connRow.id },
+      select: { syncCursor: true },
+    });
+    const canUpdateCursor =
+      pullResult.nextCursor !== undefined &&
+      (pullResult.isFullSnapshot || latestConn?.syncCursor === connRow.syncCursor);
+
     await tx.calendarConnection.update({
       where: { id: connRow.id },
       data: {
@@ -779,7 +893,7 @@ export async function syncInboundConnection(input: {
         lastSyncedAt: now,
         lastErrorCode: null,
         lastErrorMessage: null,
-        ...(pullResult.nextCursor !== undefined ? { syncCursor: pullResult.nextCursor } : {}),
+        ...(canUpdateCursor ? { syncCursor: pullResult.nextCursor } : {}),
         ...(pullResult.icalEtag !== undefined ? { icalEtag: pullResult.icalEtag } : {}),
         ...(pullResult.icalLastModified !== undefined
           ? { icalLastModified: pullResult.icalLastModified }
@@ -803,7 +917,15 @@ export async function syncInboundConnection(input: {
     });
   });
 
-  if (affectedDates.size > 0) {
+  if (wasUnhealthyOrStale) {
+    await refreshSuiteCachedDailyAvailability({
+      client,
+      suiteId: connRow.suiteId,
+      timezone,
+      now,
+      extraDates: affectedDates,
+    });
+  } else if (affectedDates.size > 0) {
     await recomputeSuiteDailyAvailability({
       suiteId: connRow.suiteId,
       localDates: [...affectedDates],
@@ -873,11 +995,11 @@ export async function evaluateStaleConnections(options?: {
   }
 
   for (const [suiteId, timezone] of suitesToRefresh) {
-    await recomputeSuiteDailyAvailability({
-      suiteId,
-      localDates: [utcToLocalDateString(now, timezone)],
-      now,
+    await refreshSuiteCachedDailyAvailability({
       client,
+      suiteId,
+      timezone,
+      now,
     });
   }
 
@@ -963,13 +1085,42 @@ export async function renewExpiringWebhooks(options?: {
       renewedCount += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const errorCode =
+        error instanceof CalendarProviderError
+          ? error.code
+          : error instanceof ApiError && error.code === "VAULT_DECRYPT_FAILED"
+            ? error.code
+            : "WATCH_RENEW_FAILED";
+
+      const isAuthFailure =
+        (error instanceof CalendarProviderError && error.isAuthOrGoneError) ||
+        (error instanceof ApiError && error.code === "VAULT_DECRYPT_FAILED");
+
+      if (isAuthFailure) {
+        await client.calendarConnection.update({
+          where: { id: conn.id },
+          data: {
+            healthStatus: "DISCONNECTED",
+            lastErrorCode: errorCode,
+            lastErrorMessage: message.slice(0, 500),
+            updatedAt: now,
+          },
+        });
+        await refreshSuiteCachedDailyAvailability({
+          client,
+          suiteId: conn.suiteId,
+          timezone: conn.suite.location.timezone,
+          now,
+        });
+      }
+
       await client.calendarSyncLog.create({
         data: {
           connectionId: conn.id,
           direction: "WATCH_RENEW",
           status: "FAILED",
           durationMs: Math.max(0, Date.now() - startedAtMs),
-          errorCode: error instanceof CalendarProviderError ? error.code : "WATCH_RENEW_FAILED",
+          errorCode,
           errorMessage: message.slice(0, 500),
           createdAt: now,
         },

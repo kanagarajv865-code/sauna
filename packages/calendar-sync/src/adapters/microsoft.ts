@@ -74,14 +74,22 @@ interface MsDeltaResponse {
   "@odata.deltaLink"?: string;
 }
 
+const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+
 export interface MicrosoftGraphAdapterOptions {
   clientId?: string;
   clientSecret?: string;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
 function classifyMicrosoftError(status: number, bodyText: string): CalendarProviderError {
-  if (status === 401 || status === 403) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    (status === 400 &&
+      (bodyText.includes("invalid_grant") || bodyText.includes("unauthorized_client")))
+  ) {
     return new CalendarProviderError({
       code: "AUTH_REVOKED",
       httpStatus: status,
@@ -224,11 +232,34 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
   private readonly clientId: string;
   private readonly clientSecret: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
 
   constructor(options: MicrosoftGraphAdapterOptions = {}) {
     this.clientId = options.clientId ?? "";
     this.clientSecret = options.clientSecret ?? "";
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  }
+
+  private async request(url: string, init?: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImpl(url, {
+        ...init,
+        signal: init?.signal ?? controller.signal,
+      });
+    } catch (error) {
+      const isAbort = error instanceof Error && error.name === "AbortError";
+      throw new CalendarProviderError({
+        code: "UPSTREAM_UNAVAILABLE",
+        message: isAbort
+          ? `Microsoft Graph API request timed out after ${this.timeoutMs}ms.`
+          : `Microsoft Graph API network error: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   getAuthorizationUrl(params: { state: string; redirectUri: string }): string {
@@ -252,7 +283,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       scope: MS_SCOPES.join(" "),
     });
 
-    const response = await this.fetchImpl(MS_TOKEN_URL, {
+    const response = await this.request(MS_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -286,7 +317,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       scope: MS_SCOPES.join(" "),
     });
 
-    const response = await this.fetchImpl(MS_TOKEN_URL, {
+    const response = await this.request(MS_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -312,7 +343,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
   }
 
   async listCalendars(tokens: OAuthTokenSet): Promise<readonly ExternalCalendarSummary[]> {
-    const response = await this.fetchImpl(`${MS_GRAPH_BASE}/me/calendars`, {
+    const response = await this.request(`${MS_GRAPH_BASE}/me/calendars`, {
       headers: { Authorization: `Bearer ${tokens.accessToken}` },
     });
 
@@ -384,8 +415,9 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     }
 
     const events: NormalizedExternalEvent[] = [];
+    const seenUrls = new Set<string>();
     let nextUrl: string | undefined = assertValidMicrosoftGraphUrl(initialUrl);
-    let deltaLink: string | null = connection.syncCursor;
+    let deltaLink: string | null = isFullSnapshot ? null : connection.syncCursor;
     let pageCount = 0;
 
     while (nextUrl) {
@@ -393,12 +425,19 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       if (pageCount > MAX_MS_SYNC_PAGES) {
         throw new CalendarProviderError({
           code: "INVALID_RESPONSE",
-          message: "Microsoft Graph paginatie overschreed het maximale aantal pagina's.",
+          message: `Microsoft Graph pagination exceeded ${MAX_MS_SYNC_PAGES} pages.`,
         });
       }
-
       const safeUrl = assertValidMicrosoftGraphUrl(nextUrl);
-      const response = await this.fetchImpl(safeUrl, {
+      if (seenUrls.has(safeUrl)) {
+        throw new CalendarProviderError({
+          code: "UPSTREAM_UNAVAILABLE",
+          message: "Microsoft Graph pagination returned a duplicate @odata.nextLink.",
+        });
+      }
+      seenUrls.add(safeUrl);
+
+      const response = await this.request(safeUrl, {
         redirect: "manual",
         headers: {
           Authorization: `Bearer ${connection.accessToken}`,
@@ -448,7 +487,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       ? `/me/calendars/${encodeURIComponent(connection.externalCalendarId)}/events`
       : `/me/events`;
 
-    const response = await this.fetchImpl(`${MS_GRAPH_BASE}${calPath}`, {
+    const response = await this.request(`${MS_GRAPH_BASE}${calPath}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${connection.accessToken}`,
@@ -477,7 +516,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       });
     }
 
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
       {
         method: "PATCH",
@@ -508,7 +547,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       });
     }
 
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${MS_GRAPH_BASE}/me/events/${encodeURIComponent(externalEventId)}`,
       {
         method: "DELETE",
@@ -544,7 +583,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
       ? `/me/calendars/${connection.externalCalendarId}/events`
       : `/me/events`;
 
-    const response = await this.fetchImpl(`${MS_GRAPH_BASE}/subscriptions`, {
+    const response = await this.request(`${MS_GRAPH_BASE}/subscriptions`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${connection.accessToken}`,
@@ -596,7 +635,7 @@ export class MicrosoftGraphAdapter implements CalendarProviderAdapter {
     const now = options?.now ?? new Date();
     const expiresAt = new Date(now.getTime() + MS_SUBSCRIPTION_TTL_MINS * 60_000);
 
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${MS_GRAPH_BASE}/subscriptions/${encodeURIComponent(connection.webhookChannelId)}`,
       {
         method: "PATCH",

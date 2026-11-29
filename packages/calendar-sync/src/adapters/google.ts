@@ -47,14 +47,22 @@ interface GoogleEventsListResponse {
   nextSyncToken?: string;
 }
 
+const DEFAULT_HTTP_TIMEOUT_MS = 15_000;
+
 export interface GoogleCalendarAdapterOptions {
   clientId?: string;
   clientSecret?: string;
   fetchImpl?: typeof fetch;
+  timeoutMs?: number;
 }
 
 function classifyGoogleError(status: number, bodyText: string): CalendarProviderError {
-  if (status === 401 || status === 403) {
+  if (
+    status === 401 ||
+    status === 403 ||
+    (status === 400 &&
+      (bodyText.includes("invalid_grant") || bodyText.includes("unauthorized_client")))
+  ) {
     return new CalendarProviderError({
       code: "AUTH_REVOKED",
       httpStatus: status,
@@ -187,11 +195,34 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
   private readonly clientId: string;
   private readonly clientSecret: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly timeoutMs: number;
 
   constructor(options: GoogleCalendarAdapterOptions = {}) {
     this.clientId = options.clientId ?? "";
     this.clientSecret = options.clientSecret ?? "";
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
+  }
+
+  private async request(url: string, init?: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await this.fetchImpl(url, {
+        ...init,
+        signal: init?.signal ?? controller.signal,
+      });
+    } catch (error) {
+      const isAbort = error instanceof Error && error.name === "AbortError";
+      throw new CalendarProviderError({
+        code: "UPSTREAM_UNAVAILABLE",
+        message: isAbort
+          ? `Google Calendar API request timed out after ${this.timeoutMs}ms.`
+          : `Google Calendar API network error: ${error instanceof Error ? error.message : String(error)}`,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   getAuthorizationUrl(params: { state: string; redirectUri: string }): string {
@@ -215,7 +246,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
       grant_type: "authorization_code",
     });
 
-    const response = await this.fetchImpl(GOOGLE_TOKEN_URL, {
+    const response = await this.request(GOOGLE_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -248,7 +279,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
       grant_type: "refresh_token",
     });
 
-    const response = await this.fetchImpl(GOOGLE_TOKEN_URL, {
+    const response = await this.request(GOOGLE_TOKEN_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
@@ -273,7 +304,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
   }
 
   async listCalendars(tokens: OAuthTokenSet): Promise<readonly ExternalCalendarSummary[]> {
-    const response = await this.fetchImpl(`${GOOGLE_API_BASE}/users/me/calendarList`, {
+    const response = await this.request(`${GOOGLE_API_BASE}/users/me/calendarList`, {
       headers: { Authorization: `Bearer ${tokens.accessToken}` },
     });
 
@@ -319,6 +350,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
 
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
     const events: NormalizedExternalEvent[] = [];
+    const seenPageTokens = new Set<string>();
     let pageToken: string | undefined;
     let nextSyncToken: string | null = connection.syncCursor;
     let pageCount = 0;
@@ -328,9 +360,10 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
       if (pageCount > MAX_GOOGLE_SYNC_PAGES) {
         throw new CalendarProviderError({
           code: "INVALID_RESPONSE",
-          message: "Google Calendar paginatie overschreed het maximale aantal pagina's.",
+          message: `Google Calendar pagination exceeded ${MAX_GOOGLE_SYNC_PAGES} pages.`,
         });
       }
+
       const url = new URL(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`);
       url.searchParams.set("syncToken", connection.syncCursor);
       url.searchParams.set("showDeleted", "true");
@@ -339,7 +372,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
         url.searchParams.set("pageToken", pageToken);
       }
 
-      const response = await this.fetchImpl(url.toString(), {
+      const response = await this.request(url.toString(), {
         headers: { Authorization: `Bearer ${connection.accessToken}` },
       });
 
@@ -355,6 +388,15 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
         }
       }
 
+      if (payload.nextPageToken) {
+        if (seenPageTokens.has(payload.nextPageToken)) {
+          throw new CalendarProviderError({
+            code: "UPSTREAM_UNAVAILABLE",
+            message: "Google Calendar pagination returned a duplicate pageToken.",
+          });
+        }
+        seenPageTokens.add(payload.nextPageToken);
+      }
       pageToken = payload.nextPageToken;
       if (payload.nextSyncToken) {
         nextSyncToken = payload.nextSyncToken;
@@ -385,6 +427,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
 
     const events: NormalizedExternalEvent[] = [];
+    const seenPageTokens = new Set<string>();
     let pageToken: string | undefined;
     let nextSyncToken: string | null = null;
     let pageCount = 0;
@@ -394,9 +437,10 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
       if (pageCount > MAX_GOOGLE_SYNC_PAGES) {
         throw new CalendarProviderError({
           code: "INVALID_RESPONSE",
-          message: "Google Calendar paginatie overschreed het maximale aantal pagina's.",
+          message: `Google Calendar full reconcile pagination exceeded ${MAX_GOOGLE_SYNC_PAGES} pages.`,
         });
       }
+
       const url = new URL(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`);
       url.searchParams.set("singleEvents", "true");
       url.searchParams.set("showDeleted", "true");
@@ -407,7 +451,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
         url.searchParams.set("pageToken", pageToken);
       }
 
-      const response = await this.fetchImpl(url.toString(), {
+      const response = await this.request(url.toString(), {
         headers: { Authorization: `Bearer ${connection.accessToken}` },
       });
 
@@ -423,6 +467,15 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
         }
       }
 
+      if (payload.nextPageToken) {
+        if (seenPageTokens.has(payload.nextPageToken)) {
+          throw new CalendarProviderError({
+            code: "UPSTREAM_UNAVAILABLE",
+            message: "Google Calendar full reconcile returned a duplicate pageToken.",
+          });
+        }
+        seenPageTokens.add(payload.nextPageToken);
+      }
       pageToken = payload.nextPageToken;
       if (payload.nextSyncToken) {
         nextSyncToken = payload.nextSyncToken;
@@ -448,7 +501,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     }
 
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
-    const response = await this.fetchImpl(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`, {
+    const response = await this.request(`${GOOGLE_API_BASE}/calendars/${calendarId}/events`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${connection.accessToken}`,
@@ -478,7 +531,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     }
 
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${GOOGLE_API_BASE}/calendars/${calendarId}/events/${encodeURIComponent(externalEventId)}`,
       {
         method: "PATCH",
@@ -510,7 +563,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     }
 
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${GOOGLE_API_BASE}/calendars/${calendarId}/events/${encodeURIComponent(externalEventId)}`,
       {
         method: "DELETE",
@@ -547,7 +600,7 @@ export class GoogleCalendarAdapter implements CalendarProviderAdapter {
     const expirationMs = now.getTime() + 6 * 24 * 60 * 60_000;
     const calendarId = encodeURIComponent(connection.externalCalendarId ?? "primary");
 
-    const response = await this.fetchImpl(
+    const response = await this.request(
       `${GOOGLE_API_BASE}/calendars/${calendarId}/events/watch`,
       {
         method: "POST",

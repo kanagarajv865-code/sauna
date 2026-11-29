@@ -67,6 +67,7 @@ export { StubCalendarAdapter } from "./adapters/stub";
 export {
   createCalendarAdapter,
   decryptCalendarConnection,
+  ensureFreshAccessToken,
   evaluateStaleConnections,
   renewExpiringWebhooks,
   syncInboundConnection,
@@ -75,6 +76,7 @@ export {
 } from "./sync-engine";
 
 export {
+  DEFAULT_STALE_OUTBOX_PROCESSING_MS,
   OUTBOX_BACKOFF_SECONDS,
   processCalendarOutboxJob,
   replayDeadLetterOutboxJob,
