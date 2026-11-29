@@ -1,41 +1,163 @@
 "use client";
 
+import { Suspense, useTransition } from "react";
+import { useSearchParams } from "next/navigation";
 import { useLocale } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
-import { routing, type AppLocale } from "@/i18n/routing";
+import { type AppLocale } from "@/i18n/routing";
+import { buildLocalizedTarget, LOCALE_OPTIONS } from "@/lib/nav-utils";
 
-export function LocaleSwitcher() {
-  const currentLocale = useLocale();
+export interface LocaleSwitcherProps {
+  variant?: "compact" | "expanded";
+  ariaLabel?: string;
+}
+
+function GlobeIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="10" cy="10" r="7.5" stroke="currentColor" strokeWidth="1.4" />
+      <path
+        d="M2.8 10h14.4M10 2.5c2 2 3 4.6 3 7.5s-1 5.5-3 7.5M10 2.5c-2 2-3 4.6-3 7.5s1 5.5 3 7.5"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function LocaleSwitcherInner({
+  variant = "compact",
+  ariaLabel = "Taal / Language / Sprache",
+}: LocaleSwitcherProps) {
+  const currentLocale = useLocale() as AppLocale;
   const router = useRouter();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
 
   function handleSelect(nextLocale: AppLocale) {
-    router.replace(pathname, { locale: nextLocale });
+    if (nextLocale === currentLocale || isPending) {
+      return;
+    }
+    const target = buildLocalizedTarget(pathname, searchParams);
+    startTransition(() => {
+      router.replace(target, { locale: nextLocale });
+    });
+  }
+
+  if (variant === "expanded") {
+    return (
+      <div
+        className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1"
+        role="group"
+        aria-label={ariaLabel}
+        aria-busy={isPending}
+      >
+        {LOCALE_OPTIONS.map((option) => {
+          const active = option.code === currentLocale;
+          return (
+            <button
+              key={option.code}
+              type="button"
+              lang={option.code}
+              disabled={isPending}
+              aria-pressed={active}
+              onClick={() => handleSelect(option.code)}
+              className={
+                active
+                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-charcoal px-3 py-2 text-xs font-medium text-canvas shadow-sm transition-all"
+                  : "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-charcoal-soft transition-all hover:bg-surface-elevated hover:text-charcoal"
+              }
+            >
+              <span className="text-[10px] font-semibold tracking-wider opacity-75">
+                {option.shortLabel}
+              </span>
+              <span>{option.nativeName}</span>
+            </button>
+          );
+        })}
+      </div>
+    );
   }
 
   return (
     <div
-      className="inline-flex items-center rounded-full border border-border bg-surface p-0.5 text-xs"
+      className={`inline-flex items-center gap-0.5 rounded-full border border-border bg-surface/90 p-0.5 text-xs transition-opacity ${
+        isPending ? "opacity-70" : ""
+      }`}
       role="group"
-      aria-label="Taal / Language"
+      aria-label={ariaLabel}
+      aria-busy={isPending}
     >
-      {routing.locales.map((loc) => {
-        const active = loc === currentLocale;
+      <span className="pl-2 pr-1 text-ink-muted" aria-hidden="true">
+        <GlobeIcon className="h-3.5 w-3.5" />
+      </span>
+      {LOCALE_OPTIONS.map((option) => {
+        const active = option.code === currentLocale;
         return (
           <button
-            key={loc}
+            key={option.code}
             type="button"
-            onClick={() => handleSelect(loc)}
+            lang={option.code}
+            title={option.nativeName}
+            disabled={isPending}
+            aria-label={option.nativeName}
+            aria-pressed={active}
+            onClick={() => handleSelect(option.code)}
             className={
               active
-                ? "rounded-full bg-charcoal px-2.5 py-1 font-medium uppercase text-canvas transition-colors"
-                : "rounded-full px-2.5 py-1 font-medium uppercase text-ink-muted hover:text-charcoal transition-colors"
+                ? "rounded-full bg-charcoal px-2.5 py-1 font-medium tracking-wide text-canvas shadow-sm transition-all"
+                : "rounded-full px-2.5 py-1 font-medium tracking-wide text-ink-muted transition-all hover:bg-surface-elevated/80 hover:text-charcoal"
             }
           >
-            {loc}
+            {option.shortLabel}
           </button>
         );
       })}
     </div>
+  );
+}
+
+function LocaleSwitcherFallback({ variant = "compact" }: LocaleSwitcherProps) {
+  if (variant === "expanded") {
+    return (
+      <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1 text-xs text-ink-muted">
+        {LOCALE_OPTIONS.map((option) => (
+          <span
+            key={option.code}
+            className="flex items-center justify-center rounded-lg px-3 py-2 font-medium"
+          >
+            {option.nativeName}
+          </span>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center gap-0.5 rounded-full border border-border bg-surface/90 p-0.5 text-xs text-ink-muted">
+      <span className="pl-2 pr-1" aria-hidden="true">
+        <GlobeIcon className="h-3.5 w-3.5" />
+      </span>
+      {LOCALE_OPTIONS.map((option) => (
+        <span key={option.code} className="rounded-full px-2.5 py-1 font-medium">
+          {option.shortLabel}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function LocaleSwitcher(props: LocaleSwitcherProps) {
+  return (
+    <Suspense fallback={<LocaleSwitcherFallback {...props} />}>
+      <LocaleSwitcherInner {...props} />
+    </Suspense>
   );
 }

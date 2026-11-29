@@ -1,0 +1,63 @@
+import type { AppLocale } from "../i18n/routing";
+
+export interface LocaleOptionMeta {
+  code: AppLocale;
+  shortLabel: string;
+  nativeName: string;
+}
+
+export const LOCALE_OPTIONS: readonly LocaleOptionMeta[] = [
+  { code: "nl", shortLabel: "NL", nativeName: "Nederlands" },
+  { code: "en", shortLabel: "EN", nativeName: "English" },
+  { code: "de", shortLabel: "DE", nativeName: "Deutsch" },
+] as const;
+
+export const FOOTER_REGIONS: readonly { slug: string; label: string }[] = [
+  { slug: "amsterdam", label: "Amsterdam" },
+  { slug: "rotterdam", label: "Rotterdam" },
+  { slug: "utrecht", label: "Utrecht" },
+  { slug: "eindhoven", label: "Eindhoven" },
+  { slug: "veluwe", label: "Veluwe" },
+  { slug: "zuid-holland", label: "Zuid-Holland" },
+] as const;
+
+/**
+ * Builds the pathname + preserved query string for locale switching so filters
+ * (e.g., /zoeken?city=Utrecht&guests=2) survive language changes intact.
+ */
+export function buildLocalizedTarget(
+  pathname: string,
+  searchParams?: URLSearchParams | { toString(): string } | string | null,
+): string {
+  const cleanPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const rawQuery =
+    typeof searchParams === "string"
+      ? searchParams.replace(/^\?/, "")
+      : searchParams
+        ? searchParams.toString()
+        : "";
+
+  return rawQuery.length > 0 ? `${cleanPath}?${rawQuery}` : cleanPath;
+}
+
+/**
+ * Determines whether a navigation link matches the current locale-free pathname.
+ */
+export function isNavItemActive(
+  currentPathname: string,
+  href: string,
+  options?: { exact?: boolean },
+): boolean {
+  const normalizedCurrent =
+    currentPathname.length > 1 ? currentPathname.replace(/\/+$/, "") : currentPathname;
+  const normalizedHref = href.length > 1 ? href.replace(/\/+$/, "") : href;
+
+  if (options?.exact || normalizedHref === "/") {
+    return normalizedCurrent === normalizedHref;
+  }
+
+  return (
+    normalizedCurrent === normalizedHref ||
+    normalizedCurrent.startsWith(`${normalizedHref}/`)
+  );
+}

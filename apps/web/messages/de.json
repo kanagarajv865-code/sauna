@@ -15,7 +15,24 @@
     "adminConsole": "Verwaltung",
     "signIn": "Anmelden",
     "account": "Mein Konto",
-    "signOut": "Abmelden"
+    "signOut": "Abmelden",
+    "skipToContent": "Zum Hauptinhalt springen",
+    "mainNavAria": "Hauptnavigation",
+    "openMenu": "Menü öffnen",
+    "closeMenu": "Menü schließen",
+    "languageLabel": "Sprache wählen",
+    "workspacesLabel": "Portale"
+  },
+  "footer": {
+    "trustLive": "Live-Suite-Verfügbarkeit ohne Doppelbuchungen",
+    "trustAllIn": "Transparente Komplettpreise inkl. 21 % MwSt.",
+    "trustPayments": "Sicher bezahlen mit iDEAL, Bancontact & Kreditkarte",
+    "exploreHeading": "Entdecken",
+    "regionsHeading": "Beliebte Regionen",
+    "partnersHeading": "Partner & Plattform",
+    "partnerOnboarding": "Partner-Anmeldung",
+    "vatNotice": "EUR · Preise inkl. 21 % MwSt.",
+    "copyright": "© 2026 EigenSauna. Alle Rechte vorbehalten."
   },
   "home": {
     "eyebrow": "Private Wellness in den Niederlanden",

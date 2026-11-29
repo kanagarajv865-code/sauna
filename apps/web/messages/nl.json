@@ -15,7 +15,24 @@
     "adminConsole": "Beheer",
     "signIn": "Inloggen",
     "account": "Mijn account",
-    "signOut": "Uitloggen"
+    "signOut": "Uitloggen",
+    "skipToContent": "Direct naar hoofdinhoud",
+    "mainNavAria": "Hoofdnavigatie",
+    "openMenu": "Menu openen",
+    "closeMenu": "Menu sluiten",
+    "languageLabel": "Taal kiezen",
+    "workspacesLabel": "Portalen"
+  },
+  "footer": {
+    "trustLive": "Live suite-beschikbaarheid zonder dubbele boekingen",
+    "trustAllIn": "Transparante all-in prijzen inclusief 21% BTW",
+    "trustPayments": "Veilig betalen via iDEAL, Bancontact & creditcard",
+    "exploreHeading": "Ontdekken",
+    "regionsHeading": "Populaire regio's",
+    "partnersHeading": "Partners & Platform",
+    "partnerOnboarding": "Partner aanmelden",
+    "vatNotice": "EUR · Prijzen incl. 21% BTW",
+    "copyright": "© 2026 EigenSauna. Alle rechten voorbehouden."
   },
   "home": {
     "eyebrow": "Privé wellness in Nederland",

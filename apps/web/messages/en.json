@@ -15,7 +15,24 @@
     "adminConsole": "Admin",
     "signIn": "Sign in",
     "account": "My account",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "skipToContent": "Skip to main content",
+    "mainNavAria": "Main navigation",
+    "openMenu": "Open menu",
+    "closeMenu": "Close menu",
+    "languageLabel": "Choose language",
+    "workspacesLabel": "Portals"
+  },
+  "footer": {
+    "trustLive": "Live suite availability with zero double bookings",
+    "trustAllIn": "Transparent all-in pricing including 21% VAT",
+    "trustPayments": "Secure checkout with iDEAL, Bancontact & credit card",
+    "exploreHeading": "Explore",
+    "regionsHeading": "Popular regions",
+    "partnersHeading": "Partners & Platform",
+    "partnerOnboarding": "Partner onboarding",
+    "vatNotice": "EUR · Prices include 21% VAT",
+    "copyright": "© 2026 EigenSauna. All rights reserved."
   },
   "home": {
     "eyebrow": "Private wellness in the Netherlands",
