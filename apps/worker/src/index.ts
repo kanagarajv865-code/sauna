@@ -11,6 +11,7 @@ import {
   syncInboundConnection,
 } from "@privesauna/calendar-sync";
 import { checkDatabaseHealth, prisma } from "@privesauna/db";
+import { createEmailAdapter, sweepDueNotifications } from "@privesauna/notifications";
 import {
   createObjectStorageWriter,
   createPaymentProvider,
@@ -97,6 +98,28 @@ async function main() {
   const calendarReconcileQueue = new Queue(QUEUE_NAMES.CALENDAR_RECONCILE, { connection });
   const calendarWatchRenewQueue = new Queue(QUEUE_NAMES.CALENDAR_WATCH_RENEW, { connection });
   const paymentQueue = new Queue(QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR, { connection });
+  const notificationsQueue = new Queue(QUEUE_NAMES.NOTIFICATIONS, { connection });
+
+  const notificationsWorker = new Worker(
+    QUEUE_NAMES.NOTIFICATIONS,
+    async (job) => {
+      const result = await sweepDueNotifications({
+        client: prisma,
+        adapter: createEmailAdapter(env),
+        appUrl: env.NEXT_PUBLIC_APP_URL,
+      });
+      if (
+        result.reminders24hSent > 0 ||
+        result.reminders2hSent > 0 ||
+        result.reviewInvitesSent > 0 ||
+        result.pendingDelivered > 0
+      ) {
+        logJson("info", "notifications_sweep_complete", { jobId: job.id, ...result });
+      }
+      return result;
+    },
+    { connection, concurrency: 1 },
+  );
 
   const paymentWorker = new Worker(
     QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
@@ -294,6 +317,13 @@ async function main() {
     { name: "renew-watches", data: {} },
   );
 
+  // Sweep booking reminders (24h & 2h), review invites, and queued emails every 5 minutes
+  await notificationsQueue.upsertJobScheduler(
+    "notifications-sweep",
+    { every: 5 * 60_000 },
+    { name: "sweep-due-notifications", data: {} },
+  );
+
   logJson("info", "worker_ready", {
     activeQueues: [
       QUEUE_NAMES.HEALTH_PING,
@@ -303,9 +333,9 @@ async function main() {
       QUEUE_NAMES.CALENDAR_RECONCILE,
       QUEUE_NAMES.CALENDAR_WATCH_RENEW,
       QUEUE_NAMES.PAYMENT_WEBHOOK_PROCESSOR,
+      QUEUE_NAMES.NOTIFICATIONS,
     ],
     reservedQueues: [
-      QUEUE_NAMES.NOTIFICATIONS,
       QUEUE_NAMES.BILLING_PAYOUTS,
     ],
   });
@@ -320,6 +350,7 @@ async function main() {
       calendarReconcileWorker.close(),
       calendarWatchRenewWorker.close(),
       paymentWorker.close(),
+      notificationsWorker.close(),
       healthQueue.close(),
       holdReaperQueue.close(),
       calendarInboundQueue.close(),
@@ -327,6 +358,7 @@ async function main() {
       calendarReconcileQueue.close(),
       calendarWatchRenewQueue.close(),
       paymentQueue.close(),
+      notificationsQueue.close(),
       prisma.$disconnect(),
     ]);
     logJson("info", "worker_shutdown_complete", { signal });

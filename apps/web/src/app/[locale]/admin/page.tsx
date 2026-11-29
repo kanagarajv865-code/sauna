@@ -1,6 +1,6 @@
 import { getTranslations } from "next-intl/server";
-import { checkDatabaseHealth, getAdminPlatformSummary } from "@privesauna/db";
-import { ApiError, getSwitchoverStatus } from "@privesauna/shared";
+import { checkDatabaseHealth, getAdminPlatformSummary, prisma } from "@privesauna/db";
+import { ApiError, formatEuroCents, getSwitchoverStatus } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { getServerAuthPrincipal } from "@/lib/rbac";
@@ -44,13 +44,25 @@ export default async function AdminConsolePage() {
     );
   }
 
-  const [dbHealth, switchover] = await Promise.all([
+  const [dbHealth, switchover, kpis] = await Promise.all([
     checkDatabaseHealth(),
     Promise.resolve(getSwitchoverStatus()),
+    Promise.all([
+      prisma.location.count({ where: { status: "PENDING_APPROVAL" } }),
+      prisma.bookingConflict.count({ where: { status: "OPEN" } }),
+      prisma.booking.aggregate({
+        where: { status: { in: ["CONFIRMED", "COMPLETED"] } },
+        _count: { id: true },
+        _sum: { totalCents: true },
+      }),
+      prisma.notificationLog.count(),
+    ]),
   ]);
 
+  const [pendingLocations, openConflicts, bookingAgg, notificationCount] = kpis;
+
   return (
-    <div className="mx-auto max-w-5xl space-y-8">
+    <div className="mx-auto max-w-6xl space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="font-serif text-3xl text-charcoal">{t("title")}</h1>
@@ -62,6 +74,50 @@ export default async function AdminConsolePage() {
             {principal.mfaEnabled ? t("mfaEnabled") : t("mfaPending")}
           </Badge>
         </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Card>
+          <CardHeader>
+            <CardDescription>Bevestigde boekingen / GMV</CardDescription>
+            <CardTitle className="text-2xl">
+              {bookingAgg._count.id} · {formatEuroCents(bookingAgg._sum.totalCents ?? 0)}
+            </CardTitle>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Wachtende locaties</CardDescription>
+            <CardTitle className="text-2xl">{pendingLocations}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <Link href="/admin/goedkeuringen" className="text-xs font-medium text-bronze hover:underline">
+              Open goedkeuringen →
+            </Link>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Open kalenderconflicten</CardDescription>
+            <CardTitle className="text-2xl">{openConflicts}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <Link href="/admin/integraties" className="text-xs font-medium text-bronze hover:underline">
+              Open integratiemonitor →
+            </Link>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardDescription>Notificaties gelogd</CardDescription>
+            <CardTitle className="text-2xl">{notificationCount}</CardTitle>
+          </CardHeader>
+          <CardContent className="pt-0">
+            <Link href="/admin/notificaties" className="text-xs font-medium text-bronze hover:underline">
+              Open e-mailoutbox →
+            </Link>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -98,7 +154,7 @@ export default async function AdminConsolePage() {
               </Badge>
             </div>
             <div className="flex items-center justify-between">
-              <span>btree_gist (Phase 3 GiST)</span>
+              <span>btree_gist (GiST EXCLUDE)</span>
               <Badge tone={dbHealth.extensions.btree_gist ? "sage" : "terracotta"}>
                 {dbHealth.extensions.btree_gist ? "INSTALLED" : "MISSING"}
               </Badge>
@@ -143,8 +199,11 @@ export default async function AdminConsolePage() {
       </div>
 
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between">
           <CardTitle>{t("auditHeading")}</CardTitle>
+          <Link href="/admin/audit" className="text-xs font-medium text-bronze hover:underline">
+            Volledig logboek →
+          </Link>
         </CardHeader>
         <CardContent>
           {summary.recentAuditLogs.length === 0 ? (
