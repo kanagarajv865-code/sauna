@@ -55,6 +55,7 @@ export function GiftVoucherClient() {
   const [referralEmail, setReferralEmail] = useState("");
   const [referralLoading, setReferralLoading] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
+  const [referralNotice, setReferralNotice] = useState<string | null>(null);
   const [referralCodeResult, setReferralCodeResult] = useState<{
     code: string;
     rewardCents: number;
@@ -232,6 +233,7 @@ export function GiftVoucherClient() {
     e.preventDefault();
     setReferralLoading(true);
     setReferralError(null);
+    setReferralNotice(null);
     try {
       const res = await fetch("/api/v1/referrals", {
         method: "POST",
@@ -243,13 +245,20 @@ export function GiftVoucherClient() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Vriendencode aanmaken mislukt.");
-      if (!json?.code) throw new Error("Vriendencode kon niet worden opgehaald.");
-      setReferralCodeResult({
-        code: json.code,
-        rewardCents: json.rewardCents,
-        friendRewardCents: json.friendRewardCents,
-        referralCount: json.referralCount,
-      });
+      if (json?.code) {
+        setReferralCodeResult({
+          code: json.code,
+          rewardCents: json.rewardCents,
+          friendRewardCents: json.friendRewardCents,
+          referralCount: json.referralCount,
+        });
+        return;
+      }
+      if (json?.accepted && typeof json?.message === "string") {
+        setReferralNotice(json.message);
+        return;
+      }
+      throw new Error("Vriendencode kon niet worden opgehaald.");
     } catch (err) {
       setReferralError(err instanceof Error ? err.message : "Onbekende fout");
     } finally {
@@ -475,6 +484,10 @@ export function GiftVoucherClient() {
                     <strong>{formatEuroCents(referralCodeResult.friendRewardCents)}</strong> korting
                     op hun eerste reservering bij EigenSauna.
                   </p>
+                </div>
+              ) : referralNotice ? (
+                <div className="space-y-2 rounded-lg border border-sage/40 bg-sage/10 p-3 text-xs text-charcoal">
+                  <p>{referralNotice}</p>
                 </div>
               ) : (
                 <form onSubmit={handleCreateReferral} className="space-y-2">

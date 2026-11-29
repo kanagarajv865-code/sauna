@@ -621,14 +621,18 @@ describe("Phase 10 — Static codebase security guardrails", () => {
   it("enforces role-scoped admin access on every /api/v1/admin route", () => {
     const adminDir = path.join(REPO_ROOT, "apps/web/src/app/api/v1/admin");
     const routes = collectFiles(adminDir, (f) => f.endsWith("/route.ts"));
-    expect(routes.length).toBeGreaterThanOrEqual(15);
+    expect(routes.length).toBeGreaterThanOrEqual(16);
 
     for (const routeFile of routes) {
       const content = fs.readFileSync(routeFile, "utf8");
       const rel = path.relative(REPO_ROOT, routeFile);
-      expect(content, `${rel} must enforce assertAdminAccess or assertAdminRouteAccess`).toMatch(
-        /assertAdmin(Route)?Access/,
-      );
+      const handlers = content.match(/export\s+async\s+function\s+(GET|POST|PUT|PATCH|DELETE)\b/g) ?? [];
+      expect(handlers.length, `${rel} must export at least one HTTP handler`).toBeGreaterThanOrEqual(1);
+      const adminAssertions = content.match(/assertAdmin(Route)?Access\s*\(/g) ?? [];
+      expect(
+        adminAssertions.length,
+        `${rel} must enforce assertAdminAccess or assertAdminRouteAccess in every exported HTTP handler`,
+      ).toBeGreaterThanOrEqual(handlers.length);
       if (!rel.endsWith("admin/overview/route.ts")) {
         expect(
           content,
@@ -639,15 +643,16 @@ describe("Phase 10 — Static codebase security guardrails", () => {
     }
   });
 
-  it("enforces authentication & tenant checks on every /api/v1/partner and /api/v1/me route", () => {
+  it("enforces concrete authz assertions on every /api/v1/partner and /api/v1/me route", () => {
     const partnerDir = path.join(REPO_ROOT, "apps/web/src/app/api/v1/partner");
     const partnerRoutes = collectFiles(partnerDir, (f) => f.endsWith("/route.ts"));
     expect(partnerRoutes.length).toBeGreaterThanOrEqual(20);
 
     for (const routeFile of partnerRoutes) {
       const content = fs.readFileSync(routeFile, "utf8");
-      expect(content, `${path.relative(REPO_ROOT, routeFile)} must check auth/tenant access`).toMatch(
-        /resolvePartnerOrgAccess|assertPartnerOrgAccess|assertAuthenticated|getServerAuthPrincipal/,
+      const rel = path.relative(REPO_ROOT, routeFile);
+      expect(content, `${rel} must enforce a concrete partner/auth guard`).toMatch(
+        /resolvePartnerOrgAccess|assertPartnerOrgAccess|assertAnyPartnerAccess|assertAuthenticated|listPartnerOrganizationsForPrincipal|getPartnerOrganizationForPrincipal/,
       );
     }
 
@@ -657,9 +662,77 @@ describe("Phase 10 — Static codebase security guardrails", () => {
 
     for (const routeFile of meRoutes) {
       const content = fs.readFileSync(routeFile, "utf8");
-      expect(content, `${path.relative(REPO_ROOT, routeFile)} must enforce authentication`).toMatch(
-        /assertAuthenticated|getServerAuthPrincipal/,
-      );
+      const rel = path.relative(REPO_ROOT, routeFile);
+      expect(content, `${rel} must enforce assertAuthenticated`).toMatch(/assertAuthenticated/);
+    }
+  });
+
+  it("accounts for every single /api/v1 route with an explicit authz policy", () => {
+    const apiV1Dir = path.join(REPO_ROOT, "apps/web/src/app/api/v1");
+    const allRoutes = collectFiles(apiV1Dir, (f) => f.endsWith("/route.ts"));
+    expect(allRoutes.length).toBeGreaterThanOrEqual(65);
+
+    const authzGuardedRoutes = new Set([
+      "holds/route.ts",
+      "holds/[holdId]/route.ts",
+      "bookings/route.ts",
+      "bookings/[id]/route.ts",
+      "bookings/[id]/payments/route.ts",
+      "bookings/[id]/cancel/route.ts",
+      "bookings/[id]/reschedule/route.ts",
+      "payments/stub/simulate/route.ts",
+      "reviews/route.ts",
+      "vouchers/route.ts",
+      "referrals/route.ts",
+    ]);
+
+    const webhookOrTokenRoutes = new Set([
+      "webhooks/mollie/route.ts",
+      "webhooks/calendars/google/route.ts",
+      "webhooks/calendars/microsoft/route.ts",
+      "ical/suites/[token]/route.ts",
+    ]);
+
+    const intentionallyPublicRoutes = new Set([
+      "health/route.ts",
+      "locations/route.ts",
+      "locations/[slug]/route.ts",
+      "suites/[suiteId]/availability/route.ts",
+      "suites/[suiteId]/quote/route.ts",
+      "promos/validate/route.ts",
+      "newsletter/route.ts",
+      "uploads/partner/[orgId]/[fileName]/route.ts",
+    ]);
+
+    for (const routeFile of allRoutes) {
+      const relFromV1 = path.relative(apiV1Dir, routeFile).replaceAll("\\", "/");
+      if (
+        relFromV1.startsWith("admin/") ||
+        relFromV1.startsWith("partner/") ||
+        relFromV1.startsWith("me/")
+      ) {
+        continue;
+      }
+
+      const content = fs.readFileSync(routeFile, "utf8");
+      if (authzGuardedRoutes.has(relFromV1)) {
+        expect(
+          content,
+          `api/v1/${relFromV1} must enforce an explicit authz guard`,
+        ).toMatch(
+          /assertAuthenticated|assertAdminAccess|assertSessionOrAuth|assertHoldRouteAccess|assertBookingRouteAccess/,
+        );
+      } else if (webhookOrTokenRoutes.has(relFromV1)) {
+        expect(
+          content,
+          `api/v1/${relFromV1} must verify webhook signature/provider or opaque token hash`,
+        ).toMatch(/verifyWebhookRequest|reconcileProviderPayment|hashOpaqueToken/);
+      } else {
+        expect(
+          intentionallyPublicRoutes.has(relFromV1),
+          `Unclassified /api/v1 route found: api/v1/${relFromV1} — add an authz guard or classify explicitly`,
+        ).toBe(true);
+      }
     }
   });
 

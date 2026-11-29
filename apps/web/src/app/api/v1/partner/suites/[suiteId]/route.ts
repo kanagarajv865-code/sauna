@@ -8,6 +8,7 @@ import {
   assertPartnerOrgAccess,
   EUROPE_AMSTERDAM_TZ,
   localDateStringToDbDate,
+  PARTNER_MANAGER_ROLES,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { assertSafeTenantMediaUrl } from "@/lib/partner-context";
@@ -95,7 +96,7 @@ export async function PATCH(
       throw new ApiError(404, "NOT_FOUND", "Suite niet gevonden.");
     }
 
-    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, existing.location.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateSuiteSchema.safeParse(body);

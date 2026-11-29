@@ -1,7 +1,14 @@
 import { z } from "zod";
 import { createBookingFromHold } from "@privesauna/booking-engine";
+import { prisma } from "@privesauna/db";
 import { ApiError } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import {
+  assertHoldRouteAccess,
+  assertSessionOrAuth,
+  extractSessionToken,
+  getServerAuthPrincipal,
+  runApiHandler,
+} from "@/lib/rbac";
 import { enforceRateLimit, hashRateLimitSubject } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -42,14 +49,23 @@ export async function POST(request: Request) {
     }
 
     const principal = await getServerAuthPrincipal(request.headers);
-    if (!principal && !parsed.data.sessionToken) {
-      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    const sessionToken = extractSessionToken(request, { bodyToken: parsed.data.sessionToken });
+    assertSessionOrAuth(principal, sessionToken);
+
+    const hold = await prisma.bookingHold.findUnique({
+      where: { id: parsed.data.holdId },
+      select: { id: true, userId: true, sessionTokenHash: true },
+    });
+    if (!hold) {
+      throw new ApiError(404, "NOT_FOUND", "Reserveringshold niet gevonden.");
     }
+
+    const access = assertHoldRouteAccess(principal, hold, sessionToken);
 
     const actorKey = principal
       ? `user:${principal.userId}`
-      : parsed.data.sessionToken
-        ? `session:${hashRateLimitSubject(parsed.data.sessionToken)}`
+      : sessionToken
+        ? `session:${hashRateLimitSubject(sessionToken)}`
         : null;
     if (actorKey) {
       await enforceRateLimit({
@@ -65,7 +81,8 @@ export async function POST(request: Request) {
       holdId: parsed.data.holdId,
       idempotencyKey,
       customerUserId: principal?.userId ?? null,
-      sessionToken: parsed.data.sessionToken ?? null,
+      sessionToken,
+      allowAdminOverride: access.isAdmin,
       requireOwnershipProof: true,
       customerName: parsed.data.customerName,
       customerEmail: parsed.data.customerEmail,

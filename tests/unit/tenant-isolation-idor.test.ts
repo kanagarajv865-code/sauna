@@ -792,7 +792,9 @@ describe("Tenant & customer isolation — Static API route invariants", () => {
     );
     expect(referralsRoute).not.toMatch(/getServerAuthPrincipal\(\s*\)/);
     expect(referralsRoute).toMatch(/assertAuthenticated\(\s*principal\s*\)/);
-    expect(referralsRoute).not.toMatch(/prisma\.user\.findUnique/);
+    expect(referralsRoute).toMatch(/if\s*\(\s*!principal\s*&&\s*!isStubMode\s*\)/);
+    expect(referralsRoute).toMatch(/accepted:\s*true/);
+    expect(referralsRoute).not.toMatch(/if\s*\(\s*existing\s*\|\|\s*registeredOwner\s*\)\s*\{\s*throw/);
 
     const holdByIdRoute = fs.readFileSync(
       path.join(REPO_ROOT, "apps/web/src/app/api/v1/holds/[holdId]/route.ts"),

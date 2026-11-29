@@ -1,7 +1,13 @@
-import { releaseBookingHold, verifySessionTokenHash } from "@privesauna/booking-engine";
+import { releaseBookingHold } from "@privesauna/booking-engine";
 import { prisma } from "@privesauna/db";
 import { ADMIN_MODERATION_ROLES, ApiError, hasAdminPermission } from "@privesauna/shared";
-import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+import {
+  assertHoldRouteAccess,
+  assertSessionOrAuth,
+  extractSessionToken,
+  getServerAuthPrincipal,
+  runApiHandler,
+} from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -20,15 +26,8 @@ export async function GET(
 
     const { holdId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
-    const url = new URL(request.url);
-    const sessionToken =
-      request.headers.get("x-session-token")?.trim() ??
-      url.searchParams.get("session_token")?.trim() ??
-      null;
-
-    if (!principal && !sessionToken) {
-      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
-    }
+    const sessionToken = extractSessionToken(request, { allowQueryParam: true });
+    assertSessionOrAuth(principal, sessionToken);
 
     const hold = await prisma.bookingHold.findUnique({
       where: { id: holdId },
@@ -42,15 +41,7 @@ export async function GET(
       throw new ApiError(404, "NOT_FOUND", "Tijdslot-reservering niet gevonden.");
     }
 
-    const isOwner = principal !== null && hold.userId === principal.userId;
-    const isAdmin = hasAdminPermission(principal, ADMIN_MODERATION_ROLES);
-    const isGuest =
-      hold.userId === null &&
-      verifySessionTokenHash(sessionToken, hold.sessionTokenHash);
-
-    if (!isOwner && !isAdmin && !isGuest) {
-      throw new ApiError(403, "FORBIDDEN", "Geen toegang tot dit gereserveerde tijdslot.");
-    }
+    assertHoldRouteAccess(principal, hold, sessionToken);
 
     const now = new Date();
     const isExpired = hold.status === "ACTIVE" && hold.expiresAtUtc.getTime() <= now.getTime();
@@ -98,11 +89,19 @@ export async function DELETE(
 
     const { holdId } = await context.params;
     const principal = await getServerAuthPrincipal(request.headers);
-    const sessionToken = request.headers.get("x-session-token")?.trim() ?? null;
+    const sessionToken = extractSessionToken(request);
+    assertSessionOrAuth(principal, sessionToken);
 
-    if (!principal && !sessionToken) {
-      throw new ApiError(401, "UNAUTHORIZED", "Authenticatie of geldig sessietoken vereist.");
+    const hold = await prisma.bookingHold.findUnique({
+      where: { id: holdId },
+      select: { id: true, userId: true, sessionTokenHash: true },
+    });
+
+    if (!hold) {
+      throw new ApiError(404, "NOT_FOUND", "Reserveringshold niet gevonden.");
     }
+
+    assertHoldRouteAccess(principal, hold, sessionToken);
 
     const result = await releaseBookingHold({
       holdId,

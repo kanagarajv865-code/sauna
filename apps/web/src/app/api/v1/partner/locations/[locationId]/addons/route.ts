@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertAnyPartnerAccess, assertPartnerOrgAccess } from "@privesauna/shared";
+import {
+  ApiError,
+  assertAnyPartnerAccess,
+  assertPartnerOrgAccess,
+  PARTNER_MANAGER_ROLES,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -51,7 +56,7 @@ export async function POST(
     if (!location) {
       throw new ApiError(404, "NOT_FOUND", "Locatie niet gevonden.");
     }
-    assertPartnerOrgAccess(principal, location.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, location.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = createAddonSchema.safeParse(body);

@@ -143,6 +143,7 @@ async function startBooking(input: {
     guestStartUtc: window.guestStartUtc,
     guestEndUtc: window.guestEndUtc,
     guestCount: 2,
+    userId: ids.customerUser,
     idempotencyKey: `pf-hold-${input.label}-${runId}`,
     userId: ids.customerUser,
     now,

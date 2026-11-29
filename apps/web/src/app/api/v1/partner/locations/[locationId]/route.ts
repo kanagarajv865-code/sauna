@@ -4,6 +4,7 @@ import {
   ApiError,
   assertAnyPartnerAccess,
   assertPartnerOrgAccess,
+  PARTNER_MANAGER_ROLES,
 } from "@privesauna/shared";
 import { assertSafeTenantMediaUrl } from "@/lib/partner-context";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
@@ -56,7 +57,7 @@ export async function PATCH(
       throw new ApiError(404, "NOT_FOUND", "Locatie niet gevonden.");
     }
 
-    assertPartnerOrgAccess(principal, existing.partnerOrgId, ["OWNER", "MANAGER"]);
+    assertPartnerOrgAccess(principal, existing.partnerOrgId, PARTNER_MANAGER_ROLES);
 
     const body: unknown = await request.json().catch(() => null);
     const parsed = updateLocationSchema.safeParse(body);

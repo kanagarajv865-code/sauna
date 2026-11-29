@@ -37,6 +37,7 @@ const DemoModeSchema = z
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DEMO_MODE: DemoModeSchema,
+  REQUIRE_ADMIN_MFA: DemoModeSchema,
   NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
   BETTER_AUTH_SECRET: z

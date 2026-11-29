@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { prisma } from "@privesauna/db";
-import { ApiError, parseEnv } from "@privesauna/shared";
-import { runApiHandler } from "@/lib/rbac";
+import {
+  ADMIN_FINANCE_ROLES,
+  ApiError,
+  assertAdminAccess,
+  isAdminMfaRequired,
+  parseEnv,
+} from "@privesauna/shared";
+import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits, hashRateLimitSubject } from "@/lib/rate-limit";
 import { generateVoucherCode } from "@/lib/seo";
 
@@ -75,12 +81,13 @@ export async function POST(request: Request) {
     ]);
 
     const env = parseEnv();
+    const isStubMode = env.PAYMENTS_PROVIDER === "stub";
+    let principal = null;
     if (env.PAYMENTS_PROVIDER !== "stub") {
-      throw new ApiError(
-        403,
-        "FORBIDDEN",
-        "Direct aanmaken van cadeaubonnen zonder betaling is alleen beschikbaar in sandbox-modus.",
-      );
+      principal = assertAdminAccess(await getServerAuthPrincipal(request.headers), {
+        allowedRoles: ADMIN_FINANCE_ROLES,
+        requireMfa: isAdminMfaRequired(env),
+      });
     }
 
     const body: unknown = await request.json().catch(() => null);
@@ -120,6 +127,22 @@ export async function POST(request: Request) {
       },
     });
 
+    if (!isStubMode && principal) {
+      await prisma.auditLog.create({
+        data: {
+          actorUserId: principal.userId,
+          actorRole: principal.platformRole,
+          action: "GIFT_VOUCHER_ADMIN_ISSUED",
+          targetType: "GIFT_VOUCHER",
+          targetId: voucher.id,
+          metadataJson: {
+            code: voucher.code,
+            amountCents: voucher.initialAmountCents,
+          },
+        },
+      });
+    }
+
     return {
       voucher: {
         id: voucher.id,
@@ -128,7 +151,7 @@ export async function POST(request: Request) {
         remainingAmountCents: voucher.remainingAmountCents,
         recipientName: voucher.recipientName,
         expiresAt: voucher.expiresAt.toISOString(),
-        sandboxIssued: true,
+        sandboxIssued: isStubMode,
       },
     };
   }, 201);
