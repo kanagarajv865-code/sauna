@@ -7,9 +7,30 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const pkgDir = path.resolve(scriptDir, "..");
 const rootEnvPath = path.resolve(pkgDir, "../../.env");
 
-if (!process.env.DATABASE_URL && fs.existsSync(rootEnvPath)) {
-  process.loadEnvFile(rootEnvPath);
+function loadRootEnv(envPath) {
+  if (!fs.existsSync(envPath)) return;
+  process.loadEnvFile(envPath);
+  for (const key of Object.keys(process.env)) {
+    if (key.startsWith("\uFEFF")) {
+      const cleanKey = key.slice(1);
+      if (cleanKey && process.env[cleanKey] === undefined) {
+        process.env[cleanKey] = process.env[key];
+      }
+      delete process.env[key];
+    }
+  }
+  if (process.env.DATABASE_URL && !process.env.DIRECT_URL) {
+    process.env.DIRECT_URL = process.env.DATABASE_URL;
+  }
 }
+
+function quoteWindowsArg(arg) {
+  if (arg.length === 0) return '""';
+  if (!/[\s"&|<>^()]/.test(arg)) return arg;
+  return `"${arg.replace(/"/g, '\\"')}"`;
+}
+
+loadRootEnv(rootEnvPath);
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) {
@@ -17,11 +38,26 @@ if (!command) {
   process.exit(1);
 }
 
-const child = spawn(command, args, {
-  cwd: pkgDir,
-  stdio: "inherit",
-  env: process.env,
-  shell: process.platform === "win32",
+const isWindows = process.platform === "win32";
+const child = isWindows
+  ? spawn(
+      process.env.ComSpec || "cmd.exe",
+      ["/d", "/s", "/c", `"${[command, ...args].map(quoteWindowsArg).join(" ")}"`],
+      {
+        cwd: pkgDir,
+        stdio: "inherit",
+        env: process.env,
+        windowsVerbatimArguments: true,
+      },
+    )
+  : spawn(command, args, {
+      cwd: pkgDir,
+      stdio: "inherit",
+      env: process.env,
+    });
+
+process.on("SIGINT", () => {
+  // Let the child process handle Ctrl+C and determine the final exit code.
 });
 
 child.on("error", (error) => {

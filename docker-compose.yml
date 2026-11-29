@@ -12,7 +12,7 @@ services:
     volumes:
       - privesauna_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-privesauna} -d ${POSTGRES_DB:-privesauna}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-privesauna} -d ${POSTGRES_DB:-privesauna}"]
       interval: 5s
       timeout: 5s
       retries: 10

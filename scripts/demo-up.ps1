@@ -2,10 +2,27 @@
 param(
   [switch]$CheckOnly,
   [switch]$SkipInstall,
-  [switch]$NoDocker
+  [switch]$NoDocker,
+  [Parameter(ValueFromRemainingArguments = $true)]
+  [string[]]$ExtraArgs = @()
 )
 
 $ErrorActionPreference = "Stop"
+$PSNativeCommandUseErrorActionPreference = $false
+
+foreach ($arg in $ExtraArgs) {
+  switch ($arg) {
+    "--check"        { $CheckOnly = $true }
+    "--skip-install" { $SkipInstall = $true }
+    "--no-docker"    { $NoDocker = $true }
+    "--"             { }
+    default {
+      Write-Host "[EigenSauna Demo] Unknown option: $arg" -ForegroundColor Red
+      Write-Host "Usage: .\scripts\demo-up.cmd [-CheckOnly|--check] [-SkipInstall|--skip-install] [-NoDocker|--no-docker]" -ForegroundColor Yellow
+      exit 1
+    }
+  }
+}
 
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $RepoRoot
@@ -21,10 +38,37 @@ function Fail([string]$Message) {
   exit 1
 }
 
+function Invoke-Native {
+  param(
+    [Parameter(Mandatory = $true)][string]$FilePath,
+    [string[]]$Arguments = @(),
+    [switch]$Quiet
+  )
+
+  $previousPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $global:LASTEXITCODE = 0
+    if ($Quiet) {
+      $rawOutput = & $FilePath @Arguments 2>&1
+    } else {
+      & $FilePath @Arguments
+      $rawOutput = $null
+    }
+    $exitCode = if ($null -eq $LASTEXITCODE) { 0 } else { [int]$LASTEXITCODE }
+    return [PSCustomObject]@{
+      ExitCode = $exitCode
+      Output   = if ($null -eq $rawOutput) { "" } else { ($rawOutput | Out-String).Trim() }
+    }
+  } finally {
+    $ErrorActionPreference = $previousPreference
+  }
+}
+
 function Invoke-Checked([string]$FilePath, [string[]]$Arguments) {
-  & $FilePath @Arguments
-  if ($LASTEXITCODE -ne 0) {
-    Fail "Command failed ($FilePath $($Arguments -join ' ')) with exit code $LASTEXITCODE."
+  $result = Invoke-Native -FilePath $FilePath -Arguments $Arguments
+  if ($result.ExitCode -ne 0) {
+    Fail "Command failed ($FilePath $($Arguments -join ' ')) with exit code $($result.ExitCode)."
   }
 }
 
@@ -38,7 +82,11 @@ $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
   Fail "Node.js 22+ is required. Install Node.js LTS (22+) from https://nodejs.org/ and re-run."
 }
-$nodeVersionRaw = (& node -v).Trim()
+$nodeResult = Invoke-Native -FilePath "node" -Arguments @("-v") -Quiet
+if ($nodeResult.ExitCode -ne 0) {
+  Fail "Failed to check Node.js version (exit code $($nodeResult.ExitCode))."
+}
+$nodeVersionRaw = ($nodeResult.Output -split '\r?\n' | Where-Object { $_.Trim() -ne "" } | Select-Object -Last 1).Trim()
 $nodeMajor = 0
 if ($nodeVersionRaw -match '^v(\d+)\.') {
   $nodeMajor = [int]$Matches[1]
@@ -52,7 +100,11 @@ $pnpmCmd = Get-Command pnpm -ErrorAction SilentlyContinue
 if (-not $pnpmCmd) {
   Fail "pnpm is required. Enable it via 'corepack enable' or 'npm install -g pnpm' and re-run."
 }
-$pnpmVersion = (& pnpm -v).Trim()
+$pnpmResult = Invoke-Native -FilePath "pnpm" -Arguments @("-v") -Quiet
+if ($pnpmResult.ExitCode -ne 0) {
+  Fail "Failed to check pnpm version (exit code $($pnpmResult.ExitCode))."
+}
+$pnpmVersion = ($pnpmResult.Output -split '\r?\n' | Where-Object { $_.Trim() -ne "" } | Select-Object -Last 1).Trim()
 Write-Host "  pnpm:    v$pnpmVersion"
 
 if (-not $NoDocker) {
@@ -60,8 +112,8 @@ if (-not $NoDocker) {
   if (-not $dockerCmd) {
     Fail "Docker Desktop is required. Install Docker Desktop for Windows and start it before running the demo."
   }
-  & docker info *> $null
-  if ($LASTEXITCODE -ne 0) {
+  $dockerInfo = Invoke-Native -FilePath "docker" -Arguments @("info") -Quiet
+  if ($dockerInfo.ExitCode -ne 0) {
     Fail "Docker Desktop is installed but not running. Start Docker Desktop, wait until the engine is ready, and re-run."
   }
   Write-Host "  Docker:  running"
@@ -93,17 +145,17 @@ if (-not $env:NODE_ENV -or $env:NODE_ENV -eq "production") {
 if (-not $NoDocker) {
   Write-Step "Starting PostgreSQL 16 (PostGIS + btree_gist) and Redis 7 via Docker Compose"
 
-  & docker compose up -d --wait
-  if ($LASTEXITCODE -ne 0) {
+  $composeWait = Invoke-Native -FilePath "docker" -Arguments @("compose", "up", "-d", "--wait")
+  if ($composeWait.ExitCode -ne 0) {
     Write-Host "  docker compose --wait unavailable or exited early; retrying with standard start + health wait..."
     Invoke-Checked "docker" @("compose", "up", "-d")
 
     $maxAttempts = 30
     for ($i = 1; $i -le $maxAttempts; $i++) {
-      $pgReady = & docker compose exec -T postgres pg_isready -U privesauna -d privesauna 2>$null
-      $pgOk = ($LASTEXITCODE -eq 0)
-      $redisReady = & docker compose exec -T redis redis-cli ping 2>$null
-      $redisOk = ($LASTEXITCODE -eq 0) -and ($redisReady -match "PONG")
+      $pgCheck = Invoke-Native -FilePath "docker" -Arguments @("compose", "exec", "-T", "postgres", "sh", "-c", 'pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-privesauna} -d ${POSTGRES_DB:-privesauna}') -Quiet
+      $redisCheck = Invoke-Native -FilePath "docker" -Arguments @("compose", "exec", "-T", "redis", "redis-cli", "ping") -Quiet
+      $pgOk = ($pgCheck.ExitCode -eq 0)
+      $redisOk = ($redisCheck.ExitCode -eq 0) -and ($redisCheck.Output -match "PONG")
       if ($pgOk -and $redisOk) {
         break
       }
@@ -144,7 +196,7 @@ Write-Host "    Partner Beta:      partner-beta@example.local   (Rotterdam + Ein
 Write-Host "    Admin:             admin@example.local"
 Write-Host ""
 Write-Host "  Active Local Mocks (no API keys, no real payments, no real emails):"
-Write-Host "    PAYMENTS_PROVIDER=stub | CALENDAR_PROVIDER_MODE=stub"
+Write-Host "    PAYMENTS_PROVIDER=stub | CALENDAR_PROVIDER_MODE=stub | ANALYTICS_PROVIDER=stub"
 Write-Host "    EMAIL_PROVIDER=console | STORAGE_PROVIDER=local | MAPS_PROVIDER=stub"
 Write-Host ""
 Write-Host "  To stop:"

@@ -821,6 +821,14 @@ export function auditProductionReadiness(env: AppEnv): ProductionReadinessReport
     });
   }
 
+  if (env.DEMO_MODE) {
+    errors.push({
+      code: "DEMO_MODE_ENABLED",
+      field: "DEMO_MODE",
+      message: "DEMO_MODE must be disabled in production.",
+    });
+  }
+
   if (env.PAYMENTS_PROVIDER === "stub") {
     errors.push({
       code: "STUB_PAYMENTS_IN_PROD",

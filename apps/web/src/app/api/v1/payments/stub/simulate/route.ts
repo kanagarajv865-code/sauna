@@ -74,6 +74,24 @@ export async function POST(request: Request) {
     }
 
     const stub = getSharedStubProvider();
+    const statusMap = {
+      OPEN: "open",
+      PENDING: "pending",
+      PAID: "paid",
+      FAILED: "failed",
+      CANCELED: "canceled",
+      EXPIRED: "expired",
+    } as const;
+    stub.hydratePayment({
+      id: payment.externalPaymentId,
+      status: statusMap[payment.status],
+      amountCents: payment.amountCents,
+      method: payment.method,
+      checkoutUrl: payment.checkoutUrl,
+      expiresAt: payment.expiresAt,
+      paidAt: payment.paidAt,
+      metadata: { bookingId: payment.bookingId },
+    });
     stub.setPaymentStatus(parsed.data.externalPaymentId, parsed.data.outcome, {
       ...(parsed.data.method ? { method: parsed.data.method } : {}),
     });
