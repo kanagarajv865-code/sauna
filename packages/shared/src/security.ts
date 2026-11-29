@@ -254,6 +254,76 @@ export const DEFAULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 export const DEFAULT_IMAGE_MAX_DIMENSION = 8_192;
 export const DEFAULT_IMAGE_MAX_PIXELS = 33_554_432; // 32 MP
 
+const IMAGE_MIME_ALIASES: Record<string, SupportedImageMime> = {
+  "image/jpeg": "image/jpeg",
+  "image/jpg": "image/jpeg",
+  "image/pjpeg": "image/jpeg",
+  "image/png": "image/png",
+  "image/x-png": "image/png",
+  "image/webp": "image/webp",
+};
+
+/**
+ * Normalizes a browser/client-supplied image Content-Type (stripping parameters,
+ * lowercasing, and mapping common legacy aliases like image/jpg and image/pjpeg).
+ * Returns null if the declared MIME is not a supported image type.
+ */
+export function normalizeImageMime(rawMime: string | null | undefined): SupportedImageMime | null {
+  if (!rawMime) {
+    return null;
+  }
+  const base = rawMime.split(";")[0]?.trim().toLowerCase() ?? "";
+  return IMAGE_MIME_ALIASES[base] ?? null;
+}
+
+/**
+ * Checks whether a client-declared MIME type is compatible with the verified binary magic bytes.
+ * Allows empty or generic `application/octet-stream` headers when binary magic bytes are valid,
+ * and allows legacy aliases (e.g. `image/jpg` for JPEG), while rejecting mismatches (e.g. PNG bytes
+ * declared as `image/jpeg`) or non-image declarations (e.g. `text/html`).
+ */
+export function isDeclaredImageMimeCompatible(
+  rawDeclaredMime: string | null | undefined,
+  detectedMime: SupportedImageMime,
+): boolean {
+  const base = rawDeclaredMime?.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!base || base === "application/octet-stream") {
+    return true;
+  }
+  const normalized = normalizeImageMime(base);
+  return normalized === detectedMime;
+}
+
+function hasControlCharacters(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates that a stored cover/gallery image URL uses a safe relative path
+ * (not protocol-relative `//`) or an explicit http(s) URL, blocking javascript:/data: XSS vectors.
+ */
+export function isSafeImageUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048) {
+    return false;
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return !hasControlCharacters(trimmed);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
 function isValidJpegInitialMarker(marker: number): boolean {
   return (
     (marker >= 0xe0 && marker <= 0xef) || // APP0-APP15 (JFIF, Exif, ICC, etc.)
@@ -691,10 +761,7 @@ export function validateUploadedImageBytes(
     return { ok: false, reason: "UNSUPPORTED_MAGIC_BYTES" };
   }
 
-  const normalizedDeclared = options?.declaredMime
-    ? options.declaredMime.split(";")[0]?.trim().toLowerCase() ?? ""
-    : "";
-  if (normalizedDeclared && normalizedDeclared !== detectedMime) {
+  if (!isDeclaredImageMimeCompatible(options?.declaredMime, detectedMime)) {
     return { ok: false, reason: "MIME_MISMATCH" };
   }
 
@@ -721,7 +788,7 @@ export function validateUploadedImageBytes(
 }
 
 const LOCAL_PARTNER_UPLOAD_PATH_RE =
-  /^\/uploads\/partner\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+\.(?:jpg|jpeg|png|webp)$/i;
+  /^\/(?:api\/v1\/)?uploads\/partner\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+\.(?:jpg|jpeg|png|webp)$/i;
 
 function isPrivateOrLiteralIpHostname(hostname: string): boolean {
   const normalized = hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "").toLowerCase();

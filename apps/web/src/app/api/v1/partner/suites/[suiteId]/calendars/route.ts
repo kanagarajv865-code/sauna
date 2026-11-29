@@ -5,7 +5,12 @@ import {
   syncInboundConnection,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
-import { ApiError, assertPartnerOrgAccess, PARTNER_MANAGER_ROLES } from "@privesauna/shared";
+import {
+  ApiError,
+  assertPartnerOrgAccess,
+  parseEnv,
+  PARTNER_MANAGER_ROLES,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit, enforceRateLimits } from "@/lib/rate-limit";
 
@@ -142,7 +147,6 @@ export async function POST(
       suite.location.partnerOrgId,
       PARTNER_MANAGER_ROLES,
     );
-
     await enforceRateLimits([
       {
         request,
@@ -172,8 +176,14 @@ export async function POST(
         suiteId: suite.id,
         partnerOrgId: membership.partnerOrgId,
       });
+      const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+      const feedUrl = `${baseUrl}${feed.feedPath}`;
       return {
-        outboundIcalFeed: feed,
+        feedUrl,
+        outboundIcalFeed: {
+          ...feed,
+          feedUrl,
+        },
         disclaimer:
           "Externe agenda-apps verversen .ics-feeds vaak met vertraging (15 min tot enkele uren). Gebruik voor realtime tweerichtingssynchronisatie Google Calendar of Microsoft 365.",
       };
