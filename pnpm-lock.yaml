@@ -208,6 +208,9 @@ importers:
 
   packages/notifications:
     dependencies:
+      '@privesauna/db':
+        specifier: workspace:*
+        version: link:../db
       '@privesauna/shared':
         specifier: workspace:*
         version: link:../shared

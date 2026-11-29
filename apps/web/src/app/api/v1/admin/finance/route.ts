@@ -1,0 +1,100 @@
+import { prisma } from "@privesauna/db";
+import { assertAdminAccess } from "@privesauna/shared";
+import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  return runApiHandler(async () => {
+    assertAdminAccess(await getServerAuthPrincipal(request.headers));
+
+    const [rules, payouts, partners, recentBookings, unsettledAgg] = await Promise.all([
+      prisma.commissionRule.findMany({
+        orderBy: [{ effectiveFrom: "desc" }, { createdAt: "desc" }],
+        include: {
+          partnerOrg: { select: { id: true, tradeName: true } },
+        },
+        take: 50,
+      }),
+      prisma.partnerPayout.findMany({
+        orderBy: { createdAt: "desc" },
+        include: {
+          partnerOrg: { select: { id: true, tradeName: true } },
+          _count: { select: { lineItems: true } },
+        },
+        take: 50,
+      }),
+      prisma.partnerOrganization.findMany({
+        select: { id: true, tradeName: true },
+        orderBy: { tradeName: "asc" },
+      }),
+      prisma.booking.findMany({
+        where: { amountPaidCents: { gt: 0 } },
+        orderBy: { createdAt: "desc" },
+        include: {
+          location: { select: { name: true } },
+          suite: { select: { name: true } },
+          refunds: { select: { id: true, amountCents: true, status: true } },
+        },
+        take: 30,
+      }),
+      prisma.payoutLineItem.aggregate({
+        where: { payoutId: null },
+        _sum: { grossCents: true, commissionCents: true, refundCents: true, netCents: true },
+        _count: { id: true },
+      }),
+    ]);
+
+    return {
+      summary: {
+        unsettledCount: unsettledAgg._count.id,
+        unsettledGrossCents: unsettledAgg._sum.grossCents ?? 0,
+        unsettledCommissionCents: unsettledAgg._sum.commissionCents ?? 0,
+        unsettledNetCents: unsettledAgg._sum.netCents ?? 0,
+      },
+      partners,
+      commissionRules: rules.map((r) => ({
+        id: r.id,
+        scope: r.scope,
+        partnerOrgId: r.partnerOrgId,
+        partnerName: r.partnerOrg?.tradeName ?? null,
+        locationId: r.locationId,
+        commissionBps: r.commissionBps,
+        effectiveFrom: r.effectiveFrom.toISOString(),
+        effectiveTo: r.effectiveTo?.toISOString() ?? null,
+      })),
+      payouts: payouts.map((p) => ({
+        id: p.id,
+        partnerOrgId: p.partnerOrgId,
+        partnerName: p.partnerOrg.tradeName,
+        periodStart: p.periodStart.toISOString(),
+        periodEnd: p.periodEnd.toISOString(),
+        status: p.status,
+        grossCents: p.grossCents,
+        commissionCents: p.commissionCents,
+        refundCents: p.refundCents,
+        netCents: p.netCents,
+        sepaReference: p.sepaReference,
+        paidAt: p.paidAt?.toISOString() ?? null,
+        lineItemCount: p._count.lineItems,
+      })),
+      recentPaidBookings: recentBookings.map((b) => {
+        const refundedCents = b.refunds
+          .filter((r) => r.status !== "FAILED")
+          .reduce((acc, r) => acc + r.amountCents, 0);
+        return {
+          id: b.id,
+          bookingNumber: b.bookingNumber,
+          status: b.status,
+          customerName: b.customerName,
+          locationName: b.location.name,
+          suiteName: b.suite.name,
+          amountPaidCents: b.amountPaidCents,
+          refundedCents,
+          refundableRemainingCents: Math.max(0, b.amountPaidCents - refundedCents),
+          createdAt: b.createdAt.toISOString(),
+        };
+      }),
+    };
+  });
+}

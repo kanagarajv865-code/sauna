@@ -16,6 +16,15 @@ export default async function AdminLayout({
     getServerAuthPrincipal(),
   ]);
 
+  const navLinks = [
+    { href: "/admin", label: admin("navOverview") },
+    { href: "/admin/goedkeuringen", label: admin("navApprovals") },
+    { href: "/admin/integraties", label: admin("navIntegrations") },
+    { href: "/admin/financien", label: admin("navPartners") },
+    { href: "/admin/notificaties", label: admin("navNotifications") },
+    { href: "/admin/audit", label: admin("navAudit") },
+  ];
+
   return (
     <div className="min-h-screen bg-canvas md:grid md:grid-cols-[260px_1fr]">
       <aside className="border-b border-border bg-charcoal text-canvas md:border-b-0 md:border-r">
@@ -26,24 +35,15 @@ export default async function AdminLayout({
           <Badge tone="bronze">{admin("surfaceLabel")}</Badge>
         </div>
         <nav className="space-y-1 p-4 text-sm">
-          <Link
-            href="/admin"
-            className="block rounded-lg bg-white/10 px-3.5 py-2.5 font-medium text-canvas"
-          >
-            {admin("navOverview")}
-          </Link>
-          <span className="block rounded-lg px-3.5 py-2.5 text-canvas/60">
-            {admin("navApprovals")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-canvas/60">
-            {admin("navPartners")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-canvas/60">
-            {admin("navIntegrations")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-canvas/60">
-            {admin("navAudit")}
-          </span>
+          {navLinks.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="block rounded-lg px-3.5 py-2.5 font-medium text-canvas/85 transition hover:bg-white/10 hover:text-canvas"
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
       </aside>
 
