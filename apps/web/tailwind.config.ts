@@ -21,6 +21,12 @@ const config: Config = {
         "bronze-ink": "var(--ps-bronze-ink)",
         border: "var(--ps-border-subtle)",
         "border-strong": "var(--ps-border-strong)",
+        sage: "var(--ps-sage)",
+        "sage-soft": "var(--ps-sage-soft)",
+        ochre: "var(--ps-ochre)",
+        "ochre-soft": "var(--ps-ochre-soft)",
+        terracotta: "var(--ps-terracotta)",
+        "terracotta-soft": "var(--ps-terracotta-soft)",
       },
       fontFamily: {
         serif: ["var(--ps-font-serif)"],
