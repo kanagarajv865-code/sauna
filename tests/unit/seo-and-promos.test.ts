@@ -3,12 +3,16 @@ import {
   buildBreadcrumbJsonLd,
   buildFaqJsonLd,
   buildLocalBusinessJsonLd,
+  buildRegionCollectionJsonLd,
   computePromoDiscountCents,
   DUTCH_SEO_REGIONS,
   findSeoRegion,
   generateReferralCode,
   generateVoucherCode,
+  getLocalizedRegionContent,
+  getRelatedSeoRegions,
 } from "../../apps/web/src/lib/seo";
+import { FACILITY_OPTIONS } from "../../apps/web/src/lib/storefront-shared";
 import {
   buildConsentStateFromPreferences,
   buildGtagConsentPayload,
@@ -26,7 +30,49 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
     expect(findSeoRegion("nonexistent-city")).toBeNull();
   });
 
-  it("builds valid LocalBusiness, Breadcrumb, and FAQPage JSON-LD", () => {
+  it("provides complete NL/EN/DE localized editorial copy, FAQs, valid nearby links, and valid facility filters for every SEO region", () => {
+    const validFacilitySlugs = new Set(FACILITY_OPTIONS.map((f) => f.slug));
+    const validRegionSlugs = new Set(DUTCH_SEO_REGIONS.map((r) => r.slug));
+
+    for (const region of DUTCH_SEO_REGIONS) {
+      for (const locale of ["nl", "en", "de"] as const) {
+        const copy = getLocalizedRegionContent(region, locale);
+        expect(copy.headline.length, `${region.slug}.${locale} headline`).toBeGreaterThan(10);
+        expect(copy.headlineAccent.length, `${region.slug}.${locale} accent`).toBeGreaterThan(8);
+        expect(copy.metaTitle, `${region.slug}.${locale} metaTitle`).toContain("EigenSauna");
+        expect(copy.metaDescription.length, `${region.slug}.${locale} metaDescription`).toBeGreaterThan(60);
+        expect(copy.editorialHeading.length, `${region.slug}.${locale} editorialHeading`).toBeGreaterThan(10);
+        expect(copy.editorialLead.length, `${region.slug}.${locale} editorialLead`).toBeGreaterThan(40);
+        expect(copy.editorialBody.length, `${region.slug}.${locale} editorialBody`).toBeGreaterThan(40);
+        expect(copy.highlights).toHaveLength(3);
+        expect(copy.faqs.length).toBeGreaterThanOrEqual(3);
+      }
+
+      // Unknown locale falls back cleanly to Dutch
+      const fallback = getLocalizedRegionContent(region, "fr");
+      expect(fallback.headline).toBe(region.copy.nl.headline);
+
+      // Nearby region internal links must be valid and never self-referential
+      expect(region.nearbySlugs.length).toBeGreaterThanOrEqual(3);
+      const related = getRelatedSeoRegions(region, 3);
+      expect(related).toHaveLength(3);
+      for (const rel of related) {
+        expect(validRegionSlugs.has(rel.slug)).toBe(true);
+        expect(rel.slug).not.toBe(region.slug);
+      }
+
+      // Recommended facility quick filters must match known storefront facilities
+      expect(region.recommendedFacilities.length).toBeGreaterThanOrEqual(4);
+      for (const facilitySlug of region.recommendedFacilities) {
+        expect(
+          validFacilitySlugs.has(facilitySlug),
+          `${region.slug} facility ${facilitySlug} must be valid`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it("builds valid LocalBusiness, Breadcrumb, CollectionPage/ItemList, and FAQPage JSON-LD", () => {
     const lb = buildLocalBusinessJsonLd({
       baseUrl: "https://eigensauna.nl",
       locale: "nl",
@@ -50,6 +96,41 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
       { name: "Veluwe", url: "https://eigensauna.nl/nl/regio/veluwe" },
     ]);
     expect(crumbs.itemListElement).toHaveLength(2);
+
+    const collection = buildRegionCollectionJsonLd({
+      baseUrl: "https://eigensauna.nl",
+      locale: "de",
+      slug: "amsterdam",
+      name: "Privatsauna in Amsterdam",
+      description: "Exklusive Privatsaunen rund um Amsterdam.",
+      locations: [
+        {
+          slug: "amsterdam-ceder",
+          name: "Amsterdam Ceder Spa",
+          city: "Amsterdam",
+          minPriceCents: 11900,
+          ratingAvg: 4.92,
+          reviewCount: 18,
+        },
+        {
+          slug: "amsterdam-unpriced",
+          name: "Amsterdam Boutique Suite",
+          city: "Amsterdam",
+          minPriceCents: 0,
+          ratingAvg: 0,
+          reviewCount: 0,
+        },
+      ],
+    });
+    expect(collection["@type"]).toBe("CollectionPage");
+    expect(collection.inLanguage).toBe("de");
+    expect(collection.url).toBe("https://eigensauna.nl/de/regio/amsterdam");
+    expect(collection.mainEntity["@type"]).toBe("ItemList");
+    expect(collection.mainEntity.numberOfItems).toBe(2);
+    expect(collection.mainEntity.itemListElement[0]?.item.priceRange).toBe("€119+");
+    expect(collection.mainEntity.itemListElement[0]?.item.aggregateRating?.ratingValue).toBe(4.9);
+    expect(collection.mainEntity.itemListElement[1]?.item.priceRange).toBe("€€");
+    expect(collection.mainEntity.itemListElement[1]?.item.aggregateRating).toBeUndefined();
 
     const faq = buildFaqJsonLd([{ question: "Is handdoek inbegrepen?", answer: "Ja." }]);
     expect(faq["@type"]).toBe("FAQPage");
