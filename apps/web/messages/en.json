@@ -40,6 +40,7 @@
     "heroSubtitle": "The finest private sauna at the best price, effortlessly booked online. Backed by live suite-level availability, transparent all-in pricing, and enforced cleaning buffers between visits.",
     "searchPlaceLabel": "City or region",
     "searchPlacePlaceholder": "e.g. Amsterdam, Utrecht, Veluwe",
+    "clearPlaceAriaLabel": "Clear location",
     "searchDateLabel": "Date",
     "searchDatePlaceholder": "Choose a date",
     "searchGuestsLabel": "Guests",
@@ -64,17 +65,122 @@
       "hygieneBody": "Guaranteed hygiene and calm between stays"
     },
     "searchShellNote": "Live suite availability synced directly with our booking calendar — always including 21% VAT.",
+    "atmospheres": {
+      "kicker": "Explore by atmosphere",
+      "heading": "Choose the wellness setting that fits your moment",
+      "subheading": "From traditional cedar Finnish saunas to heated private pools and secluded garden spas — always completely yours.",
+      "items": {
+        "finse_sauna": {
+          "title": "Finnish sauna",
+          "blurb": "Dry heat, warm cedarwood & infusion rituals"
+        },
+        "jacuzzi": {
+          "title": "Hot tub & whirlpool",
+          "blurb": "Warm hydrotherapy in total quiet and privacy"
+        },
+        "zwembad": {
+          "title": "Private pool",
+          "blurb": "Heated indoor swimming without other guests"
+        },
+        "overnachting": {
+          "title": "Overnight stay",
+          "blurb": "Evening wellness and unhurried mornings"
+        },
+        "buiten": {
+          "title": "Outdoor sauna",
+          "blurb": "Fresh open air, garden terrace & plunge bath"
+        }
+      }
+    },
+    "featuredKicker": "Curated sanctuaries",
     "featuredHeading": "Featured private saunas",
     "featuredSubheading": "Fully private wellness suites with guaranteed cleaning buffers and instant online confirmation.",
+    "featuredSpotlightTag": "Featured sanctuary",
+    "featuredEmpty": "No active private sauna locations have been published yet.",
+    "featuredFromLabel": "From (incl. 21% VAT)",
+    "featuredViewTimes": "View times",
+    "featuredViewSuites": "View suites & times",
+    "featuredNewBadge": "New",
+    "featuredSuiteSingular": "suite",
+    "featuredSuitePlural": "suites",
+    "featuredMaxGuests": "up to {count} guests",
     "viewAllLocations": "Browse all locations",
-    "citiesHeading": "Explore by city",
-    "pillarsHeading": "Built on trust and reliability",
+    "citiesKicker": "Regions across the Netherlands",
+    "citiesHeading": "Explore by region",
+    "citiesSubheading": "Find calm close to home or escape outside the city.",
+    "citiesBrowseRegion": "Explore region",
+    "cities": {
+      "amsterdam": {
+        "province": "Noord-Holland",
+        "blurb": "Secluded city studios around the canals and surrounding area"
+      },
+      "utrecht": {
+        "province": "Utrecht",
+        "blurb": "Centrally located cedarwood suites with easy private arrival"
+      },
+      "rotterdam": {
+        "province": "Zuid-Holland",
+        "blurb": "Architectural private spas with soaking basins and courtyard terraces"
+      },
+      "eindhoven": {
+        "province": "Noord-Brabant",
+        "blurb": "Warm woodland-edge sanctuaries with clear all-in rates"
+      },
+      "veluwe": {
+        "province": "Gelderland",
+        "blurb": "Outdoor saunas and cold plunges nestled in forest greenery"
+      },
+      "zuid-holland": {
+        "province": "Zuid-Holland",
+        "blurb": "From coast to polder: live suite availability across the region"
+      }
+    },
+    "pillarsKicker": "The EigenSauna standard",
+    "pillarsHeading": "Built on calm, clarity, and reliability",
+    "pillarsSubheading": "No surprise booking surcharges at the final step, no ambiguous time slots — just the quiet assurance you expect.",
     "pillar1Title": "Live suite availability",
-    "pillar1Body": "Every reservation is anchored directly in PostgreSQL at suite level with a 30-minute cleaning buffer, eliminating double bookings.",
+    "pillar1Body": "Every reservation is locked in real time at suite level with a 30-minute cleaning buffer, eliminating double bookings.",
     "pillar2Title": "Transparent all-in pricing",
-    "pillar2Body": "Exact total pricing upfront including extra guests, duration, and VAT — no hidden checkout surprises.",
+    "pillar2Body": "Exact total pricing upfront including extra guests, chosen duration, and 21% VAT — no hidden checkout surprises.",
     "pillar3Title": "Verified calm & hygiene",
     "pillar3Body": "Clear partner cancellation policies, direct calendar sync, and strictly verified post-stay reviews.",
+    "ritualHowItWorksCta": "See how booking with EigenSauna works",
+    "ritualPanels": {
+      "step1Kicker": "Real-time calendar",
+      "step1Title": "See live availability — per suite",
+      "step1Subtitle": "No enquiry forms or waiting for email replies. Open slots appear directly and are held temporarily while you complete checkout.",
+      "step1Highlight1": "Individual suite time slots synced directly with the venue",
+      "step1Highlight2": "12-minute checkout hold so you can book without rush",
+      "step1Highlight3": "Instant booking confirmation and arrival instructions by email",
+      "step1MetricLabel": "Calendar standard",
+      "step1MetricValue": "Live sync · 0 double bookings",
+      "step2Kicker": "Clear rates",
+      "step2Title": "The price you see is the price you pay",
+      "step2Subtitle": "We display the complete stay total upfront including selected duration, guest count, and 21% VAT — with zero final-step surprises.",
+      "step2Highlight1": "No hidden booking or administrative fees added at checkout",
+      "step2Highlight2": "Upfront pricing for extra guests and optional arrangements",
+      "step2Highlight3": "Secure checkout with iDEAL, Bancontact, or credit card",
+      "step2MetricLabel": "Price clarity",
+      "step2MetricValue": "All-in EUR · Incl. 21% VAT",
+      "step3Kicker": "Privacy & preparation",
+      "step3Title": "Completely private, freshly prepared",
+      "step3Subtitle": "Between every stay we enforce at least 30 minutes of preparation and cleaning time so every suite feels calm and spotless.",
+      "step3Highlight1": "Minimum 30-minute cleaning and turnaround buffer between guests",
+      "step3Highlight2": "Clear cancellation terms shown before you confirm",
+      "step3Highlight3": "Reviews strictly from guests with a completed stay",
+      "step3MetricLabel": "Hygiene buffer",
+      "step3MetricValue": "Min. 30 min between sessions"
+    },
+    "invitations": {
+      "voucherKicker": "EigenSauna Gift Voucher",
+      "voucherTitle": "Give the gift of undisturbed calm.",
+      "voucherBody": "A refined digital gift voucher delivered immediately by email and valid for two years at all participating private sauna suites in the Netherlands.",
+      "voucherCta": "Create a gift voucher",
+      "partnerKicker": "For private sauna hosts",
+      "partnerTitle": "Connect your wellness venue to EigenSauna.",
+      "partnerBody": "Fill off-peak hours with reliable online reservations, two-way calendar sync, and clear automated Dutch VAT settlements.",
+      "partnerCta": "Learn about becoming a partner"
+    },
     "footerNote": "EigenSauna — Private wellness with live availability and transparent pricing."
   },
   "auth": {

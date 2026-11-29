@@ -40,6 +40,7 @@
     "heroSubtitle": "De beste privé sauna voor de beste prijs, eenvoudig online geboekt. Met live suite-beschikbaarheid, heldere all-in prijzen en gegarandeerde schoonmaaktijd tussen elke reservering.",
     "searchPlaceLabel": "Plaats of regio",
     "searchPlacePlaceholder": "Bijv. Amsterdam, Utrecht, Veluwe",
+    "clearPlaceAriaLabel": "Wis plaats",
     "searchDateLabel": "Datum",
     "searchDatePlaceholder": "Kies een datum",
     "searchGuestsLabel": "Gasten",
@@ -64,17 +65,122 @@
       "hygieneBody": "Gegarandeerde rust en hygiëne tussen gasten"
     },
     "searchShellNote": "Live suite-beschikbaarheid rechtstreeks gekoppeld aan onze boekingscalendar — altijd inclusief 21% BTW.",
+    "atmospheres": {
+      "kicker": "Ontdek op sfeer",
+      "heading": "Kies de wellnessbeleving die bij jou past",
+      "subheading": "Van traditionele Finse cederhout-sauna's tot verwarmde zwembaden en besloten buitentuinen — altijd volledig voor jezelf.",
+      "items": {
+        "finse_sauna": {
+          "title": "Finse sauna",
+          "blurb": "Droge warmte, cederhout & opgietrituelen"
+        },
+        "jacuzzi": {
+          "title": "Jacuzzi & hottub",
+          "blurb": "Warm bubbelbad in alle rust en privacy"
+        },
+        "zwembad": {
+          "title": "Privé zwembad",
+          "blurb": "Verwarmd zwemmen zonder andere gasten"
+        },
+        "overnachting": {
+          "title": "Met overnachting",
+          "blurb": "Avondwellness en ongestoord wakker worden"
+        },
+        "buiten": {
+          "title": "Buitensauna",
+          "blurb": "Frisse buitenlucht, tuin & koel dompelbad"
+        }
+      }
+    },
+    "featuredKicker": "Geselecteerde locaties",
     "featuredHeading": "Uitgelichte privé sauna's",
     "featuredSubheading": "Volledig privé wellnesslocaties met gegarandeerde schoonmaakbuffer en directe online bevestiging.",
+    "featuredSpotlightTag": "Uitgelichte locatie",
+    "featuredEmpty": "Er zijn momenteel nog geen actieve locaties gepubliceerd.",
+    "featuredFromLabel": "Vanaf (incl. 21% BTW)",
+    "featuredViewTimes": "Bekijk tijden",
+    "featuredViewSuites": "Bekijk suites & tijden",
+    "featuredNewBadge": "Nieuw",
+    "featuredSuiteSingular": "suite",
+    "featuredSuitePlural": "suites",
+    "featuredMaxGuests": "tot {count} gasten",
     "viewAllLocations": "Bekijk alle locaties",
-    "citiesHeading": "Ontdek per stad",
-    "pillarsHeading": "Gebouwd op vertrouwen en betrouwbaarheid",
+    "citiesKicker": "Regio's in Nederland",
+    "citiesHeading": "Ontdek per regio",
+    "citiesSubheading": "Zoek dicht bij huis of kies bewust voor rust buiten de stad.",
+    "citiesBrowseRegion": "Bekijk regio",
+    "cities": {
+      "amsterdam": {
+        "province": "Noord-Holland",
+        "blurb": "Besloten stadsstudio's nabij grachtengordel en randgemeenten"
+      },
+      "utrecht": {
+        "province": "Utrecht",
+        "blurb": "Centraal gelegen cederhout-suites met ruime privéparkeerplek"
+      },
+      "rotterdam": {
+        "province": "Zuid-Holland",
+        "blurb": "Architecturale privé spa's met wellnessbad en buitenterras"
+      },
+      "eindhoven": {
+        "province": "Noord-Brabant",
+        "blurb": "Sfeervolle privé sauna's aan de bosrand met heldere tarieven"
+      },
+      "veluwe": {
+        "province": "Gelderland",
+        "blurb": "Buitensauna's en dompelbaden midden in het groen"
+      },
+      "zuid-holland": {
+        "province": "Zuid-Holland",
+        "blurb": "Van kust tot polder: directe suite-beschikbaarheid in de regio"
+      }
+    },
+    "pillarsKicker": "De EigenSauna-standaard",
+    "pillarsHeading": "Gebouwd op rust, helderheid en betrouwbaarheid",
+    "pillarsSubheading": "Geen onverwachte boekingskosten aan het einde, geen onduidelijke tijdslots — alleen de rust die je mag verwachten.",
     "pillar1Title": "Live suite-beschikbaarheid",
-    "pillar1Body": "Elke reservering wordt rechtstreeks in PostgreSQL vastgelegd op suite-niveau met minimaal 30 minuten schoonmaakbuffer, zonder dubbele boekingen.",
+    "pillar1Body": "Elke reservering wordt real-time vastgelegd op suite-niveau met minimaal 30 minuten schoonmaakbuffer, zonder dubbele boekingen.",
     "pillar2Title": "Transparante all-in prijzen",
-    "pillar2Body": "Direct de volledige prijs inclusief extra gasten, gekozen duur en BTW — geen verborgen toeslagen aan het einde van de checkout.",
+    "pillar2Body": "Direct de volledige prijs inclusief extra gasten, gekozen duur en 21% BTW — zonder verborgen toeslagen aan het einde van de checkout.",
     "pillar3Title": "Geverifieerde rust & hygiëne",
     "pillar3Body": "Heldere annuleringsvoorwaarden per locatie, directe kalendersynchronisatie met partners en uitsluitend geverifieerde beoordelingen na verblijf.",
+    "ritualHowItWorksCta": "Lees hoe boeken bij EigenSauna werkt",
+    "ritualPanels": {
+      "step1Kicker": "Realtime agenda",
+      "step1Title": "Direct zien wat vrij is — per suite",
+      "step1Subtitle": "Geen aanvraagformulieren of wachten op bevestiging per e-mail. Vrije tijdslots worden direct getoond en tijdens het afrekenen tijdelijk voor je gereserveerd.",
+      "step1Highlight1": "Tijdslots per individuele suite, direct gesynchroniseerd met de locatie",
+      "step1Highlight2": "12 minuten reserveringshold tijdens het afrekenen zonder druk",
+      "step1Highlight3": "Directe boekingsbevestiging en routebeschrijving per e-mail",
+      "step1MetricLabel": "Agenda-standaard",
+      "step1MetricValue": "Live sync · 0 dubbele boekingen",
+      "step2Kicker": "Heldere tarieven",
+      "step2Title": "Wat je ziet is wat je betaalt",
+      "step2Subtitle": "We tonen de totale verblijfsprijs vooraf inclusief gekozen duur, aantal gasten en 21% BTW — zonder verrassingen bij de laatste stap.",
+      "step2Highlight1": "Geen verborgen reserverings- of administratiekosten achteraf",
+      "step2Highlight2": "Transparante tarieven voor extra gasten en optionele arrangementen",
+      "step2Highlight3": "Veilig betalen via iDEAL, Bancontact of creditcard",
+      "step2MetricLabel": "Prijsgarantie",
+      "step2MetricValue": "All-in EUR · Incl. 21% BTW",
+      "step3Kicker": "Privacy & voorbereiding",
+      "step3Title": "Volledig voor jezelf, fris voorbereid",
+      "step3Subtitle": "Tussen elke reservering blokkeren we automatisch minimaal 30 minuten voorbereidings- en schoonmaaktijd, zodat elke suite stil en verzorgd aanvoelt.",
+      "step3Highlight1": "Minimaal 30 minuten schoonmaak- en wisseltijd tussen gasten",
+      "step3Highlight2": "Duidelijke annuleringsregels zichtbaar vóór je bevestigt",
+      "step3Highlight3": "Beoordelingen uitsluitend van gasten met een afgerond verblijf",
+      "step3MetricLabel": "Hygiënebuffer",
+      "step3MetricValue": "Min. 30 min tussen elke sessie"
+    },
+    "invitations": {
+      "voucherKicker": "EigenSauna Cadeaubon",
+      "voucherTitle": "Geef ongestoorde rust cadeau.",
+      "voucherBody": "Een stijlvolle digitale cadeaubon, direct per e-mail geleverd en twee jaar geldig bij alle aangesloten privé sauna suites in Nederland.",
+      "voucherCta": "Cadeaubon samenstellen",
+      "partnerKicker": "Voor privé sauna ondernemers",
+      "partnerTitle": "Sluit jouw wellnesslocatie aan op EigenSauna.",
+      "partnerBody": "Vul rustige uren met betrouwbare online boekingen, tweerichtings-kalendersynchronisatie en heldere Nederlandse btw-afrekeningen.",
+      "partnerCta": "Meer over partner worden"
+    },
     "footerNote": "EigenSauna — Privé wellness met live beschikbaarheid en transparante prijzen."
   },
   "auth": {
