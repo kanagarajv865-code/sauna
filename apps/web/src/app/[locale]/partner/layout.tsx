@@ -16,6 +16,16 @@ export default async function PartnerLayout({
     getServerAuthPrincipal(),
   ]);
 
+  const navItems = [
+    { href: "/partner", label: partner("navOverview") },
+    { href: "/partner/locaties", label: partner("navSuites") },
+    { href: "/partner/kalender", label: partner("navCalendars") },
+    { href: "/partner/boekingen", label: partner("navBookings") },
+    { href: "/partner/financien", label: partner("navPayouts") },
+    { href: "/partner/team", label: partner("navTeam") },
+    { href: "/partner/onboarding", label: partner("navOnboarding") },
+  ];
+
   return (
     <div className="min-h-screen bg-canvas md:grid md:grid-cols-[260px_1fr]">
       <aside className="border-b border-border bg-surface md:border-b-0 md:border-r">
@@ -25,25 +35,16 @@ export default async function PartnerLayout({
           </Link>
           <Badge tone="bronze">{partner("surfaceLabel")}</Badge>
         </div>
-        <nav className="space-y-1 p-4 text-sm">
-          <Link
-            href="/partner"
-            className="block rounded-lg bg-surface-elevated px-3.5 py-2.5 font-medium text-charcoal shadow-sm"
-          >
-            {partner("navOverview")}
-          </Link>
-          <span className="block rounded-lg px-3.5 py-2.5 text-ink-muted">
-            {partner("navSuites")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-ink-muted">
-            {partner("navCalendars")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-ink-muted">
-            {partner("navBookings")}
-          </span>
-          <span className="block rounded-lg px-3.5 py-2.5 text-ink-muted">
-            {partner("navPayouts")}
-          </span>
+        <nav className="flex gap-1 overflow-x-auto p-3 text-sm md:block md:space-y-1 md:p-4">
+          {navItems.map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="whitespace-nowrap rounded-lg px-3.5 py-2.5 font-medium text-charcoal-soft transition-colors hover:bg-surface-elevated hover:text-charcoal md:block"
+            >
+              {item.label}
+            </Link>
+          ))}
         </nav>
       </aside>
 
