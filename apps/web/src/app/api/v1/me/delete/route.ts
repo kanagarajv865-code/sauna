@@ -63,12 +63,49 @@ export async function POST(request: Request) {
         },
       });
 
+      const userBookings = await tx.booking.findMany({
+        where: { customerId: principal.userId },
+        select: { id: true, customerEmail: true },
+      });
+      const bookingIds = userBookings.map((b) => b.id);
+      const guestEmails = Array.from(
+        new Set([
+          principal.email.trim().toLowerCase(),
+          ...userBookings.map((b) => b.customerEmail.trim().toLowerCase()),
+        ]),
+      );
+
       await tx.booking.updateMany({
         where: { customerId: principal.userId },
         data: {
           customerName: "Geanonimiseerde gast",
           customerEmail: anonymizedEmail,
           customerPhone: null,
+        },
+      });
+
+      const notificationScope = {
+        OR: [
+          { recipientEmail: { equals: principal.email.trim(), mode: "insensitive" as const } },
+          ...(bookingIds.length > 0
+            ? [{ bookingId: { in: bookingIds }, recipientEmail: { in: guestEmails } }]
+            : []),
+        ],
+      };
+      await tx.notificationLog.updateMany({
+        where: { ...notificationScope, status: "PENDING" },
+        data: {
+          status: "SUPPRESSED",
+          lastError: "Suppressed after GDPR account anonymization",
+        },
+      });
+      await tx.notificationLog.updateMany({
+        where: notificationScope,
+        data: {
+          recipientEmail: anonymizedEmail,
+          recipientName: null,
+          textBody: "[Geanonimiseerd conform AVG Art. 17]",
+          htmlBody: "<p>[Geanonimiseerd conform AVG Art. 17]</p>",
         },
       });
 

@@ -227,6 +227,7 @@ export async function createWorkerRuntime(
         result.reminders24hSent > 0 ||
         result.reminders2hSent > 0 ||
         result.reviewInvitesSent > 0 ||
+        result.conflictAlertsSent > 0 ||
         result.pendingDelivered > 0
       ) {
         log("info", "notifications_sweep_complete", { jobId: job.id, ...result });
@@ -310,6 +311,19 @@ export async function createWorkerRuntime(
           "calendar_inbound_sync_complete",
           { jobId: job.id, ...summary },
         );
+        if (summary.conflictsDetected > 0) {
+          await notificationsQueue
+            .add(
+              "sweep-conflict-alerts",
+              { source: "calendar-inbound", connectionId },
+              {
+                jobId: `conflict-alert-sweep-${connectionId}-${Math.floor(Date.now() / 30_000)}`,
+                removeOnComplete: { count: 50 },
+                removeOnFail: { count: 100 },
+              },
+            )
+            .catch(() => null);
+        }
         return summary;
       } catch (error) {
         if (error instanceof ApiError && error.statusCode === 404) {
