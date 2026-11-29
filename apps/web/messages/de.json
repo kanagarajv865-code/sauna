@@ -290,6 +290,10 @@
       "notesPlaceholder": "z. B. besonderer Anlass oder Frage zur Ankunft",
       "termsPrefix": "Ich stimme den Bedingungen von EigenSauna und den Stornierungsregeln von",
       "termsRequired": "Bitte bestätige die Bedingungen und Stornierungsregeln, um fortzufahren.",
+      "nameError": "Bitte gib deinen vollständigen Namen ein (mindestens 2 Zeichen).",
+      "emailError": "Bitte gib eine gültige E-Mail-Adresse für deine Bestätigung ein.",
+      "phoneError": "Bitte gib eine gültige Telefonnummer ein (mindestens 8 Ziffern) oder lass das Feld leer.",
+      "validationSummary": "Bitte überprüfe die oben markierten Felder, um fortzufahren.",
       "submitLoading": "Weiterleitung zur sicheren Zahlung...",
       "submitDeposit": "Anzahlung bezahlen ({amount})",
       "submitFull": "Sicher bezahlen ({amount})",
@@ -304,6 +308,7 @@
     "summary": {
       "badge": "Komplett-Übersicht",
       "arrival": "Ankunft",
+      "timeSlot": "Zeitfenster (MEZ/MESZ)",
       "duration": "Dauer",
       "hoursUnit": "{hours} Std.",
       "guests": "Gäste",

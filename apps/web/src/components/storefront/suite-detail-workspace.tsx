@@ -16,10 +16,10 @@ import {
   dedupeFacilities,
   formatDurationLabel,
   formatGuestCapacity,
-  getCancellationPolicyTiers,
   getEffectiveDurationOptions,
   getSuiteMinPriceCents,
 } from "@/lib/suite-detail";
+import { CancellationTimeline } from "./booking-funnel-chrome";
 import { SuiteBookingWidget } from "./suite-booking-widget";
 import { VenueVisual } from "./venue-visual";
 import {
@@ -43,38 +43,6 @@ const SUITE_VARIANTS: readonly VenueVisualVariant[] = [
   "sanctuary",
   "courtyard",
 ];
-
-const TIER_TONE_CLASSES = {
-  sage: "bg-[var(--ps-sage)]",
-  bronze: "bg-bronze",
-  muted: "bg-border-strong",
-} as const;
-
-function CancellationTierVisual({ policyType }: { policyType: string }) {
-  const tiers = getCancellationPolicyTiers(policyType);
-  if (!tiers) return null;
-
-  return (
-    <div className="mt-4 space-y-2">
-      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-surface">
-        {tiers.map((tier) => (
-          <div
-            key={tier.label}
-            className={`h-full flex-1 ${TIER_TONE_CLASSES[tier.tone]} first:rounded-l-full last:rounded-r-full`}
-          />
-        ))}
-      </div>
-      <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
-        {tiers.map((tier) => (
-          <div key={tier.label} className="text-[11px]">
-            <p className="font-medium text-charcoal">{tier.label}</p>
-            <p className="text-ink-muted">{tier.value}</p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export function SuiteDetailWorkspace({
   location,
@@ -383,7 +351,9 @@ export function SuiteDetailWorkspace({
                   <p className="mt-3 text-sm leading-relaxed text-charcoal-soft">
                     {policy.summary}
                   </p>
-                  <CancellationTierVisual policyType={location.cancellationPolicyType} />
+                  <div className="mt-4">
+                    <CancellationTimeline policyType={location.cancellationPolicyType} compact />
+                  </div>
                 </CardContent>
               </Card>
 

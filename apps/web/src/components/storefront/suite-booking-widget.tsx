@@ -2,31 +2,26 @@
 
 import * as React from "react";
 import { useTranslations } from "next-intl";
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label } from "@privesauna/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+} from "@privesauna/ui";
 import { formatEuroCents } from "@privesauna/shared";
 import { useRouter } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
-import {
-  buildQuickDateOptions,
-  formatShortDutchDate,
-  groupSlotsByDaypart,
-  resolveInitialSuiteSelection,
-  type SlotItem,
-} from "@/lib/suite-detail-helpers";
-import {
-  classifyApiError,
-  isOfflineOrServerError,
-  type StorefrontErrorKind,
-} from "@/lib/storefront-states";
-import { ApiErrorState, SlotGridSkeleton } from "./states";
+import { resolveInitialSuiteSelection } from "@/lib/suite-detail-helpers";
 import {
   clampGuestCount,
   computeClientQuotePreview,
-  computeDepositBreakdown,
   dedupeFacilities,
   formatDurationLabel,
   formatGuestCapacity,
-  formatUnavailableReason,
   getEffectiveDurationOptions,
   getSuiteMinPriceCents,
   isValidLocalDateString,
@@ -34,9 +29,41 @@ import {
   resolveInitialDurationMins,
   type ClientQuoteBreakdown,
 } from "@/lib/suite-detail";
-import { CheckIcon, ClockIcon, ShieldCheckIcon, UsersIcon } from "./wellness-icons";
+import {
+  classifyApiError,
+  isOfflineOrServerError,
+  type StorefrontErrorKind,
+} from "@/lib/storefront-states";
+import {
+  addDaysIso,
+  buildWeekDateOptions,
+  formatShortDutchDate,
+  getNextRadiogroupIndex,
+  getUnavailableReasonMessage,
+  groupSlotsByDaypart,
+  type SlotItem,
+} from "@/lib/booking-funnel-helpers";
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  ClockIcon,
+  PaymentMethodsStrip,
+  PriceBreakdownList,
+  ShieldCheckIcon,
+  UsersIcon,
+} from "./booking-funnel-chrome";
+import { ApiErrorState, SlotGridSkeleton } from "./states";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
+
+const ADDON_CATEGORY_NL: Record<string, string> = {
+  FOOD_DRINK: "Eten & drinken",
+  WELLNESS: "Wellness",
+  ROMANCE: "Romantisch",
+  ACCESSORY: "Comfort",
+  OTHER: "Extra",
+};
 
 function generateRandomHex(byteLength: number): string {
   const bytes = new Uint8Array(byteLength);
@@ -95,7 +122,6 @@ interface QuoteResponse {
     vatCents: number;
     totalCents: number;
   };
-  error?: { message?: string };
 }
 
 export function SuiteBookingWidget({
@@ -157,8 +183,16 @@ export function SuiteBookingWidget({
   const [error, setError] = React.useState<string | null>(null);
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
 
-  const quickDates = React.useMemo(() => buildQuickDateOptions(minDate), [minDate]);
+  const suiteRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const durationRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const slotRadioRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
+
+  const weekDates = React.useMemo(() => buildWeekDateOptions(minDate, 7), [minDate]);
   const groupedSlots = React.useMemo(() => groupSlotsByDaypart(slots), [slots]);
+  const orderedSlots = React.useMemo(
+    () => groupedSlots.flatMap((group) => group.slots),
+    [groupedSlots],
+  );
 
   const effectiveDurationOptions = React.useMemo(
     () => (selectedSuite ? getEffectiveDurationOptions(selectedSuite) : []),
@@ -225,8 +259,6 @@ export function SuiteBookingWidget({
 
   const prevSuiteIdRef = React.useRef<string | undefined>(selectedSuite?.id);
 
-  // Sync raw widget state whenever selectedSuite changes from either the widget
-  // selector or an external suite card in SuiteDetailWorkspace.
   React.useEffect(() => {
     if (!selectedSuite || prevSuiteIdRef.current === selectedSuite.id) return;
     prevSuiteIdRef.current = selectedSuite.id;
@@ -307,7 +339,7 @@ export function SuiteBookingWidget({
         if (!json.availability) {
           setSlots([]);
           setBookable(false);
-          setBlockedReason(json.error?.message ?? "Beschikbaarheid kon niet worden geladen.");
+          setBlockedReason(json.error?.message ?? "Geen beschikbaarheid gevonden.");
           return;
         }
         setBookable(json.availability.bookable);
@@ -457,7 +489,7 @@ export function SuiteBookingWidget({
     return (
       <Card>
         <CardContent className="p-6 text-sm text-ink-muted">
-          Deze locatie heeft momenteel geen boekbare suites.
+          Deze locatie heeft momenteel geen actieve suites.
         </CardContent>
       </Card>
     );
@@ -465,49 +497,87 @@ export function SuiteBookingWidget({
 
   const displayHeadlineCents =
     activeQuote?.totalCents ?? getSuiteMinPriceCents(selectedSuite);
-  const deposit = activeQuote
-    ? computeDepositBreakdown(activeQuote.totalCents, location.depositBps)
-    : null;
   const selectedSuiteFacilities = dedupeFacilities(selectedSuite.facilities);
   const vatPercent = activeQuote ? Math.round(activeQuote.vatRateBps / 100) : 21;
   const extraGuestCountPreview = Math.max(
     0,
     effectiveGuestCount - activeDurationPricing.includedGuests,
   );
+  const hasLowAvailability = !loadingSlots && bookable && slots.length > 0 && slots.length <= 3;
+
+  const fallbackFocusSlotStart =
+    selectedSlotStart && orderedSlots.some((s) => s.startUtc === selectedSlotStart)
+      ? selectedSlotStart
+      : (orderedSlots[0]?.startUtc ?? null);
+
+  function handleSuiteKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const nextIndex = getNextRadiogroupIndex(index, location.suites.length, event.key);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextSuite = location.suites[nextIndex];
+    if (nextSuite) {
+      handleSelectSuite(nextSuite.id);
+      suiteRadioRefs.current[nextIndex]?.focus();
+    }
+  }
+
+  function handleDurationKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
+    const nextIndex = getNextRadiogroupIndex(index, effectiveDurationOptions.length, event.key);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextOption = effectiveDurationOptions[nextIndex];
+    if (nextOption) {
+      setDurationMins(nextOption.durationMins);
+      durationRadioRefs.current[nextIndex]?.focus();
+    }
+  }
+
+  function handleSlotKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, slotStartUtc: string) {
+    const currentIndex = orderedSlots.findIndex((s) => s.startUtc === slotStartUtc);
+    const nextIndex = getNextRadiogroupIndex(currentIndex, orderedSlots.length, event.key);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextSlot = orderedSlots[nextIndex];
+    if (nextSlot) {
+      setSelectedSlotStart(nextSlot.startUtc);
+      slotRadioRefs.current.get(nextSlot.startUtc)?.focus();
+    }
+  }
 
   return (
     <Card
-      id="boeken-concierge"
-      className="overflow-hidden rounded-[1.5rem] border-border-strong/75 bg-surface-elevated shadow-[0_24px_54px_-28px_rgba(31,29,26,0.22)]"
+      id="boeken"
+      className="scroll-mt-24 overflow-hidden border-border-strong/90 bg-surface-elevated shadow-[var(--ps-shadow-card)]"
     >
-      {/* Editorial Concierge Price Header */}
-      <CardHeader className="border-b border-border/80 bg-gradient-to-b from-surface/75 to-surface-elevated pb-5 pt-6">
+      <CardHeader className="border-b border-border/80 bg-surface/55 pb-4">
         <div className="flex flex-wrap items-start justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-bronze-ink">
-              Live reserveren
+              Live reserveren · Stap 1 van 3
             </p>
             <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="type-price font-serif text-3xl tracking-tight text-charcoal">
+              <span className="type-price font-serif text-3xl tracking-tight text-charcoal tabular-nums">
                 {formatEuroCents(displayHeadlineCents)}
               </span>
               <span className="text-xs text-ink-muted">
-                {activeQuote ? `all-in incl. ${vatPercent}% BTW` : `vanaf incl. ${vatPercent}% BTW`}
+                {activeQuote
+                  ? `all-in incl. ${vatPercent}% BTW`
+                  : `vanaf incl. ${vatPercent}% BTW`}
               </span>
             </div>
           </div>
-          <Badge tone="sage" className="shrink-0 gap-1.5 whitespace-nowrap py-1">
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--ps-sage)]" />
-            Direct bevestigd
+          <Badge tone="sage" className="shrink-0 whitespace-nowrap">
+            € 0 boekingskosten
           </Badge>
         </div>
 
-        <CardTitle className="sr-only">Kies suite &amp; live tijdslot</CardTitle>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-charcoal-soft">
+          <CardTitle className="font-sans text-xs font-semibold text-charcoal">
+            {selectedSuite.name}
+          </CardTitle>
           <span className="inline-flex items-center gap-1.5">
             <ClockIcon className="h-3.5 w-3.5 text-bronze" />
-            {selectedSuite.cleaningBufferMins} min schoonmaakbuffer
+            {formatDurationLabel(effectiveDurationMins)}
           </span>
           <span className="inline-flex items-center gap-1.5">
             <UsersIcon className="h-3.5 w-3.5 text-bronze" />
@@ -516,20 +586,24 @@ export function SuiteBookingWidget({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-6 pt-6">
-        {/* Step 1: Suite selector */}
+      <CardContent className="space-y-6 pt-5">
+        {/* Step 1: Suite Selection */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <Label className="text-xs uppercase tracking-[0.12em] text-ink-muted">
-              1. Privé suite
+            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+              1. Kies jouw privé suite
             </Label>
             <span className="text-[11px] text-ink-muted">
               {location.suites.length}{" "}
-              {location.suites.length === 1 ? "suite beschikbaar" : "suites"}
+              {location.suites.length === 1 ? "suite" : "suites"}
             </span>
           </div>
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            {location.suites.map((suite) => {
+          <div
+            role="radiogroup"
+            aria-label="Kies jouw privé suite"
+            className={`grid gap-2.5 ${location.suites.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}
+          >
+            {location.suites.map((suite, idx) => {
               const active = suite.id === selectedSuite.id;
               const suiteMinPrice = getSuiteMinPriceCents(suite);
               const suiteFacs = dedupeFacilities(suite.facilities);
@@ -537,34 +611,41 @@ export function SuiteBookingWidget({
               return (
                 <button
                   key={suite.id}
+                  ref={(el) => {
+                    suiteRadioRefs.current[idx] = el;
+                  }}
                   type="button"
-                  aria-pressed={active}
+                  role="radio"
+                  aria-checked={active}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => handleSelectSuite(suite.id)}
-                  className={`group relative rounded-xl border p-3.5 text-left transition-all ${
+                  onKeyDown={(e) => handleSuiteKeyDown(e, idx)}
+                  className={`group relative rounded-xl border p-3.5 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                     active
                       ? "border-bronze bg-bronze-soft/45 shadow-sm ring-1 ring-bronze/35"
-                      : "border-border bg-canvas/80 hover:border-border-strong hover:bg-surface/40"
+                      : "border-border bg-canvas/85 hover:border-border-strong hover:bg-surface/65"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-serif text-base font-medium leading-snug text-charcoal">
+                    <span className="font-serif text-base leading-snug text-charcoal">
                       {suite.name}
                     </span>
                     <span
-                      className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors ${
                         active
                           ? "border-bronze bg-bronze text-canvas"
-                          : "border-border-strong bg-surface-elevated text-transparent"
+                          : "border-border-strong bg-surface-elevated"
                       }`}
                     >
-                      <CheckIcon className="h-2.5 w-2.5" />
+                      {active ? <CheckIcon className="h-2.5 w-2.5" /> : null}
                     </span>
                   </div>
-                  <p className="mt-1 text-xs font-medium text-bronze-ink">
+                  <p className="type-numeric mt-1 text-xs font-medium text-bronze-ink">
                     v.a. {formatEuroCents(suiteMinPrice)}
                   </p>
                   <p className="mt-0.5 text-[11px] text-ink-muted">
-                    {formatGuestCapacity(suite.minGuests, suite.maxGuests)} · {suite.cleaningBufferMins} min buffer
+                    {formatGuestCapacity(suite.minGuests, suite.maxGuests)} ·{" "}
+                    {suite.cleaningBufferMins} min buffer
                   </p>
                   {suiteFacs.length > 0 ? (
                     <div className="mt-2 flex flex-wrap gap-1">
@@ -609,18 +690,21 @@ export function SuiteBookingWidget({
           ) : null}
         </div>
 
-        {/* Step 2: Date with quick-select chips */}
+        {/* Step 2: 7-Day Quick-Pick Strip + Full Calendar Picker */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <Label htmlFor="booking-date" className="text-xs uppercase tracking-[0.12em] text-ink-muted">
-              2. Datum
+            <Label
+              htmlFor="booking-date"
+              className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft"
+            >
+              2. Kies je datum
             </Label>
-            <span className="text-xs font-medium text-charcoal">
+            <span className="text-xs font-medium capitalize text-charcoal">
               {isValidLocalDateString(date) ? formatShortDutchDate(date) : "Kies een datum"}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {quickDates.map((opt) => {
+          <div className="flex gap-1.5 overflow-x-auto pb-1">
+            {weekDates.map((opt) => {
               const active = date === opt.isoDate;
               return (
                 <button
@@ -628,16 +712,22 @@ export function SuiteBookingWidget({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setDate(opt.isoDate)}
-                  className={`rounded-xl border px-2.5 py-2 text-center transition-all ${
+                  className={`flex min-w-[68px] shrink-0 flex-col items-center rounded-xl border px-2 py-2 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                     active
                       ? "border-charcoal bg-charcoal text-canvas shadow-sm"
-                      : "border-border bg-canvas text-charcoal hover:border-border-strong"
+                      : "border-border bg-canvas/85 text-charcoal hover:border-border-strong hover:bg-surface/70"
                   }`}
                 >
-                  <div className="text-xs font-medium">{opt.label}</div>
-                  <div className={`text-[10px] ${active ? "text-canvas/75" : "text-ink-muted"}`}>
+                  <span
+                    className={`text-[10px] font-medium uppercase tracking-wider ${
+                      active ? "text-canvas/80" : "text-ink-muted"
+                    }`}
+                  >
+                    {opt.label}
+                  </span>
+                  <span className="type-numeric mt-0.5 text-xs font-semibold tabular-nums">
                     {opt.sublabel}
-                  </div>
+                  </span>
                 </button>
               );
             })}
@@ -648,35 +738,45 @@ export function SuiteBookingWidget({
             min={minDate}
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            className="h-10 rounded-xl border-border-strong/80 bg-canvas text-sm"
+            aria-label="Kies een andere datum"
           />
         </div>
 
-        {/* Step 3 & 4: Segmented Duration Pills + Guest Stepper */}
-        <div className="grid gap-5 sm:grid-cols-2">
+        {/* Step 3 & 4: Duration + Guests */}
+        <div className="grid gap-4 sm:grid-cols-[1.25fr_0.95fr]">
           <div className="space-y-2">
-            <Label className="text-xs uppercase tracking-[0.12em] text-ink-muted">
+            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
               3. Duur
             </Label>
-            <div className="flex flex-wrap gap-2">
-              {effectiveDurationOptions.map((opt) => {
+            <div
+              role="radiogroup"
+              aria-label="Kies verblijfsduur"
+              className="flex flex-wrap gap-2"
+            >
+              {effectiveDurationOptions.map((opt, idx) => {
                 const active = effectiveDurationMins === opt.durationMins;
                 return (
                   <button
                     key={opt.durationMins}
+                    ref={(el) => {
+                      durationRadioRefs.current[idx] = el;
+                    }}
                     type="button"
-                    aria-pressed={active}
+                    role="radio"
+                    aria-checked={active}
+                    tabIndex={active ? 0 : -1}
                     onClick={() => setDurationMins(opt.durationMins)}
-                    className={`type-numeric flex-1 min-w-[84px] rounded-xl border px-3 py-2 text-left transition-all ${
+                    onKeyDown={(e) => handleDurationKeyDown(e, idx)}
+                    className={`type-numeric flex-1 min-w-[84px] rounded-xl border px-3 py-2 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                       active
-                        ? "border-bronze bg-bronze-soft/50 ring-1 ring-bronze/30"
-                        : "border-border bg-canvas hover:border-border-strong"
+                        ? "border-bronze bg-bronze-soft/55 text-charcoal shadow-sm ring-1 ring-bronze/35"
+                        : "border-border bg-canvas/85 text-charcoal-soft hover:border-border-strong"
                     }`}
                   >
                     <div className="text-xs font-semibold text-charcoal">
                       {formatDurationLabel(opt.durationMins)}
                     </div>
-                    <div className="text-[11px] text-ink-muted">
+                    <div className="text-[11px] tabular-nums text-ink-muted">
                       {formatEuroCents(opt.priceCents)}
                     </div>
                   </button>
@@ -686,10 +786,10 @@ export function SuiteBookingWidget({
           </div>
 
           <div className="space-y-2">
-            <Label className="text-xs uppercase tracking-[0.12em] text-ink-muted">
+            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
               4. Gasten
             </Label>
-            <div className="flex h-[54px] items-center justify-between rounded-xl border border-border-strong/80 bg-canvas px-3">
+            <div className="flex h-[52px] items-center justify-between rounded-xl border border-border bg-canvas/85 px-2.5">
               <button
                 type="button"
                 aria-label="Minder gasten"
@@ -732,14 +832,18 @@ export function SuiteBookingWidget({
           </div>
         </div>
 
-        {/* Step 5: Live time slots grouped by daypart */}
-        <div className="space-y-3 border-t border-border/70 pt-5">
-          <div className="flex items-center justify-between">
-            <Label className="text-xs uppercase tracking-[0.12em] text-ink-muted">
-              5. Live tijdslot (NL tijd)
+        {/* Step 5: Live Time Slots Grouped by Daypart */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+              5. Live tijdslots (NL-tijd)
             </Label>
             {loadingSlots ? (
-              <span className="text-xs text-ink-muted">Beschikbaarheid ophalen...</span>
+              <span className="text-[11px] text-ink-muted">Agenda synchroniseren...</span>
+            ) : hasLowAvailability ? (
+              <Badge tone="ochre">
+                Nog maar {slots.length} {slots.length === 1 ? "plek" : "plekken"} vrij
+              </Badge>
             ) : (
               <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft">
                 {slots.length} {slots.length === 1 ? "tijd vrij" : "tijden vrij"}
@@ -748,7 +852,7 @@ export function SuiteBookingWidget({
           </div>
 
           {!isValidLocalDateString(date) ? (
-            <div className="rounded-xl border border-ochre-border bg-ochre-soft p-4 text-xs leading-relaxed text-charcoal-soft">
+            <div className="rounded-xl border border-ochre-border bg-ochre-soft/75 p-4 text-xs leading-relaxed text-charcoal-soft">
               Kies een geldige datum om beschikbare tijdslots te bekijken.
             </div>
           ) : loadingSlots ? (
@@ -761,11 +865,27 @@ export function SuiteBookingWidget({
               onRetry={() => setSlotsReloadTick((tick) => tick + 1)}
             />
           ) : !bookable || slots.length === 0 ? (
-            <div className="rounded-xl border border-ochre-border bg-ochre-soft p-4 text-xs leading-relaxed text-charcoal-soft">
-              {formatUnavailableReason(blockedReason)}
+            <div className="space-y-3 rounded-xl border border-ochre-border bg-ochre-soft/75 p-4 text-xs leading-relaxed text-charcoal-soft">
+              <div className="flex items-start gap-2">
+                <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-ochre" />
+                <p>{getUnavailableReasonMessage(blockedReason)}</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setDate((current) => addDaysIso(current, 1))}
+              >
+                <span>Bekijk volgende dag ({formatShortDutchDate(addDaysIso(date, 1))})</span>
+                <ArrowRightIcon className="h-3.5 w-3.5" />
+              </Button>
             </div>
           ) : (
-            <div className="space-y-3.5">
+            <div
+              role="radiogroup"
+              aria-label="Kies een beschikbaar tijdslot"
+              className="space-y-3.5"
+            >
               {groupedSlots.map((group) => (
                 <div key={group.key} className="space-y-1.5">
                   <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-ink-muted">
@@ -774,27 +894,38 @@ export function SuiteBookingWidget({
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                     {group.slots.map((slot) => {
                       const active = slot.startUtc === selectedSlotStart;
+                      const isTabStop = slot.startUtc === fallbackFocusSlotStart;
                       return (
                         <button
                           key={slot.startUtc}
+                          ref={(el) => {
+                            if (el) {
+                              slotRadioRefs.current.set(slot.startUtc, el);
+                            } else {
+                              slotRadioRefs.current.delete(slot.startUtc);
+                            }
+                          }}
                           type="button"
-                          aria-pressed={active}
+                          role="radio"
+                          aria-checked={active}
+                          tabIndex={isTabStop ? 0 : -1}
                           onClick={() => setSelectedSlotStart(slot.startUtc)}
-                          className={`rounded-xl border px-2 py-2.5 text-center transition-all ${
+                          onKeyDown={(e) => handleSlotKeyDown(e, slot.startUtc)}
+                          className={`rounded-xl border px-2 py-2.5 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                             active
-                              ? "border-charcoal bg-charcoal text-canvas shadow-sm ring-2 ring-charcoal/20"
-                              : "border-border-strong/75 bg-canvas text-charcoal hover:border-bronze hover:bg-bronze-soft/25"
+                              ? "border-charcoal bg-charcoal text-canvas shadow-sm"
+                              : "border-border bg-canvas/85 text-charcoal hover:border-bronze hover:bg-bronze-soft/35"
                           }`}
                         >
-                          <div className="text-xs font-semibold tabular-nums">
+                          <div className="type-numeric text-xs font-semibold tabular-nums">
                             {slot.startLocalTime}
                           </div>
                           <div
-                            className={`text-[10px] tabular-nums ${
-                              active ? "text-canvas/75" : "text-ink-muted"
+                            className={`type-numeric text-[10px] tabular-nums ${
+                              active ? "text-canvas/80" : "text-ink-muted"
                             }`}
                           >
-                            – {slot.endLocalTime}
+                            tot {slot.endLocalTime}
                           </div>
                         </button>
                       );
@@ -806,11 +937,11 @@ export function SuiteBookingWidget({
           )}
         </div>
 
-        {/* Optional Add-ons */}
+        {/* Step 6: Optional Rituals & Add-ons */}
         {suiteAddons.length > 0 ? (
-          <div className="space-y-2.5 border-t border-border/70 pt-5">
-            <Label className="text-xs uppercase tracking-[0.12em] text-ink-muted">
-              Verfijn jouw sessie (optioneel)
+          <div className="space-y-2.5">
+            <Label className="text-xs font-semibold uppercase tracking-[0.12em] text-charcoal-soft">
+              6. Optionele extra&apos;s &amp; arrangementen
             </Label>
             <div className="space-y-2">
               {suiteAddons.map((addon) => {
@@ -828,13 +959,13 @@ export function SuiteBookingWidget({
                 return (
                   <label
                     key={addon.id}
-                    className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3.5 text-sm transition-all ${
+                    className={`flex cursor-pointer items-start justify-between gap-3 rounded-xl border p-3 text-sm transition-colors ${
                       checked
-                        ? "border-bronze bg-bronze-soft/40 ring-1 ring-bronze/25"
-                        : "border-border bg-canvas/70 hover:border-border-strong"
+                        ? "border-bronze bg-bronze-soft/40"
+                        : "border-border bg-canvas/80 hover:border-border-strong"
                     }`}
                   >
-                    <div className="flex items-start gap-3">
+                    <div className="flex items-start gap-2.5">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -845,18 +976,23 @@ export function SuiteBookingWidget({
                               : prev.filter((id) => id !== addon.id),
                           )
                         }
-                        className="mt-0.5 h-4 w-4 rounded accent-[var(--ps-bronze)]"
+                        className="mt-0.5 h-4 w-4 accent-[var(--ps-bronze)]"
                       />
                       <div>
-                        <p className="font-medium text-charcoal">{addon.name}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-charcoal">{addon.name}</span>
+                          {ADDON_CATEGORY_NL[addon.category] ? (
+                            <span className="rounded-full bg-surface px-1.5 py-0.5 text-[10px] text-ink-muted">
+                              {ADDON_CATEGORY_NL[addon.category]}
+                            </span>
+                          ) : null}
+                        </div>
                         {addon.description ? (
-                          <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">
-                            {addon.description}
-                          </p>
+                          <div className="mt-0.5 text-xs text-ink-muted">{addon.description}</div>
                         ) : null}
                       </div>
                     </div>
-                    <div className="shrink-0 text-right text-xs font-semibold text-charcoal tabular-nums">
+                    <div className="type-numeric shrink-0 text-right text-xs font-semibold tabular-nums text-charcoal">
                       +{formatEuroCents(addonTotal)}
                       <div className="text-[10px] font-normal text-ink-muted">{unitLabel}</div>
                     </div>
@@ -870,68 +1006,23 @@ export function SuiteBookingWidget({
         {/* Transparent Receipt Breakdown */}
         {activeQuote ? (
           <div
-            className="type-numeric space-y-2.5 rounded-2xl border border-border bg-surface/55 p-4 text-sm"
+            className="rounded-2xl border border-border bg-surface/55 p-4"
             aria-live="polite"
           >
-            <div className="flex justify-between gap-3 text-xs text-charcoal-soft">
-              <span>
-                {selectedSuite.name} · {formatDurationLabel(effectiveDurationMins)} (incl.{" "}
-                {activeQuote.includedGuests}{" "}
-                {activeQuote.includedGuests === 1 ? "persoon" : "personen"})
-              </span>
-              <span className="shrink-0 tabular-nums">
-                {formatEuroCents(activeQuote.baseDurationPriceCents)}
-              </span>
-            </div>
-            {activeQuote.extraGuestsCents > 0 ? (
-              <div className="flex justify-between gap-3 text-xs text-charcoal-soft">
-                <span>
-                  Extra gasten ({activeQuote.extraGuestCount} ×{" "}
-                  {formatEuroCents(activeQuote.extraGuestPriceCents)})
-                </span>
-                <span className="shrink-0 tabular-nums">
-                  {formatEuroCents(activeQuote.extraGuestsCents)}
-                </span>
-              </div>
-            ) : null}
-            {activeQuote.extrasCents > 0 ? (
-              <div className="flex justify-between gap-3 text-xs text-charcoal-soft">
-                <span>Gekozen extra&apos;s ({effectiveSelectedAddonIds.length})</span>
-                <span className="shrink-0 tabular-nums">
-                  {formatEuroCents(activeQuote.extrasCents)}
-                </span>
-              </div>
-            ) : null}
-            {activeQuote.discountCents > 0 ? (
-              <div className="flex justify-between gap-3 text-xs text-sage">
-                <span>Korting</span>
-                <span className="shrink-0 tabular-nums">
-                  −{formatEuroCents(activeQuote.discountCents)}
-                </span>
-              </div>
-            ) : null}
-            <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-border-strong/70 pt-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.1em] text-charcoal">
-                  Totaalprijs all-in
-                </p>
-                <p className="text-[11px] text-ink-muted">
-                  Incl. {formatEuroCents(activeQuote.vatCents)} BTW ({vatPercent}%).
-                  {quoteSyncing ? " Prijs controleren..." : ""}
-                </p>
-              </div>
-              <span className="type-price shrink-0 text-2xl font-normal tracking-tight text-charcoal tabular-nums">
-                {formatEuroCents(activeQuote.totalCents)}
-              </span>
-            </div>
-            {deposit ? (
-              <p className="rounded-lg bg-surface-elevated/85 px-3 py-2 text-[11px] text-charcoal-soft">
-                Nu te betalen aanbetaling ({deposit.percentLabel}):{" "}
-                <strong className="text-charcoal">
-                  {formatEuroCents(deposit.depositDueCents)}
-                </strong>{" "}
-                · Restbedrag later: {formatEuroCents(deposit.remainingCents)}.
-              </p>
+            <PriceBreakdownList
+              baseLabel={`${selectedSuite.name} · ${formatDurationLabel(effectiveDurationMins)} (incl. ${activeQuote.includedGuests} ${activeQuote.includedGuests === 1 ? "persoon" : "personen"})`}
+              baseDurationPriceCents={activeQuote.baseDurationPriceCents}
+              extraGuestCount={activeQuote.extraGuestCount}
+              extraGuestsCents={activeQuote.extraGuestsCents}
+              extrasLabel={`Gekozen extra's (${effectiveSelectedAddonIds.length})`}
+              extrasCents={activeQuote.extrasCents}
+              discountCents={activeQuote.discountCents}
+              vatCents={activeQuote.vatCents}
+              totalCents={activeQuote.totalCents}
+              depositBps={location.depositBps}
+            />
+            {quoteSyncing ? (
+              <p className="mt-2 text-[11px] text-ink-muted">Prijs controleren...</p>
             ) : null}
           </div>
         ) : null}
@@ -942,14 +1033,15 @@ export function SuiteBookingWidget({
           ) : (
             <div
               role="alert"
-              className="rounded-xl border border-terracotta-border bg-terracotta-soft px-3.5 py-2.5 text-xs text-terracotta"
+              className="flex items-start gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft px-3.5 py-2.5 text-xs text-terracotta"
             >
-              {error}
+              <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
           )
         ) : null}
 
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <Button
             type="button"
             size="lg"
@@ -965,9 +1057,14 @@ export function SuiteBookingWidget({
                 : "Kies eerst een beschikbaar tijdslot"}
           </Button>
           <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-ink-muted">
-            <ShieldCheckIcon className="h-3.5 w-3.5 text-[var(--ps-sage)]" />
-            12 minuten exclusief vastgehouden · Geen verborgen boekingskosten
+            <ShieldCheckIcon className="h-3.5 w-3.5 text-sage" />
+            <span>
+              Tijdslot wordt 12 min exclusief vastgehouden · Nog geen afschrijving
+            </span>
           </p>
+          <div className="border-t border-border/70 pt-3">
+            <PaymentMethodsStrip compact />
+          </div>
         </div>
       </CardContent>
     </Card>

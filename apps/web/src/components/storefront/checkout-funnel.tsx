@@ -13,7 +13,11 @@ import {
   Input,
   Label,
 } from "@privesauna/ui";
-import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
+import {
+  formatAmsterdamDateTime,
+  formatAmsterdamTime,
+  formatEuroCents,
+} from "@privesauna/shared";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
   AllInPricingSummary,
@@ -29,11 +33,25 @@ import {
   type ClassifiedCheckoutError,
 } from "@/lib/checkout-trust";
 import {
+  MAX_CHECKOUT_NOTES_LENGTH,
+  validateCheckoutFields,
+  type CheckoutFieldErrors,
+} from "@/lib/booking-funnel-helpers";
+import {
   classifyApiError,
   isOfflineOrServerError,
   resolveCheckoutLoadState,
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CalendarIcon,
+  ClockIcon,
+  LockIcon,
+  MapPinIcon,
+  UsersIcon,
+} from "./booking-funnel-chrome";
 import {
   ApiErrorState,
   CheckoutSkeleton,
@@ -98,7 +116,8 @@ export function CheckoutFunnel({
   const [customerPhone, setCustomerPhone] = React.useState<string>("");
   const [notes, setNotes] = React.useState<string>("");
   const [acceptedTerms, setAcceptedTerms] = React.useState<boolean>(false);
-  const [termsValidationError, setTermsValidationError] = React.useState<boolean>(false);
+  const [fieldErrors, setFieldErrors] = React.useState<CheckoutFieldErrors>({});
+  const [validationBanner, setValidationBanner] = React.useState<boolean>(false);
   const [submitting, setSubmitting] = React.useState<boolean>(false);
   const [releasing, setReleasing] = React.useState<boolean>(false);
   const [submitError, setSubmitError] = React.useState<ClassifiedCheckoutError | null>(null);
@@ -185,12 +204,19 @@ export function CheckoutFunnel({
 
   async function submitCheckout() {
     if (!hold || hold.status !== "ACTIVE") return;
-    if (!acceptedTerms) {
-      setTermsValidationError(true);
+    const errors = validateCheckoutFields({
+      name: customerName,
+      email: customerEmail,
+      phone: customerPhone,
+      acceptedTerms,
+    });
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) {
+      setValidationBanner(true);
       return;
     }
 
-    setTermsValidationError(false);
+    setValidationBanner(false);
     setSubmitting(true);
     setSubmitError(null);
     setSubmitErrorKind(null);
@@ -469,6 +495,11 @@ export function CheckoutFunnel({
     );
   }
 
+  const startDate = new Date(hold.guestStartUtc);
+  const endDate = new Date(hold.guestEndUtc);
+  const startTimeNl = formatAmsterdamTime(startDate);
+  const endTimeNl = formatAmsterdamTime(endDate);
+
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <CheckoutStepHeader currentStep={2} />
@@ -480,57 +511,119 @@ export function CheckoutFunnel({
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
         <div className="min-w-0 space-y-5">
-          <Card className="min-w-0">
-            <CardHeader>
+          <Card className="min-w-0 overflow-hidden">
+            <CardHeader className="border-b border-border/70 bg-surface/40">
               <CardTitle className="text-2xl">{t("form.title")}</CardTitle>
               <CardDescription>{t("form.subtitle")}</CardDescription>
             </CardHeader>
-            <CardContent>
-              <form onSubmit={handleCheckoutSubmit} className="space-y-4">
+            <CardContent className="pt-6">
+              <form onSubmit={handleCheckoutSubmit} noValidate className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="checkout-name">{t("form.nameLabel")}</Label>
                   <Input
                     id="checkout-name"
+                    name="name"
                     required
                     minLength={2}
                     autoComplete="name"
                     value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.name)}
+                    aria-describedby={fieldErrors.name ? "checkout-name-error" : undefined}
+                    onChange={(e) => {
+                      setCustomerName(e.target.value);
+                      if (fieldErrors.name) {
+                        setFieldErrors((prev) => ({ ...prev, name: undefined }));
+                        setValidationBanner(false);
+                      }
+                    }}
                     placeholder={t("form.namePlaceholder")}
+                    className={
+                      fieldErrors.name ? "border-terracotta focus-visible:ring-terracotta" : ""
+                    }
                   />
+                  {fieldErrors.name ? (
+                    <p id="checkout-name-error" className="text-xs text-terracotta">
+                      {t("form.nameError")}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="checkout-email">{t("form.emailLabel")}</Label>
                   <Input
                     id="checkout-email"
+                    name="email"
                     type="email"
                     required
                     autoComplete="email"
                     value={customerEmail}
-                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? "checkout-email-error" : undefined}
+                    onChange={(e) => {
+                      setCustomerEmail(e.target.value);
+                      if (fieldErrors.email) {
+                        setFieldErrors((prev) => ({ ...prev, email: undefined }));
+                        setValidationBanner(false);
+                      }
+                    }}
                     placeholder={t("form.emailPlaceholder")}
+                    className={
+                      fieldErrors.email ? "border-terracotta focus-visible:ring-terracotta" : ""
+                    }
                   />
+                  {fieldErrors.email ? (
+                    <p id="checkout-email-error" className="text-xs text-terracotta">
+                      {t("form.emailError")}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="checkout-phone">{t("form.phoneLabel")}</Label>
                   <Input
                     id="checkout-phone"
+                    name="tel"
                     type="tel"
                     autoComplete="tel"
                     value={customerPhone}
-                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    aria-invalid={Boolean(fieldErrors.phone)}
+                    aria-describedby={
+                      fieldErrors.phone ? "checkout-phone-error" : "checkout-phone-hint"
+                    }
+                    onChange={(e) => {
+                      setCustomerPhone(e.target.value);
+                      if (fieldErrors.phone) {
+                        setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+                        setValidationBanner(false);
+                      }
+                    }}
                     placeholder={t("form.phonePlaceholder")}
+                    className={
+                      fieldErrors.phone ? "border-terracotta focus-visible:ring-terracotta" : ""
+                    }
                   />
-                  <p className="text-[11px] text-ink-muted">{t("form.phoneHint")}</p>
+                  {fieldErrors.phone ? (
+                    <p id="checkout-phone-error" className="text-xs text-terracotta">
+                      {t("form.phoneError")}
+                    </p>
+                  ) : (
+                    <p id="checkout-phone-hint" className="text-[11px] text-ink-muted">
+                      {t("form.phoneHint")}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="checkout-notes">{t("form.notesLabel")}</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="checkout-notes">{t("form.notesLabel")}</Label>
+                    <span className="text-[11px] tabular-nums text-ink-muted">
+                      {notes.length}/{MAX_CHECKOUT_NOTES_LENGTH}
+                    </span>
+                  </div>
                   <textarea
                     id="checkout-notes"
                     rows={3}
+                    maxLength={MAX_CHECKOUT_NOTES_LENGTH}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={t("form.notesPlaceholder")}
@@ -538,32 +631,48 @@ export function CheckoutFunnel({
                   />
                 </div>
 
-                <label
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors ${
-                    termsValidationError
-                      ? "border-terracotta/50 bg-terracotta-soft/70"
-                      : "border-border bg-surface/50"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={acceptedTerms}
-                    onChange={(e) => {
-                      setAcceptedTerms(e.target.checked);
-                      if (e.target.checked) setTermsValidationError(false);
-                    }}
-                    className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)]"
-                  />
-                  <span>
-                    {t("form.termsPrefix")}{" "}
-                    <strong className="text-charcoal">{hold.locationName}</strong>.
-                  </span>
-                </label>
+                <div className="space-y-1.5">
+                  <label
+                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors ${
+                      fieldErrors.terms
+                        ? "border-terracotta/50 bg-terracotta-soft/70"
+                        : "border-border bg-surface/50 hover:border-border-strong"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={acceptedTerms}
+                      aria-invalid={Boolean(fieldErrors.terms)}
+                      onChange={(e) => {
+                        setAcceptedTerms(e.target.checked);
+                        if (e.target.checked && fieldErrors.terms) {
+                          setFieldErrors((prev) => ({ ...prev, terms: undefined }));
+                          setValidationBanner(false);
+                        }
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)]"
+                    />
+                    <span>
+                      {t("form.termsPrefix")}{" "}
+                      <strong className="text-charcoal">{hold.locationName}</strong>.
+                    </span>
+                  </label>
 
-                {termsValidationError ? (
-                  <p role="alert" className="text-xs font-medium text-terracotta">
-                    {t("form.termsRequired")}
-                  </p>
+                  {fieldErrors.terms ? (
+                    <p role="alert" className="text-xs font-medium text-terracotta">
+                      {t("form.termsRequired")}
+                    </p>
+                  ) : null}
+                </div>
+
+                {validationBanner ? (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-terracotta-border bg-terracotta-soft px-3.5 py-2.5 text-xs text-terracotta"
+                  >
+                    <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{t("form.validationSummary")}</span>
+                  </div>
                 ) : null}
 
                 {submitError ? (
@@ -587,18 +696,23 @@ export function CheckoutFunnel({
                   <Button
                     type="submit"
                     size="lg"
+                    variant="charcoal"
                     className="h-auto min-h-12 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:flex-1"
                     disabled={submitting}
                   >
-                    {submitting
-                      ? t("form.submitLoading")
-                      : pricingSummary.depositDueCents > 0
-                        ? t("form.submitDeposit", {
-                            amount: formatEuroCents(pricingSummary.depositDueCents),
-                          })
-                        : t("form.submitFull", {
-                            amount: formatEuroCents(pricingSummary.totalCents),
-                          })}
+                    <LockIcon className="h-4 w-4 shrink-0" />
+                    <span>
+                      {submitting
+                        ? t("form.submitLoading")
+                        : pricingSummary.depositDueCents > 0
+                          ? t("form.submitDeposit", {
+                              amount: formatEuroCents(pricingSummary.depositDueCents),
+                            })
+                          : t("form.submitFull", {
+                              amount: formatEuroCents(pricingSummary.totalCents),
+                            })}
+                    </span>
+                    {!submitting ? <ArrowRightIcon className="h-4 w-4 shrink-0" /> : null}
                   </Button>
                   <Button
                     type="button"
@@ -618,32 +732,44 @@ export function CheckoutFunnel({
           <PaymentTrustReassurance />
         </div>
 
-        <Card className="min-w-0 bg-surface/60 lg:sticky lg:top-24">
-          <CardHeader>
+        <Card className="min-w-0 overflow-hidden border-border-strong/80 bg-surface/60 lg:sticky lg:top-24">
+          <CardHeader className="border-b border-border/70 bg-surface-elevated/85">
             <Badge tone="bronze" className="w-fit">
               {t("summary.badge")}
             </Badge>
-            <CardTitle className="text-xl">{hold.locationName}</CardTitle>
-            <CardDescription>
-              {hold.suiteName} · {hold.locationCity}
+            <CardTitle className="mt-1.5 text-xl">{hold.locationName}</CardTitle>
+            <CardDescription className="flex items-center gap-1.5">
+              <MapPinIcon className="h-3.5 w-3.5 shrink-0 text-bronze" />
+              <span>
+                {hold.suiteName} · {hold.locationCity}
+              </span>
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5 text-sm">
-            <dl className="space-y-2 border-b border-border pb-4 text-xs">
+          <CardContent className="space-y-5 pt-5 text-sm">
+            <dl className="space-y-2.5 border-b border-border pb-4 text-xs">
               <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">{t("summary.arrival")}</dt>
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <CalendarIcon className="h-3.5 w-3.5 text-bronze" />
+                  <span>{t("summary.arrival")}</span>
+                </dt>
                 <dd className="text-right font-medium text-charcoal">
-                  {formatAmsterdamDateTime(new Date(hold.guestStartUtc))}
+                  {formatAmsterdamDateTime(startDate)}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">{t("summary.duration")}</dt>
-                <dd className="text-right font-medium text-charcoal">
-                  {t("summary.hoursUnit", { hours: hoursFormatted })}
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <ClockIcon className="h-3.5 w-3.5 text-bronze" />
+                  <span>{t("summary.timeSlot")}</span>
+                </dt>
+                <dd className="type-numeric text-right font-semibold tabular-nums text-charcoal">
+                  {startTimeNl} – {endTimeNl} ({t("summary.hoursUnit", { hours: hoursFormatted })})
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">{t("summary.guests")}</dt>
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <UsersIcon className="h-3.5 w-3.5 text-bronze" />
+                  <span>{t("summary.guests")}</span>
+                </dt>
                 <dd className="text-right font-medium text-charcoal">
                   {hold.guestCount === 1
                     ? t("summary.guestSingular")
