@@ -96,8 +96,8 @@ function LocaleSwitcherInner({
               onKeyDown={(e) => handleKeyDown(e, index)}
               className={
                 active
-                  ? "flex items-center justify-center gap-1.5 rounded-lg bg-charcoal px-3 py-2 text-xs font-medium text-canvas shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
-                  : "flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-charcoal-soft transition-all hover:bg-surface-elevated hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+                  ? "flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg bg-charcoal px-2.5 py-2 text-xs font-medium text-canvas shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
+                  : "flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium text-charcoal-soft transition-all hover:bg-surface-elevated hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 focus-visible:ring-offset-surface"
               }
             >
               <span className="text-[10px] font-semibold tracking-wider opacity-80">

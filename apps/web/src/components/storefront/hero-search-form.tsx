@@ -65,7 +65,7 @@ export function HeroSearchForm({
     >
       <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_auto] lg:items-center lg:gap-0">
         {/* Location */}
-        <div className="group relative rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:col-span-2 lg:col-span-1">
+        <div className="group relative min-w-0 rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:col-span-2 lg:col-span-1">
           <label
             htmlFor="hero-place"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
@@ -99,14 +99,14 @@ export function HeroSearchForm({
               onChange={(e) => setPlace(e.target.value)}
               placeholder={placePlaceholder}
               autoComplete="off"
-              className="h-6 w-full bg-transparent pr-6 text-sm font-medium leading-6 text-charcoal placeholder:font-normal placeholder:text-ink-muted focus:outline-none"
+              className="min-h-[36px] w-full min-w-0 bg-transparent pr-7 text-base font-medium leading-6 text-charcoal placeholder:font-normal placeholder:text-ink-muted focus:outline-none sm:min-h-[28px] sm:text-sm"
             />
             {place.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setPlace("")}
                 aria-label={clearPlaceLabel}
-                className="absolute right-0 inline-flex h-5 w-5 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                className="absolute right-0 inline-flex h-6 w-6 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
               >
                 <svg viewBox="0 0 16 16" fill="none" className="h-3 w-3" aria-hidden="true">
                   <path
@@ -127,7 +127,7 @@ export function HeroSearchForm({
         </div>
 
         {/* Date */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
+        <div className="group min-w-0 rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
           <label
             htmlFor="hero-date"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
@@ -153,12 +153,12 @@ export function HeroSearchForm({
             type="date"
             min={defaultDate}
             defaultValue=""
-            className="mt-1 h-6 w-full bg-transparent text-sm font-medium leading-6 tabular-nums text-charcoal focus:outline-none"
+            className="mt-1 min-h-[36px] w-full min-w-0 bg-transparent text-base font-medium leading-6 tabular-nums text-charcoal focus:outline-none sm:min-h-[28px] sm:text-sm"
           />
         </div>
 
         {/* Guests */}
-        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
+        <div className="group min-w-0 rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/85 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
           <label
             htmlFor="hero-guests"
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
@@ -181,12 +181,12 @@ export function HeroSearchForm({
             </svg>
             {guestsLabel}
           </label>
-          <div className="relative mt-1 h-6">
+          <div className="relative mt-1 flex items-center">
             <select
               id="hero-guests"
               name="guests"
               defaultValue="2"
-              className="h-6 w-full cursor-pointer appearance-none bg-transparent pr-6 text-sm font-medium leading-6 tabular-nums text-charcoal focus:outline-none"
+              className="min-h-[36px] w-full min-w-0 cursor-pointer appearance-none bg-transparent pr-6 text-base font-medium leading-6 tabular-nums text-charcoal focus:outline-none sm:min-h-[28px] sm:text-sm"
             >
               {[1, 2, 3, 4, 5, 6].map((count) => (
                 <option key={count} value={String(count)}>
@@ -214,7 +214,7 @@ export function HeroSearchForm({
           <button
             type="submit"
             disabled={isPending}
-            className="group/cta inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] disabled:opacity-80 lg:h-[56px] lg:whitespace-nowrap"
+            className="group/cta inline-flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-xl bg-bronze px-5 py-3 text-center text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] disabled:opacity-80 sm:px-6 lg:h-[56px] lg:whitespace-nowrap"
           >
             <span>{ctaLabel}</span>
             <svg

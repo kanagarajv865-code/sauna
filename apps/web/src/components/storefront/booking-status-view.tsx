@@ -592,7 +592,7 @@ export function BookingStatusView({
               <button
                 type="button"
                 onClick={() => void handleCopyBookingNumber(booking.bookingNumber)}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1 font-mono text-xs font-medium text-charcoal transition-colors hover:border-bronze focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1 font-mono text-xs font-medium text-charcoal transition-colors hover:border-bronze focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 title="Kopieer boekingsnummer"
               >
                 <span>{booking.bookingNumber}</span>
@@ -640,29 +640,36 @@ export function BookingStatusView({
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="min-h-[44px]"
                   onClick={() => downloadBookingIcs(booking)}
                 >
                   <DownloadIcon className="h-4 w-4" />
                   <span>Zet in agenda (.ics)</span>
                 </Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="min-h-[44px]"
+                  onClick={() => window.print()}
+                >
                   <PrinterIcon className="h-4 w-4" />
                   <span>Printen</span>
                 </Button>
               </>
             ) : null}
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="min-h-[44px]">
               <Link href="/account">{t("myBookings")}</Link>
             </Button>
             {isCancelledOrExpired ? (
-              <Button asChild size="sm">
+              <Button asChild size="sm" className="min-h-[44px]">
                 <Link href={`/sauna/${booking.locationSlug}`}>
                   <span>Boek opnieuw</span>
                   <ArrowRightIcon className="h-3.5 w-3.5" />
                 </Link>
               </Button>
             ) : (
-              <Button asChild variant="outline" size="sm">
+              <Button asChild variant="outline" size="sm" className="min-h-[44px]">
                 <Link href={`/sauna/${booking.locationSlug}`}>{t("viewLocation")}</Link>
               </Button>
             )}
@@ -770,7 +777,7 @@ export function BookingStatusView({
                 type="button"
                 size="lg"
                 variant="charcoal"
-                className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
+                className="h-auto min-h-[48px] w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
                 disabled={busyAction !== null}
                 onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "paid")}
               >
@@ -874,18 +881,20 @@ export function BookingStatusView({
               <div className="border-t border-border/70 pt-3">
                 <div className="flex justify-between gap-3">
                   <dt className="shrink-0 text-ink-muted">Naam gast</dt>
-                  <dd className="break-words text-right font-medium text-charcoal">
+                  <dd className="min-w-0 break-words text-right font-medium text-charcoal">
                     {booking.customerName}
                   </dd>
                 </div>
                 <div className="mt-2 flex justify-between gap-3">
                   <dt className="shrink-0 text-ink-muted">E-mail</dt>
-                  <dd className="break-all text-right text-charcoal">{booking.customerEmail}</dd>
+                  <dd className="min-w-0 break-all text-right text-charcoal">
+                    {booking.customerEmail}
+                  </dd>
                 </div>
                 {booking.customerPhone ? (
                   <div className="mt-2 flex justify-between gap-3">
                     <dt className="shrink-0 text-ink-muted">Telefoon</dt>
-                    <dd className="break-words text-right text-charcoal">
+                    <dd className="min-w-0 break-words text-right text-charcoal">
                       {booking.customerPhone}
                     </dd>
                   </div>

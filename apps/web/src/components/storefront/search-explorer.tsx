@@ -120,6 +120,10 @@ export function SearchExplorer({
   const drawerRef = React.useRef<HTMLDivElement | null>(null);
   const closeDrawerButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const viewModeButtonRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const closeDrawer = React.useCallback(
+    () => setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close")),
+    [],
+  );
 
   const abortRef = React.useRef<AbortController | null>(null);
   const requestIdRef = React.useRef(0);
@@ -163,9 +167,14 @@ export function SearchExplorer({
     };
   }, []);
 
-  const closeDrawer = React.useCallback(() => {
-    setDrawerOpen((open) => nextMobileFiltersOpenState(open, "close"));
-  }, []);
+  React.useEffect(() => {
+    if (!drawerOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [drawerOpen]);
 
   useFocusTrap({
     active: drawerOpen,
@@ -431,9 +440,9 @@ export function SearchExplorer({
     <div className="bg-canvas">
       {/* Calm editorial header */}
       <section className="border-b border-border bg-gradient-to-b from-surface/75 to-canvas">
-        <div className="mx-auto max-w-6xl px-4 pb-8 pt-10 sm:px-6 md:pt-12">
+        <div className="mx-auto max-w-6xl px-4 pb-8 pt-8 sm:px-6 sm:pt-10 md:pt-12">
           <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
                 Live suite-beschikbaarheid
               </p>
@@ -448,12 +457,12 @@ export function SearchExplorer({
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-xs text-ink-muted">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
               <div
                 role="status"
                 aria-live="polite"
                 aria-atomic="true"
-                className="flex items-center gap-3"
+                className="flex flex-wrap items-center gap-3"
               >
                 <span className="font-medium text-charcoal">
                   {loading
@@ -497,11 +506,11 @@ export function SearchExplorer({
               e.preventDefault();
               void runSearch(filters);
             }}
-            className="mt-7 rounded-2xl border border-border-strong/70 bg-surface-elevated p-2 shadow-soft"
+            className="mt-6 rounded-2xl border border-border-strong/70 bg-surface-elevated p-2 shadow-soft sm:mt-7"
           >
             <div className="grid gap-2 md:grid-cols-[1.5fr_1.15fr_0.75fr_0.75fr_0.85fr_auto] md:items-center md:gap-0 md:divide-x md:divide-border">
               {/* Place / postcode */}
-              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze">
+              <div className="min-w-0 rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze">
                 <label
                   htmlFor="search-place"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -514,12 +523,12 @@ export function SearchExplorer({
                   value={filters.q || filters.city}
                   onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
                   placeholder="Stad, regio of postcode"
-                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="mt-0.5 min-h-[36px] w-full min-w-0 rounded bg-transparent text-base text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-[28px] sm:text-sm"
                 />
               </div>
 
               {/* Date + Vandaag quick toggle */}
-              <div className="flex items-center justify-between gap-2 rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
+              <div className="flex min-w-0 items-center justify-between gap-2 rounded-xl border-t border-border/70 px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none md:border-t-0">
                 <div className="min-w-0 flex-1">
                   <label
                     htmlFor="search-date"
@@ -538,7 +547,7 @@ export function SearchExplorer({
                         availableToday: false,
                       })
                     }
-                    className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                    className="mt-0.5 min-h-[36px] w-full min-w-0 rounded bg-transparent text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-[28px] sm:text-sm"
                   />
                 </div>
                 <button
@@ -550,7 +559,7 @@ export function SearchExplorer({
                       date: !filters.availableToday ? todayAmsterdam : "",
                     })
                   }
-                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                  className={`inline-flex min-h-[36px] shrink-0 items-center rounded-full border px-3 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-0 sm:px-2.5 sm:py-1 ${
                     filters.availableToday
                       ? "border-charcoal bg-charcoal text-surface-elevated"
                       : "border-bronze/40 bg-bronze-soft/70 text-bronze-ink hover:border-bronze"
@@ -561,7 +570,7 @@ export function SearchExplorer({
               </div>
 
               {/* Guests */}
-              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
+              <div className="min-w-0 rounded-xl border-t border-border/70 px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none md:border-t-0">
                 <label
                   htmlFor="search-guests"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -572,7 +581,7 @@ export function SearchExplorer({
                   id="search-guests"
                   value={filters.guests}
                   onChange={(e) => applyFilterPatch({ guests: e.target.value })}
-                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="mt-0.5 min-h-[36px] w-full min-w-0 rounded bg-transparent text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-[28px] sm:text-sm"
                 >
                   <option value="">Alle</option>
                   <option value="1">1 gast</option>
@@ -585,7 +594,7 @@ export function SearchExplorer({
               </div>
 
               {/* Duration */}
-              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
+              <div className="min-w-0 rounded-xl border-t border-border/70 px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none md:border-t-0">
                 <label
                   htmlFor="search-duration"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -596,7 +605,7 @@ export function SearchExplorer({
                   id="search-duration"
                   value={filters.durationMins}
                   onChange={(e) => applyFilterPatch({ durationMins: e.target.value })}
-                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="mt-0.5 min-h-[36px] w-full min-w-0 rounded bg-transparent text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-[28px] sm:text-sm"
                 >
                   <option value="">Alle</option>
                   <option value="120">2 uur</option>
@@ -612,7 +621,7 @@ export function SearchExplorer({
               </div>
 
               {/* Budget */}
-              <div className="rounded-xl px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none">
+              <div className="min-w-0 rounded-xl border-t border-border/70 px-3 py-1.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-bronze md:rounded-none md:border-t-0">
                 <label
                   htmlFor="search-budget"
                   className="block text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
@@ -623,7 +632,7 @@ export function SearchExplorer({
                   id="search-budget"
                   value={filters.maxPriceEur}
                   onChange={(e) => applyFilterPatch({ maxPriceEur: e.target.value })}
-                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="mt-0.5 min-h-[36px] w-full min-w-0 rounded bg-transparent text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:min-h-[28px] sm:text-sm"
                 >
                   {BUDGET_PRESETS.map((preset) => (
                     <option key={preset.label} value={preset.value}>
@@ -643,7 +652,7 @@ export function SearchExplorer({
                   type="submit"
                   variant="charcoal"
                   size="md"
-                  className="w-full rounded-xl md:w-auto"
+                  className="min-h-[44px] w-full rounded-xl md:w-auto"
                   disabled={loading}
                 >
                   {loading ? "Zoeken..." : "Zoeken"}
@@ -656,10 +665,10 @@ export function SearchExplorer({
 
       {/* Sticky quiet refinement bar: facilities + sort + view toggle */}
       <div className="sticky top-16 z-20 border-b border-border bg-canvas/95 backdrop-blur-md sm:top-20">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:py-3.5">
           {/* Scrollable facility chips */}
           <div
-            className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0"
+            className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-0.5 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0 lg:pb-0"
             role="group"
             aria-label={filterLabels.facilitiesFilterAria}
           >
@@ -671,7 +680,7 @@ export function SearchExplorer({
                   type="button"
                   aria-pressed={active}
                   onClick={() => toggleFacility(fac.slug)}
-                  className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                  className={`inline-flex min-h-[40px] shrink-0 items-center rounded-full border px-3.5 text-xs font-medium transition-colors lg:min-h-[34px] ${
                     active
                       ? "border-charcoal bg-charcoal text-surface-elevated"
                       : "border-border bg-surface-elevated/80 text-charcoal-soft hover:border-charcoal/50 hover:text-charcoal"
@@ -692,7 +701,7 @@ export function SearchExplorer({
               onClick={() =>
                 setDrawerOpen((open) => nextMobileFiltersOpenState(open, "toggle"))
               }
-              className="inline-flex h-9 items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal transition-colors hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 lg:h-9 lg:min-h-0"
             >
               <span>{filterLabels.filters}</span>
               {activeFilterCount > 0 ? (
@@ -710,7 +719,7 @@ export function SearchExplorer({
                   sort: e.target.value as LocationSortOption,
                 })
               }
-              className="h-9 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+              className="min-h-[44px] rounded-full border border-border-strong bg-surface-elevated px-3.5 text-base font-medium text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:text-xs lg:h-9 lg:min-h-0"
             >
               <option value="recommended">Aanbevolen</option>
               {hasGeoFilter || filters.sort === "distance" ? (
@@ -722,7 +731,7 @@ export function SearchExplorer({
             </select>
 
             <div
-              className="inline-flex rounded-full border border-border-strong bg-surface-elevated p-0.5"
+              className="inline-flex min-h-[44px] rounded-full border border-border-strong bg-surface-elevated p-0.5 lg:min-h-0"
               role="group"
               aria-label={filterLabels.viewModeAria}
             >
@@ -750,7 +759,7 @@ export function SearchExplorer({
                       handleViewModeChange(nextMode);
                       viewModeButtonRefs.current[nextIdx]?.focus();
                     }}
-                    className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 ${
+                    className={`inline-flex min-h-[38px] items-center rounded-full px-3.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 lg:min-h-0 lg:py-1 ${
                       active
                         ? "bg-charcoal text-surface-elevated"
                         : "text-charcoal-soft hover:text-charcoal"
@@ -776,7 +785,8 @@ export function SearchExplorer({
                 key={chip.key}
                 type="button"
                 onClick={chip.onClear}
-                className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs font-medium text-charcoal transition-colors hover:bg-surface-muted"
+                aria-label={`Verwijder filter ${chip.label}`}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-surface px-3 text-xs font-medium text-charcoal transition-colors hover:bg-surface-muted lg:min-h-0 lg:py-1"
               >
                 <span>{chip.label}</span>
                 <span aria-hidden="true" className="text-ink-muted">
@@ -787,7 +797,7 @@ export function SearchExplorer({
             <button
               type="button"
               onClick={handleReset}
-              className="ml-1 text-xs font-medium text-bronze-ink underline-offset-4 hover:underline"
+              className="ml-1 inline-flex min-h-[36px] items-center text-xs font-medium text-bronze-ink underline-offset-4 hover:underline lg:min-h-0"
             >
               {filterLabels.clearAll}
             </button>
@@ -877,22 +887,28 @@ export function SearchExplorer({
         )}
       </div>
 
-      {/* Slide-over filter drawer (calm, zero nested card clutter) */}
+      {/* Mobile bottom-sheet & desktop slide-over "Alle filters" drawer */}
       {drawerOpen ? (
         <div
           id={SEARCH_FILTERS_PANEL_ID}
           ref={drawerRef}
           tabIndex={-1}
-          className="fixed inset-0 z-50 flex justify-end bg-charcoal/40 backdrop-blur-[2px] focus:outline-none"
+          className="fixed inset-0 z-50 flex items-end bg-charcoal/40 outline-none backdrop-blur-[2px] focus:outline-none md:items-stretch md:justify-end"
           role="dialog"
           aria-modal="true"
           aria-label={filterLabels.filtersPanelAria}
           onClick={(e) => {
-            if (e.target === e.currentTarget) closeDrawer();
+            if (e.target === e.currentTarget) {
+              closeDrawer();
+            }
           }}
         >
-          <div className="flex h-full w-full max-w-md flex-col bg-canvas shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border px-6 py-5">
+          <div className="flex max-h-[88dvh] w-full flex-col rounded-t-2xl border-t border-border bg-canvas shadow-2xl md:h-full md:max-h-none md:max-w-md md:rounded-none md:border-l md:border-t-0">
+            <div className="flex justify-center pt-2.5 md:hidden" aria-hidden="true">
+              <span className="h-1 w-10 rounded-full bg-border-strong" />
+            </div>
+
+            <div className="safe-top flex items-center justify-between border-b border-border px-5 py-4 sm:px-6 sm:py-5">
               <div>
                 <h2 className="font-serif text-2xl font-normal text-charcoal">
                   {filterLabels.filters}
@@ -906,13 +922,13 @@ export function SearchExplorer({
                 type="button"
                 onClick={closeDrawer}
                 aria-label={filterLabels.closeFilters}
-                className="rounded-full border border-border-strong px-3 py-1 text-xs font-medium text-charcoal hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-border-strong px-3.5 text-xs font-medium text-charcoal hover:border-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-1 sm:min-h-[36px]"
               >
                 {filterLabels.closeFilters}
               </button>
             </div>
 
-            <div className="flex-1 space-y-6 overflow-y-auto px-6 py-6">
+            <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6 sm:py-6">
               <div className="space-y-2">
                 <Label htmlFor="drawer-q">Plaats, regio of postcode</Label>
                 <Input
@@ -927,7 +943,7 @@ export function SearchExplorer({
                       key={city}
                       type="button"
                       onClick={() => setFilters({ ...filters, q: city, city })}
-                      className="rounded-full border border-border bg-surface/60 px-2.5 py-1 text-[11px] text-charcoal-soft hover:border-charcoal hover:text-charcoal"
+                      className="inline-flex min-h-[36px] items-center rounded-full border border-border bg-surface/60 px-3 text-[11px] text-charcoal-soft hover:border-charcoal hover:text-charcoal sm:min-h-0 sm:px-2.5 sm:py-1"
                     >
                       {city}
                     </button>
@@ -952,7 +968,7 @@ export function SearchExplorer({
                 />
                 <label
                   htmlFor="drawer-available-today"
-                  className="flex cursor-pointer items-center gap-2.5 rounded-md pt-1 text-sm text-charcoal focus-within:ring-2 focus-within:ring-bronze"
+                  className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-md pt-1 text-sm text-charcoal focus-within:ring-2 focus-within:ring-bronze"
                 >
                   <input
                     id="drawer-available-today"
@@ -969,20 +985,20 @@ export function SearchExplorer({
                             : filters.date,
                       })
                     }
-                    className="h-4 w-4 accent-[var(--ps-bronze)] focus-visible:outline-none"
+                    className="h-5 w-5 shrink-0 accent-[var(--ps-bronze)] focus-visible:outline-none sm:h-4 sm:w-4"
                   />
                   <span>Alleen vandaag beschikbare suites tonen</span>
                 </label>
               </div>
 
               <div className="grid grid-cols-2 gap-4 border-t border-border pt-5">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="drawer-guests">Aantal gasten</Label>
                   <select
                     id="drawer-guests"
                     value={filters.guests}
                     onChange={(e) => setFilters({ ...filters, guests: e.target.value })}
-                    className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-3 text-sm text-charcoal"
+                    className="flex h-11 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-3 text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:h-10 sm:text-sm"
                   >
                     <option value="">Alle</option>
                     <option value="1">1 gast</option>
@@ -994,13 +1010,13 @@ export function SearchExplorer({
                   </select>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="drawer-duration">Verblijfsduur</Label>
                   <select
                     id="drawer-duration"
                     value={filters.durationMins}
                     onChange={(e) => setFilters({ ...filters, durationMins: e.target.value })}
-                    className="flex h-10 w-full rounded-md border border-border-strong bg-surface-elevated px-3 text-sm text-charcoal"
+                    className="flex h-11 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-3 text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:h-10 sm:text-sm"
                   >
                     <option value="">Alle</option>
                     <option value="120">2 uur</option>
@@ -1017,11 +1033,12 @@ export function SearchExplorer({
               </div>
 
               <div className="grid grid-cols-2 gap-4 border-t border-border pt-5">
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="drawer-min-price">Minimum prijs (€)</Label>
                   <Input
                     id="drawer-min-price"
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     step={1}
                     value={filters.minPriceEur}
@@ -1029,11 +1046,12 @@ export function SearchExplorer({
                     placeholder="Bijv. 80"
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div className="min-w-0 space-y-1.5">
                   <Label htmlFor="drawer-max-price">Maximum prijs (€)</Label>
                   <Input
                     id="drawer-max-price"
                     type="number"
+                    inputMode="numeric"
                     min={0}
                     step={1}
                     value={filters.maxPriceEur}
@@ -1067,7 +1085,7 @@ export function SearchExplorer({
                               : [...filters.facilities, fac.slug],
                           })
                         }
-                        className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                        className={`inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-xs font-medium transition-colors sm:min-h-[34px] ${
                           active
                             ? "border-charcoal bg-charcoal text-surface-elevated"
                             : "border-border bg-surface-elevated text-charcoal-soft hover:border-charcoal"
@@ -1081,20 +1099,21 @@ export function SearchExplorer({
               </fieldset>
             </div>
 
-            <div className="flex items-center justify-between gap-3 border-t border-border bg-surface/50 px-6 py-4">
+            <div className="safe-bottom-bar flex items-center justify-between gap-3 border-t border-border bg-surface/50 px-5 pt-3.5 sm:px-6 sm:pt-4">
               <button
                 type="button"
                 onClick={() => {
                   handleReset();
                   setDrawerOpen((open) => nextMobileFiltersOpenState(open, "reset"));
                 }}
-                className="text-xs font-medium text-ink-muted underline-offset-4 hover:text-charcoal hover:underline"
+                className="inline-flex min-h-[44px] items-center text-xs font-medium text-ink-muted underline-offset-4 hover:text-charcoal hover:underline"
               >
                 {filterLabels.clearAll}
               </button>
               <Button
                 type="button"
                 variant="charcoal"
+                className="min-h-[44px]"
                 onClick={() => {
                   void runSearch(filters);
                   setDrawerOpen((open) => nextMobileFiltersOpenState(open, "apply"));
