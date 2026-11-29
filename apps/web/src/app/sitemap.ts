@@ -45,7 +45,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   try {
     const locations = await prisma.location.findMany({
-      where: { status: "ACTIVE" },
+      where: {
+        status: "ACTIVE",
+        partnerOrg: { status: "ACTIVE" },
+        suites: { some: { status: "ACTIVE" } },
+      },
       select: { slug: true, updatedAt: true },
       take: 500,
     });

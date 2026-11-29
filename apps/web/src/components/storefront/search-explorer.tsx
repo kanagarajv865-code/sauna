@@ -18,11 +18,16 @@ import {
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
 import {
+  buildSearchQueryParams,
   FACILITY_OPTIONS,
-  formatDurationLabel,
+  formatDutchDuration,
   formatShortDutchDate,
   getFacilityLabel,
+  isValidLocalDateString,
+  type LocationSortOption,
   type PublicLocationCard,
+  type SearchExplorerInitialState,
+  type SearchViewMode,
 } from "@/lib/storefront-shared";
 import {
   DEFAULT_SEARCH_FILTER_LABELS,
@@ -33,17 +38,7 @@ import {
   type SearchFilterToggleLabels,
 } from "@/lib/search-filter-utils";
 
-export interface SearchExplorerInitialState {
-  q: string;
-  city: string;
-  date: string;
-  durationMins: string;
-  guests: string;
-  maxPriceEur: string;
-  facilities: string[];
-  availableToday: boolean;
-  sort: "recommended" | "price_asc" | "price_desc" | "rating";
-}
+export type { SearchExplorerInitialState };
 
 const BUDGET_PRESETS = [
   { value: "", label: "Alle budgetten" },
@@ -55,16 +50,35 @@ const BUDGET_PRESETS = [
 
 const QUICK_CITIES = ["Utrecht", "Amsterdam", "Rotterdam", "Eindhoven"] as const;
 
+function pickDefaultMapSlug(
+  list: readonly PublicLocationCard[],
+  previous: string | null,
+): string | null {
+  if (previous && list.some((l) => l.slug === previous)) {
+    return previous;
+  }
+  const firstMapped = list.find(
+    (l) =>
+      l.latitude !== null &&
+      l.longitude !== null &&
+      Number.isFinite(l.latitude) &&
+      Number.isFinite(l.longitude),
+  );
+  return firstMapped?.slug ?? list[0]?.slug ?? null;
+}
+
 export function SearchExplorer({
   initialLocations,
   initialEffectiveDate,
   initialFilters,
+  initialViewMode = "list",
   todayAmsterdam,
   filterLabels = DEFAULT_SEARCH_FILTER_LABELS,
 }: {
   initialLocations: PublicLocationCard[];
   initialEffectiveDate: string | null;
   initialFilters: SearchExplorerInitialState;
+  initialViewMode?: SearchViewMode;
   todayAmsterdam: string;
   filterLabels?: SearchFilterToggleLabels;
 }) {
@@ -73,15 +87,57 @@ export function SearchExplorer({
   const [filters, setFilters] = React.useState<SearchExplorerInitialState>(initialFilters);
   const [locations, setLocations] = React.useState<PublicLocationCard[]>(initialLocations);
   const [effectiveDate, setEffectiveDate] = React.useState<string | null>(initialEffectiveDate);
-  const [viewMode, setViewMode] = React.useState<"list" | "map">("list");
-  const [selectedMapSlug, setSelectedMapSlug] = React.useState<string | null>(
-    initialLocations[0]?.slug ?? null,
+  const [viewMode, setViewMode] = React.useState<SearchViewMode>(initialViewMode);
+  const [selectedMapSlug, setSelectedMapSlug] = React.useState<string | null>(() =>
+    pickDefaultMapSlug(initialLocations, null),
   );
   const [hoveredSlug, setHoveredSlug] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+
+  const abortRef = React.useRef<AbortController | null>(null);
+  const requestIdRef = React.useRef(0);
+  const filtersRef = React.useRef(filters);
+  filtersRef.current = filters;
+  const viewModeRef = React.useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const lastPushedUrlRef = React.useRef<string | null>(null);
+
+  // Sync local state when Next.js delivers updated props from external navigation or Back/Forward.
+  const initialFiltersKey = JSON.stringify(initialFilters);
+  React.useEffect(() => {
+    const incomingParams = buildSearchQueryParams(initialFilters, {
+      includeView: true,
+      viewMode: initialViewMode,
+    });
+    const incomingQs = incomingParams.toString();
+    const incomingUrl = incomingQs ? `/zoeken?${incomingQs}` : "/zoeken";
+
+    if (lastPushedUrlRef.current === incomingUrl) {
+      lastPushedUrlRef.current = null;
+      return;
+    }
+
+    abortRef.current?.abort();
+    abortRef.current = null;
+    requestIdRef.current += 1;
+    setLoading(false);
+    setError(null);
+    setErrorKind(null);
+    setFilters(initialFilters);
+    setLocations(initialLocations);
+    setEffectiveDate(initialEffectiveDate);
+    setViewMode(initialViewMode);
+    setSelectedMapSlug((prev) => pickDefaultMapSlug(initialLocations, prev));
+  }, [initialFiltersKey, initialViewMode, initialEffectiveDate, initialLocations]);
+
+  React.useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   React.useEffect(() => {
     if (!drawerOpen) return;
@@ -93,45 +149,39 @@ export function SearchExplorer({
   }, [drawerOpen]);
 
   const runSearch = React.useCallback(
-    async (next: SearchExplorerInitialState) => {
+    async (next: SearchExplorerInitialState, nextView: SearchViewMode = viewModeRef.current) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const reqId = ++requestIdRef.current;
+
       setLoading(true);
       setError(null);
       setErrorKind(null);
-      const params = new URLSearchParams();
-      if (next.q.trim()) params.set("q", next.q.trim());
-      if (next.city.trim()) params.set("city", next.city.trim());
-      if (next.availableToday) {
-        params.set("available_today", "true");
-      } else if (next.date) {
-        params.set("date", next.date);
-      }
-      if (next.durationMins) params.set("duration_mins", next.durationMins);
-      if (next.guests) params.set("guests", next.guests);
-      if (next.maxPriceEur) {
-        const cents = Math.round(Number(next.maxPriceEur) * 100);
-        if (Number.isFinite(cents) && cents > 0) {
-          params.set("max_price_cents", String(cents));
-        }
-      }
-      if (next.facilities.length > 0) {
-        params.set("facilities", next.facilities.join(","));
-      }
-      if (next.sort && next.sort !== "recommended") {
-        params.set("sort", next.sort);
-      }
 
-      const qs = params.toString();
-      router.replace(qs ? `/zoeken?${qs}` : "/zoeken", { scroll: false });
+      const apiParams = buildSearchQueryParams(next);
+      const urlParams = buildSearchQueryParams(next, {
+        includeView: true,
+        viewMode: nextView,
+      });
+      const apiQs = apiParams.toString();
+      const urlQs = urlParams.toString();
+      const targetUrl = urlQs ? `/zoeken?${urlQs}` : "/zoeken";
+
+      lastPushedUrlRef.current = targetUrl;
+      router.replace(targetUrl, { scroll: false });
 
       try {
-        const res = await fetch(`/api/v1/locations${qs ? `?${qs}` : ""}`, {
+        const res = await fetch(`/api/v1/locations${apiQs ? `?${apiQs}` : ""}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
         const json = (await res.json().catch(() => ({}))) as {
           locations?: PublicLocationCard[];
           effectiveDate?: string | null;
           error?: { message?: string };
         };
+        if (reqId !== requestIdRef.current) return;
         if (!res.ok) {
           const kind = classifyApiError({
             status: res.status,
@@ -144,10 +194,9 @@ export function SearchExplorer({
         const nextList = json.locations ?? [];
         setLocations(nextList);
         setEffectiveDate(json.effectiveDate ?? null);
-        setSelectedMapSlug((prev) =>
-          nextList.some((l) => l.slug === prev) ? prev : (nextList[0]?.slug ?? null),
-        );
+        setSelectedMapSlug((prev) => pickDefaultMapSlug(nextList, prev));
       } catch (err) {
+        if (controller.signal.aborted || reqId !== requestIdRef.current) return;
         const kind = classifyApiError({
           error: err,
           isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -155,24 +204,39 @@ export function SearchExplorer({
         setErrorKind(kind);
         setError(err instanceof Error ? err.message : "Zoeken mislukt.");
       } finally {
-        setLoading(false);
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [router],
   );
 
   function applyFilterPatch(patch: Partial<SearchExplorerInitialState>) {
-    const next: SearchExplorerInitialState = { ...filters, ...patch };
+    const next: SearchExplorerInitialState = { ...filtersRef.current, ...patch };
     setFilters(next);
     void runSearch(next);
   }
 
+  function handleViewModeChange(nextView: SearchViewMode) {
+    setViewMode(nextView);
+    const urlParams = buildSearchQueryParams(filtersRef.current, {
+      includeView: true,
+      viewMode: nextView,
+    });
+    const urlQs = urlParams.toString();
+    const targetUrl = urlQs ? `/zoeken?${urlQs}` : "/zoeken";
+    lastPushedUrlRef.current = targetUrl;
+    router.replace(targetUrl, { scroll: false });
+  }
+
   function toggleFacility(slug: string) {
-    const exists = filters.facilities.includes(slug);
+    const current = filtersRef.current;
+    const exists = current.facilities.includes(slug);
     applyFilterPatch({
       facilities: exists
-        ? filters.facilities.filter((f) => f !== slug)
-        : [...filters.facilities, slug],
+        ? current.facilities.filter((f) => f !== slug)
+        : [...current.facilities, slug],
     });
   }
 
@@ -183,14 +247,20 @@ export function SearchExplorer({
       date: "",
       durationMins: "",
       guests: "",
+      minPriceEur: "",
       maxPriceEur: "",
       facilities: [],
       availableToday: false,
       sort: "recommended",
+      lat: "",
+      lng: "",
+      radiusKm: "",
     };
     setFilters(clean);
     void runSearch(clean);
   }
+
+  const hasGeoFilter = Boolean(filters.lat && filters.lng);
 
   // Active filter chips for clear single-click dismissal
   const activeChips: Array<{ key: string; label: string; onClear: () => void }> = [];
@@ -200,6 +270,19 @@ export function SearchExplorer({
       key: "place",
       label,
       onClear: () => applyFilterPatch({ q: "", city: "" }),
+    });
+  }
+  if (hasGeoFilter) {
+    activeChips.push({
+      key: "geo",
+      label: `Binnen ${filters.radiusKm || "35"} km van geselecteerde regio`,
+      onClear: () =>
+        applyFilterPatch({
+          lat: "",
+          lng: "",
+          radiusKm: "",
+          sort: filters.sort === "distance" ? "recommended" : filters.sort,
+        }),
     });
   }
   if (filters.availableToday) {
@@ -225,8 +308,15 @@ export function SearchExplorer({
   if (filters.durationMins) {
     activeChips.push({
       key: "duration",
-      label: formatDurationLabel(Number(filters.durationMins)),
+      label: formatDutchDuration(Number(filters.durationMins)),
       onClear: () => applyFilterPatch({ durationMins: "" }),
+    });
+  }
+  if (filters.minPriceEur) {
+    activeChips.push({
+      key: "min-budget",
+      label: `Vanaf € ${filters.minPriceEur}`,
+      onClear: () => applyFilterPatch({ minPriceEur: "" }),
     });
   }
   if (filters.maxPriceEur) {
@@ -257,10 +347,14 @@ export function SearchExplorer({
       date: todayAmsterdam,
       durationMins: "",
       guests: "",
+      minPriceEur: "",
       maxPriceEur: "",
       facilities: [],
       availableToday: true,
-      sort: filters.sort,
+      sort: filters.sort === "distance" ? "recommended" : filters.sort,
+      lat: "",
+      lng: "",
+      radiusKm: "",
     };
     setFilters(next);
     void runSearch(next);
@@ -277,7 +371,9 @@ export function SearchExplorer({
 
   function buildLocationHref(slug: string, time?: string): string {
     const params = new URLSearchParams();
-    if (effectiveDate) params.set("date", effectiveDate);
+    if (effectiveDate && isValidLocalDateString(effectiveDate)) {
+      params.set("date", effectiveDate);
+    }
     if (filters.guests) params.set("guests", filters.guests);
     if (filters.durationMins) params.set("duration_mins", filters.durationMins);
     if (time) params.set("time", time);
@@ -359,10 +455,10 @@ export function SearchExplorer({
                 <input
                   id="search-place"
                   type="text"
-                  value={filters.q}
+                  value={filters.q || filters.city}
                   onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
                   placeholder="Stad, regio of postcode"
-                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal placeholder:text-ink-muted/70 focus:outline-none"
+                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal placeholder:text-ink-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 />
               </div>
 
@@ -386,7 +482,7 @@ export function SearchExplorer({
                         availableToday: false,
                       })
                     }
-                    className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                    className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                   />
                 </div>
                 <button
@@ -398,7 +494,7 @@ export function SearchExplorer({
                       date: !filters.availableToday ? todayAmsterdam : "",
                     })
                   }
-                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                     filters.availableToday
                       ? "border-charcoal bg-charcoal text-surface-elevated"
                       : "border-bronze/40 bg-bronze-soft/70 text-bronze-ink hover:border-bronze"
@@ -420,7 +516,7 @@ export function SearchExplorer({
                   id="search-guests"
                   value={filters.guests}
                   onChange={(e) => applyFilterPatch({ guests: e.target.value })}
-                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 >
                   <option value="">Alle</option>
                   <option value="1">1 gast</option>
@@ -444,12 +540,18 @@ export function SearchExplorer({
                   id="search-duration"
                   value={filters.durationMins}
                   onChange={(e) => applyFilterPatch({ durationMins: e.target.value })}
-                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 >
                   <option value="">Alle</option>
                   <option value="120">2 uur</option>
                   <option value="180">3 uur</option>
                   <option value="240">4 uur</option>
+                  {filters.durationMins &&
+                  !["120", "180", "240"].includes(filters.durationMins) ? (
+                    <option value={filters.durationMins}>
+                      {formatDutchDuration(Number(filters.durationMins))}
+                    </option>
+                  ) : null}
                 </select>
               </div>
 
@@ -465,7 +567,7 @@ export function SearchExplorer({
                   id="search-budget"
                   value={filters.maxPriceEur}
                   onChange={(e) => applyFilterPatch({ maxPriceEur: e.target.value })}
-                  className="mt-0.5 w-full bg-transparent text-sm text-charcoal focus:outline-none"
+                  className="mt-0.5 w-full rounded bg-transparent text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
                 >
                   {BUDGET_PRESETS.map((preset) => (
                     <option key={preset.label} value={preset.value}>
@@ -548,12 +650,15 @@ export function SearchExplorer({
               value={filters.sort}
               onChange={(e) =>
                 applyFilterPatch({
-                  sort: e.target.value as SearchExplorerInitialState["sort"],
+                  sort: e.target.value as LocationSortOption,
                 })
               }
               className="h-9 rounded-full border border-border-strong bg-surface-elevated px-3.5 text-xs font-medium text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
             >
               <option value="recommended">Aanbevolen</option>
+              {hasGeoFilter || filters.sort === "distance" ? (
+                <option value="distance">Afstand: dichtstbij</option>
+              ) : null}
               <option value="price_asc">Prijs: laag → hoog</option>
               <option value="price_desc">Prijs: hoog → laag</option>
               <option value="rating">Best beoordeeld</option>
@@ -567,7 +672,7 @@ export function SearchExplorer({
               <button
                 type="button"
                 aria-pressed={viewMode === "list"}
-                onClick={() => setViewMode("list")}
+                onClick={() => handleViewModeChange("list")}
                 className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === "list"
                     ? "bg-charcoal text-surface-elevated"
@@ -579,7 +684,7 @@ export function SearchExplorer({
               <button
                 type="button"
                 aria-pressed={viewMode === "map"}
-                onClick={() => setViewMode("map")}
+                onClick={() => handleViewModeChange("map")}
                 className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors ${
                   viewMode === "map"
                     ? "bg-charcoal text-surface-elevated"
@@ -744,7 +849,7 @@ export function SearchExplorer({
                 <Label htmlFor="drawer-q">Plaats, regio of postcode</Label>
                 <Input
                   id="drawer-q"
-                  value={filters.q}
+                  value={filters.q || filters.city}
                   onChange={(e) => setFilters({ ...filters, q: e.target.value, city: "" })}
                   placeholder="Bijv. Utrecht, 1017, Eindhoven"
                 />
@@ -825,21 +930,41 @@ export function SearchExplorer({
                     <option value="120">2 uur</option>
                     <option value="180">3 uur</option>
                     <option value="240">4 uur</option>
+                    {filters.durationMins &&
+                    !["120", "180", "240"].includes(filters.durationMins) ? (
+                      <option value={filters.durationMins}>
+                        {formatDutchDuration(Number(filters.durationMins))}
+                      </option>
+                    ) : null}
                   </select>
                 </div>
               </div>
 
-              <div className="space-y-2 border-t border-border pt-5">
-                <Label htmlFor="drawer-max-price">Maximum all-in prijs (€)</Label>
-                <Input
-                  id="drawer-max-price"
-                  type="number"
-                  min={50}
-                  step={10}
-                  value={filters.maxPriceEur}
-                  onChange={(e) => setFilters({ ...filters, maxPriceEur: e.target.value })}
-                  placeholder="Bijv. 150"
-                />
+              <div className="grid grid-cols-2 gap-4 border-t border-border pt-5">
+                <div className="space-y-1.5">
+                  <Label htmlFor="drawer-min-price">Minimum prijs (€)</Label>
+                  <Input
+                    id="drawer-min-price"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={filters.minPriceEur}
+                    onChange={(e) => setFilters({ ...filters, minPriceEur: e.target.value })}
+                    placeholder="Bijv. 80"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="drawer-max-price">Maximum prijs (€)</Label>
+                  <Input
+                    id="drawer-max-price"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={filters.maxPriceEur}
+                    onChange={(e) => setFilters({ ...filters, maxPriceEur: e.target.value })}
+                    placeholder="Bijv. 150"
+                  />
+                </div>
               </div>
 
               <div className="space-y-3 border-t border-border pt-5">

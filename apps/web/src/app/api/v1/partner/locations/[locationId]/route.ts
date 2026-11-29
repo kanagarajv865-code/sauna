@@ -107,12 +107,20 @@ export async function PATCH(
 
       const lat = d.latitude !== undefined ? d.latitude : existing.latitude;
       const lng = d.longitude !== undefined ? d.longitude : existing.longitude;
-      if (lat !== null && lng !== null && (d.latitude !== undefined || d.longitude !== undefined)) {
-        await tx.$executeRaw`
-          UPDATE "locations"
-          SET "geo_point" = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
-          WHERE "id" = ${loc.id}
-        `;
+      if (d.latitude !== undefined || d.longitude !== undefined) {
+        if (lat !== null && lng !== null) {
+          await tx.$executeRaw`
+            UPDATE "locations"
+            SET "geo_point" = ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography
+            WHERE "id" = ${loc.id}
+          `;
+        } else {
+          await tx.$executeRaw`
+            UPDATE "locations"
+            SET "geo_point" = NULL
+            WHERE "id" = ${loc.id}
+          `;
+        }
       }
 
       await tx.auditLog.create({

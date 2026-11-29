@@ -3,11 +3,14 @@ import { getSuiteAvailability } from "@privesauna/booking-engine";
 import { ApiError } from "@privesauna/shared";
 import { runApiHandler } from "@/lib/rbac";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { isValidLocalDateString } from "@/lib/storefront-shared";
 
 export const dynamic = "force-dynamic";
 
 const querySchema = z.object({
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum moet formaat YYYY-MM-DD hebben."),
+  date: z
+    .string()
+    .refine(isValidLocalDateString, "Datum moet een geldige kalenderdatum (YYYY-MM-DD) zijn."),
   duration_mins: z.coerce.number().int().min(30).max(1440).optional(),
 });
 

@@ -91,6 +91,7 @@ export default async function RegionLandingPage({
       lat: region.lat,
       lng: region.lng,
       radiusKm: region.radiusKm,
+      sort: "distance",
     }),
   ]);
 
@@ -210,7 +211,7 @@ export default async function RegionLandingPage({
 
             <div className="ps-reveal ps-reveal-delay-3 mt-7 flex flex-wrap items-center gap-3">
               <Link
-                href={`/zoeken?q=${regionQueryParam}&available_today=true`}
+                href={`/zoeken?lat=${region.lat}&lng=${region.lng}&radius_km=${region.radiusKm}&sort=distance&available_today=true`}
                 className="inline-flex h-11 items-center gap-2.5 rounded-lg bg-bronze px-5 text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-[#805e38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
               >
                 <span className="ps-live-dot text-[#7db592]" aria-hidden="true" />
@@ -218,7 +219,7 @@ export default async function RegionLandingPage({
               </Link>
 
               <Link
-                href={`/zoeken?q=${regionQueryParam}`}
+                href={`/zoeken?lat=${region.lat}&lng=${region.lng}&radius_km=${region.radiusKm}&sort=distance&view=map`}
                 className="group inline-flex h-11 items-center gap-2 rounded-lg border border-[#faf8f4]/25 bg-[#faf8f4]/[0.07] px-5 text-sm font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:border-[#e5d5be]/60 hover:bg-[#faf8f4]/15"
               >
                 <span>{t("heroExploreMap")}</span>

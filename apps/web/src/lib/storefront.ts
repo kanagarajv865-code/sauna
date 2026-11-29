@@ -3,12 +3,19 @@ import { prisma, type Prisma } from "@privesauna/db";
 import { EUROPE_AMSTERDAM_TZ, utcToLocalDateString } from "@privesauna/shared";
 import {
   CANCELLATION_POLICY_SUMMARY,
+  DEFAULT_GEO_RADIUS_KM,
   FACILITY_OPTIONS,
   formatDepositLabel,
   formatDurationLabel,
   formatShortDutchDate,
   getFacilityLabel,
+  isValidLocalDateString,
+  matchFacilitySlugsByTerm,
+  normalizeDutchPostcodeTerms,
   pickPreviewSlots,
+  resolveSuiteEffectiveFacilities,
+  resolveSuiteMatchingPricing,
+  sortPublicLocationCards,
   type FacilityOption,
   type LocationSearchFilters,
   type PublicLocationCard,
@@ -39,31 +46,59 @@ export async function searchPublicLocations(
 }> {
   const effectiveDate = filters.availableToday
     ? utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ)
-    : filters.date ?? null;
+    : filters.date && isValidLocalDateString(filters.date)
+      ? filters.date
+      : null;
+
+  if (
+    filters.minPriceCents !== undefined &&
+    filters.maxPriceCents !== undefined &&
+    filters.minPriceCents > filters.maxPriceCents
+  ) {
+    return { locations: [], totalCount: 0, effectiveDate };
+  }
 
   let geoDistances: Map<string, number> | null = null;
-  if (
-    filters.lat !== undefined &&
-    filters.lng !== undefined &&
-    filters.radiusKm !== undefined
-  ) {
-    const radiusMeters = filters.radiusKm * 1000;
+  if (filters.lat !== undefined && filters.lng !== undefined) {
+    const radiusKm = filters.radiusKm ?? DEFAULT_GEO_RADIUS_KM;
+    const radiusMeters = radiusKm * 1000;
     const rows = await prisma.$queryRaw<Array<{ id: string; distance_m: number }>>`
-      SELECT id,
+      SELECT l.id,
              ST_Distance(
-               geo_point,
+               COALESCE(
+                 l.geo_point,
+                 ST_SetSRID(ST_MakePoint(l.longitude, l.latitude), 4326)::geography
+               ),
                ST_SetSRID(ST_MakePoint(${filters.lng}, ${filters.lat}), 4326)::geography
              ) AS distance_m
-      FROM locations
-      WHERE status = 'ACTIVE'
-        AND geo_point IS NOT NULL
-        AND ST_DWithin(
-          geo_point,
-          ST_SetSRID(ST_MakePoint(${filters.lng}, ${filters.lat}), 4326)::geography,
-          ${radiusMeters}
+      FROM locations l
+      INNER JOIN partner_organizations p ON p.id = l.partner_org_id
+      WHERE l.status = 'ACTIVE'
+        AND p.status = 'ACTIVE'
+        AND (
+          (
+            l.geo_point IS NOT NULL
+            AND ST_DWithin(
+              l.geo_point,
+              ST_SetSRID(ST_MakePoint(${filters.lng}, ${filters.lat}), 4326)::geography,
+              ${radiusMeters}
+            )
+          )
+          OR (
+            l.geo_point IS NULL
+            AND l.latitude IS NOT NULL
+            AND l.longitude IS NOT NULL
+            AND ST_DWithin(
+              ST_SetSRID(ST_MakePoint(l.longitude, l.latitude), 4326)::geography,
+              ST_SetSRID(ST_MakePoint(${filters.lng}, ${filters.lat}), 4326)::geography,
+              ${radiusMeters}
+            )
+          )
         )
     `;
-    geoDistances = new Map(rows.map((row) => [row.id, Math.round(row.distance_m / 100) / 10]));
+    geoDistances = new Map(
+      rows.map((row) => [row.id, Math.round(Number(row.distance_m) / 100) / 10]),
+    );
     if (geoDistances.size === 0) {
       return { locations: [], effectiveDate, totalCount: 0 };
     }
@@ -71,6 +106,7 @@ export async function searchPublicLocations(
 
   const where: Prisma.LocationWhereInput = {
     status: "ACTIVE",
+    partnerOrg: { status: "ACTIVE" },
     suites: { some: { status: "ACTIVE" } },
   };
 
@@ -82,19 +118,77 @@ export async function searchPublicLocations(
     where.city = { equals: filters.city.trim(), mode: "insensitive" };
   }
 
+  const andClauses: Prisma.LocationWhereInput[] = [];
+
   if (filters.q?.trim()) {
     const term = filters.q.trim();
-    where.OR = [
+    const postcodeVariants = normalizeDutchPostcodeTerms(term);
+    const matchedFacilities = matchFacilitySlugsByTerm(term);
+
+    const orClauses: Prisma.LocationWhereInput[] = [
       { name: { contains: term, mode: "insensitive" } },
       { city: { contains: term, mode: "insensitive" } },
       { province: { contains: term, mode: "insensitive" } },
       { postcode: { contains: term, mode: "insensitive" } },
       { summary: { contains: term, mode: "insensitive" } },
+      { description: { contains: term, mode: "insensitive" } },
+      {
+        suites: {
+          some: {
+            status: "ACTIVE",
+            OR: [
+              { name: { contains: term, mode: "insensitive" } },
+              { description: { contains: term, mode: "insensitive" } },
+            ],
+          },
+        },
+      },
     ];
+
+    for (const pc of postcodeVariants) {
+      orClauses.push({ postcode: { contains: pc, mode: "insensitive" } });
+    }
+
+    if (matchedFacilities.length > 0) {
+      orClauses.push({ facilities: { hasSome: matchedFacilities } });
+      orClauses.push({
+        suites: {
+          some: {
+            status: "ACTIVE",
+            facilities: { hasSome: matchedFacilities },
+          },
+        },
+      });
+    }
+
+    andClauses.push({ OR: orClauses });
   }
 
-  if (filters.facilities && filters.facilities.length > 0) {
-    where.facilities = { hasEvery: filters.facilities };
+  const requestedFacilities =
+    filters.facilities
+      ?.map((f) => f.trim().toLowerCase())
+      .filter(Boolean) ?? [];
+
+  if (requestedFacilities.length > 0) {
+    for (const fac of requestedFacilities) {
+      andClauses.push({
+        OR: [
+          { facilities: { has: fac } },
+          {
+            suites: {
+              some: {
+                status: "ACTIVE",
+                facilities: { has: fac },
+              },
+            },
+          },
+        ],
+      });
+    }
+  }
+
+  if (andClauses.length > 0) {
+    where.AND = andClauses;
   }
 
   const rawLocations = await prisma.location.findMany({
@@ -116,100 +210,127 @@ export async function searchPublicLocations(
   const cards: PublicLocationCard[] = [];
 
   for (const loc of rawLocations) {
-    const eligibleSuites = loc.suites.filter((suite) => {
-      if (filters.guests !== undefined) {
-        if (filters.guests < suite.minGuests || filters.guests > suite.maxGuests) {
-          return false;
-        }
-      }
-      if (filters.durationMins !== undefined) {
-        const hasOption =
-          suite.durationOptions.length > 0
-            ? suite.durationOptions.some((o) => o.durationMins === filters.durationMins)
-            : filters.durationMins >= suite.minDurationMins &&
-              filters.durationMins <= suite.maxDurationMins;
-        if (!hasOption) return false;
-      }
-      return true;
-    });
+    const eligibleEntries: Array<{
+      suite: (typeof loc.suites)[number];
+      effectivePriceCents: number;
+      matchedDurationMins: number;
+      effectiveFacilities: Set<string>;
+    }> = [];
 
-    if (eligibleSuites.length === 0) continue;
+    for (const suite of loc.suites) {
+      const effectiveFacilities = resolveSuiteEffectiveFacilities(
+        loc.facilities,
+        loc.suites,
+        suite,
+      );
 
-    let minPriceCents = Number.POSITIVE_INFINITY;
-    let minDurationMins = filters.durationMins ?? 120;
-    let includedGuests = 2;
-
-    for (const suite of eligibleSuites) {
-      let suitePrice = suite.basePriceCents;
-      let suiteDuration = suite.minDurationMins;
-      let suiteIncluded = suite.includedGuests;
-
-      if (filters.durationMins !== undefined) {
-        const opt = suite.durationOptions.find((o) => o.durationMins === filters.durationMins);
-        if (opt) {
-          suitePrice = opt.priceCents;
-          suiteDuration = opt.durationMins;
-          suiteIncluded = opt.includedGuests;
-        } else {
-          suiteDuration = filters.durationMins;
-        }
-      } else if (suite.durationOptions.length > 0) {
-        const cheapest = suite.durationOptions.reduce((best, cur) =>
-          cur.priceCents < best.priceCents ? cur : best,
-        );
-        suitePrice = cheapest.priceCents;
-        suiteDuration = cheapest.durationMins;
-        suiteIncluded = cheapest.includedGuests;
+      if (
+        requestedFacilities.length > 0 &&
+        !requestedFacilities.every((fac) => effectiveFacilities.has(fac))
+      ) {
+        continue;
       }
 
-      if (suitePrice < minPriceCents) {
-        minPriceCents = suitePrice;
-        minDurationMins = suiteDuration;
-        includedGuests = suiteIncluded;
+      const priceMatch = resolveSuiteMatchingPricing(suite, {
+        ...(filters.durationMins !== undefined ? { durationMins: filters.durationMins } : {}),
+        ...(filters.guests !== undefined ? { guests: filters.guests } : {}),
+        ...(filters.minPriceCents !== undefined ? { minPriceCents: filters.minPriceCents } : {}),
+        ...(filters.maxPriceCents !== undefined ? { maxPriceCents: filters.maxPriceCents } : {}),
+      });
+
+      if (priceMatch === null) {
+        continue;
       }
+
+      eligibleEntries.push({
+        suite,
+        effectivePriceCents: priceMatch.priceCents,
+        matchedDurationMins: priceMatch.durationMins,
+        effectiveFacilities,
+      });
     }
 
-    if (filters.minPriceCents !== undefined && minPriceCents < filters.minPriceCents) {
-      continue;
-    }
-    if (filters.maxPriceCents !== undefined && minPriceCents > filters.maxPriceCents) {
-      continue;
-    }
+    if (eligibleEntries.length === 0) continue;
 
+    let finalEntries = eligibleEntries;
     let availableSlotCount: number | null = null;
     let earliestSlotTime: string | null = null;
     let previewSlots: string[] = [];
 
     if (effectiveDate) {
+      const hasPriceBound =
+        filters.minPriceCents !== undefined || filters.maxPriceCents !== undefined;
       const checks = await Promise.all(
-        eligibleSuites.map((suite) =>
-          getSuiteAvailability({
-            suiteId: suite.id,
+        eligibleEntries.map((entry) => {
+          const durationForAvailability =
+            filters.durationMins ?? (hasPriceBound ? entry.matchedDurationMins : undefined);
+          return getSuiteAvailability({
+            suiteId: entry.suite.id,
             localDate: effectiveDate,
-            ...(filters.durationMins !== undefined ? { durationMins: filters.durationMins } : {}),
-          }),
-        ),
+            ...(durationForAvailability !== undefined
+              ? { durationMins: durationForAvailability }
+              : {}),
+          });
+        }),
       );
+
+      const bookableEntries: typeof eligibleEntries = [];
       let slots = 0;
-      let earliest: string | null = null;
+      let earliestStartUtc: string | null = null;
+      let earliestLocal: string | null = null;
       const allStartTimes: string[] = [];
-      for (const avail of checks) {
-        if (!avail.bookable) continue;
+
+      for (let idx = 0; idx < eligibleEntries.length; idx++) {
+        const entry = eligibleEntries[idx]!;
+        const avail = checks[idx]!;
+        if (!avail.bookable || avail.slots.length === 0) continue;
+        bookableEntries.push(entry);
         slots += avail.slots.length;
         for (const slot of avail.slots) {
           allStartTimes.push(slot.startLocalTime);
         }
         const first = avail.slots[0];
-        if (first && (earliest === null || first.startLocalTime < earliest)) {
-          earliest = first.startLocalTime;
+        if (first && (earliestStartUtc === null || first.startUtc < earliestStartUtc)) {
+          earliestStartUtc = first.startUtc;
+          earliestLocal = first.startLocalTime;
         }
       }
-      if (slots === 0) {
+
+      if (bookableEntries.length === 0 || slots === 0) {
         continue;
       }
+
+      finalEntries = bookableEntries;
       availableSlotCount = slots;
-      earliestSlotTime = earliest;
+      earliestSlotTime = earliestLocal;
       previewSlots = pickPreviewSlots(allStartTimes, 4);
+    }
+
+    const cheapestEntry = finalEntries.reduce((best, cur) =>
+      cur.effectivePriceCents < best.effectivePriceCents ||
+      (cur.effectivePriceCents === best.effectivePriceCents &&
+        cur.matchedDurationMins < best.matchedDurationMins)
+        ? cur
+        : best,
+    );
+    const minPriceCents = cheapestEntry.effectivePriceCents;
+    const minDurationMins = cheapestEntry.matchedDurationMins;
+    const matchedDurationOption = cheapestEntry.suite.durationOptions.find(
+      (o) => o.durationMins === cheapestEntry.matchedDurationMins,
+    );
+    const includedGuests =
+      matchedDurationOption?.includedGuests ?? cheapestEntry.suite.includedGuests;
+    const cleaningBufferMins = Math.min(...finalEntries.map((e) => e.suite.cleaningBufferMins));
+    const maxGuests = Math.max(...finalEntries.map((e) => e.suite.maxGuests));
+    const combinedFacilities: string[] = [];
+    const seenFacilities = new Set<string>();
+    for (const entry of finalEntries) {
+      for (const fac of entry.effectiveFacilities) {
+        if (!seenFacilities.has(fac)) {
+          seenFacilities.add(fac);
+          combinedFacilities.push(fac);
+        }
+      }
     }
 
     cards.push({
@@ -224,7 +345,7 @@ export async function searchPublicLocations(
       longitude: loc.longitude,
       summary: loc.summary,
       coverImageUrl: loc.coverImageUrl,
-      facilities: loc.facilities,
+      facilities: combinedFacilities,
       cancellationPolicyType: loc.cancellationPolicyType,
       depositBps: loc.depositBps,
       featuredRank: loc.featuredRank,
@@ -233,9 +354,9 @@ export async function searchPublicLocations(
       minPriceCents,
       minDurationMins,
       includedGuests,
-      cleaningBufferMins: Math.min(...eligibleSuites.map((s) => s.cleaningBufferMins)),
-      maxGuests: Math.max(...eligibleSuites.map((s) => s.maxGuests)),
-      suiteCount: eligibleSuites.length,
+      cleaningBufferMins,
+      maxGuests,
+      suiteCount: finalEntries.length,
       availableDate: effectiveDate,
       availableSlotCount,
       earliestSlotTime,
@@ -244,24 +365,12 @@ export async function searchPublicLocations(
     });
   }
 
-  const sort = filters.sort ?? "recommended";
-  cards.sort((a, b) => {
-    if (sort === "price_asc") return a.minPriceCents - b.minPriceCents;
-    if (sort === "price_desc") return b.minPriceCents - a.minPriceCents;
-    if (sort === "rating") {
-      if (b.ratingAvg !== a.ratingAvg) return b.ratingAvg - a.ratingAvg;
-      return b.reviewCount - a.reviewCount;
-    }
-    const rankA = a.featuredRank ?? 9999;
-    const rankB = b.featuredRank ?? 9999;
-    if (rankA !== rankB) return rankA - rankB;
-    return a.minPriceCents - b.minPriceCents;
-  });
+  const sortedCards = sortPublicLocationCards(cards, filters.sort ?? "recommended");
 
   return {
-    locations: cards,
+    locations: sortedCards,
     effectiveDate,
-    totalCount: cards.length,
+    totalCount: sortedCards.length,
   };
 }
 
@@ -269,7 +378,7 @@ export async function getPublicLocationBySlug(
   slug: string,
 ): Promise<PublicLocationDetail | null> {
   const loc = await prisma.location.findFirst({
-    where: { slug, status: "ACTIVE" },
+    where: { slug, status: "ACTIVE", partnerOrg: { status: "ACTIVE" } },
     include: {
       suites: {
         where: { status: "ACTIVE" },
@@ -310,6 +419,13 @@ export async function getPublicLocationBySlug(
         )
       : 0;
 
+  const mergedFacilities = [
+    ...new Set([
+      ...loc.facilities,
+      ...loc.suites.flatMap((s) => s.facilities),
+    ]),
+  ];
+
   return {
     id: loc.id,
     slug: loc.slug,
@@ -325,7 +441,7 @@ export async function getPublicLocationBySlug(
     directions: loc.directions,
     timezone: loc.timezone,
     coverImageUrl: loc.coverImageUrl,
-    facilities: dedupeFacilities(loc.facilities),
+    facilities: dedupeFacilities(mergedFacilities),
     cancellationPolicyType: loc.cancellationPolicyType,
     depositBps: loc.depositBps,
     featuredRank: loc.featuredRank,
