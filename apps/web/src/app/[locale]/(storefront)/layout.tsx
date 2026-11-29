@@ -19,7 +19,7 @@ export default async function StorefrontLayout({
   return (
     <div className="flex min-h-screen flex-col bg-canvas">
       <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 backdrop-blur">
-        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-6">
+        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <span className="inline-block h-3 w-3 rounded-full bg-bronze" aria-hidden="true" />
             <span className="font-serif text-2xl tracking-tight text-charcoal">
@@ -28,21 +28,35 @@ export default async function StorefrontLayout({
           </Link>
 
           <nav className="hidden items-center gap-7 text-sm text-charcoal-soft md:flex">
-            <Link href="/" className="hover:text-charcoal transition-colors">
+            <Link href="/" className="transition-colors hover:text-charcoal">
               {nav("storefront")}
             </Link>
-            <Link href="/partner" className="hover:text-charcoal transition-colors">
+            <Link href="/zoeken" className="transition-colors hover:text-charcoal">
+              {nav("search")}
+            </Link>
+            {principal ? (
+              <Link href="/account" className="transition-colors hover:text-charcoal">
+                {nav("account")}
+              </Link>
+            ) : null}
+            <Link href="/partner" className="transition-colors hover:text-charcoal">
               {nav("partnerPortal")}
             </Link>
-            <Link href="/admin" className="hover:text-charcoal transition-colors">
+            <Link href="/admin" className="transition-colors hover:text-charcoal">
               {nav("adminConsole")}
             </Link>
           </nav>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              href="/zoeken"
+              className="rounded-md border border-border px-3 py-1.5 text-xs font-medium text-charcoal md:hidden"
+            >
+              {nav("search")}
+            </Link>
             <LocaleSwitcher />
             <Button asChild variant={principal ? "outline" : "charcoal"} size="sm">
-              <Link href="/inloggen">
+              <Link href={principal ? "/account" : "/inloggen"}>
                 {principal ? principal.name.split(" ")[0] : nav("signIn")}
               </Link>
             </Button>
@@ -59,6 +73,12 @@ export default async function StorefrontLayout({
             <p className="mt-1 text-xs">{home("footerNote")}</p>
           </div>
           <div className="flex flex-wrap items-center gap-6 text-xs">
+            <Link href="/zoeken" className="hover:text-charcoal">
+              {nav("search")}
+            </Link>
+            <Link href="/account" className="hover:text-charcoal">
+              {nav("account")}
+            </Link>
             <Link href="/inloggen" className="hover:text-charcoal">
               {nav("signIn")}
             </Link>

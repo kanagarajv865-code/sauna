@@ -6,10 +6,11 @@
   },
   "nav": {
     "storefront": "Ontdekken",
+    "search": "Zoeken",
     "partnerPortal": "Partnerportaal",
     "adminConsole": "Beheer",
     "signIn": "Inloggen",
-    "account": "Account",
+    "account": "Mijn account",
     "signOut": "Uitloggen"
   },
   "home": {
@@ -22,15 +23,19 @@
     "searchDatePlaceholder": "Kies een datum",
     "searchGuestsLabel": "Gasten",
     "searchGuestsPlaceholder": "2 personen",
-    "searchShellNote": "Fase 2 fundering: live beschikbaarheid en kaartzoekfunctie worden geactiveerd in Fase 3 en Fase 6.",
+    "searchShellNote": "Live suite-beschikbaarheid rechtstreeks gekoppeld aan onze boekingscalendar — altijd inclusief 21% BTW.",
+    "featuredHeading": "Uitgelichte privé sauna's",
+    "featuredSubheading": "Volledig privé wellnesslocaties met gegarandeerde schoonmaakbuffer en directe online bevestiging.",
+    "viewAllLocations": "Bekijk alle locaties",
+    "citiesHeading": "Ontdek per stad",
     "pillarsHeading": "Gebouwd op vertrouwen en betrouwbaarheid",
     "pillar1Title": "Live suite-beschikbaarheid",
-    "pillar1Body": "Elke reservering wordt rechtstreeks in PostgreSQL vastgelegd op suite-niveau met 30 minuten schoonmaakbuffer, zonder dubbele boekingen.",
+    "pillar1Body": "Elke reservering wordt rechtstreeks in PostgreSQL vastgelegd op suite-niveau met minimaal 30 minuten schoonmaakbuffer, zonder dubbele boekingen.",
     "pillar2Title": "Transparante all-in prijzen",
     "pillar2Body": "Direct de volledige prijs inclusief extra gasten, gekozen duur en BTW — geen verborgen toeslagen aan het einde van de checkout.",
     "pillar3Title": "Geverifieerde rust & hygiëne",
     "pillar3Body": "Heldere annuleringsvoorwaarden per locatie, directe kalendersynchronisatie met partners en uitsluitend geverifieerde beoordelingen na verblijf.",
-    "footerNote": "EigenSauna — Fase 2 Foundation (lokaal ontwikkel- en sandboxprofiel)."
+    "footerNote": "EigenSauna — Privé wellness met live beschikbaarheid en transparante prijzen."
   },
   "auth": {
     "title": "Inloggen bij EigenSauna",

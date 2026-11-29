@@ -4,8 +4,8 @@ import { hashPassword } from "better-auth/crypto";
 const prisma = new PrismaClient();
 
 /**
- * Local development synthetic seed (Phase 2 Foundation).
- * Uses clearly synthetic placeholder accounts only — zero competitor data,
+ * Local development synthetic seed (Phases 2–6).
+ * Uses clearly synthetic placeholder accounts and venues only — zero competitor data,
  * zero real customer PII, zero fake reviews or fake availability.
  */
 const DEV_DEFAULT_PASSWORD = "LocalDevPassword123!";
@@ -57,6 +57,221 @@ async function upsertUserWithCredential(input: {
   });
 
   return user;
+}
+
+interface SeedSuiteSpec {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  facilities: string[];
+  minGuests: number;
+  maxGuests: number;
+  includedGuests: number;
+  basePriceCents: number;
+  extraGuestPriceCents: number;
+}
+
+interface SeedLocationSpec {
+  id: string;
+  partnerOrgId: string;
+  slug: string;
+  name: string;
+  city: string;
+  province: string;
+  postcode: string;
+  addressLine1: string;
+  latitude: number;
+  longitude: number;
+  cancellationPolicyType: "FLEXIBLE" | "MODERATE" | "STRICT";
+  depositBps: number;
+  featuredRank: number;
+  summary: string;
+  description: string;
+  directions: string;
+  facilities: string[];
+  faqs: Array<{ question: string; answer: string }>;
+  suites: SeedSuiteSpec[];
+  extras: Array<{
+    id: string;
+    name: string;
+    description: string;
+    priceCents: number;
+    pricingUnit: "PER_BOOKING" | "PER_GUEST";
+    category: "ROMANTIC" | "MASSAGE" | "FOOD_DRINK" | "LINENS" | "OTHER";
+  }>;
+}
+
+async function seedLocationBundle(spec: SeedLocationSpec) {
+  const location = await prisma.location.upsert({
+    where: { slug: spec.slug },
+    update: {
+      name: spec.name,
+      city: spec.city,
+      province: spec.province,
+      postcode: spec.postcode,
+      addressLine1: spec.addressLine1,
+      latitude: spec.latitude,
+      longitude: spec.longitude,
+      cancellationPolicyType: spec.cancellationPolicyType,
+      depositBps: spec.depositBps,
+      featuredRank: spec.featuredRank,
+      summary: spec.summary,
+      description: spec.description,
+      directions: spec.directions,
+      facilities: spec.facilities,
+      faqsJson: spec.faqs,
+      status: "ACTIVE",
+    },
+    create: {
+      id: spec.id,
+      partnerOrgId: spec.partnerOrgId,
+      slug: spec.slug,
+      name: spec.name,
+      city: spec.city,
+      province: spec.province,
+      countryCode: "NL",
+      postcode: spec.postcode,
+      addressLine1: spec.addressLine1,
+      latitude: spec.latitude,
+      longitude: spec.longitude,
+      timezone: "Europe/Amsterdam",
+      status: "ACTIVE",
+      cancellationPolicyType: spec.cancellationPolicyType,
+      depositBps: spec.depositBps,
+      featuredRank: spec.featuredRank,
+      summary: spec.summary,
+      description: spec.description,
+      directions: spec.directions,
+      facilities: spec.facilities,
+      faqsJson: spec.faqs,
+    },
+  });
+
+  await prisma.$executeRaw`
+    UPDATE "locations"
+    SET "geo_point" = ST_SetSRID(ST_MakePoint(${spec.longitude}, ${spec.latitude}), 4326)::geography
+    WHERE "id" = ${location.id}
+  `;
+
+  for (const s of spec.suites) {
+    const suite = await prisma.suite.upsert({
+      where: {
+        locationId_slug: {
+          locationId: location.id,
+          slug: s.slug,
+        },
+      },
+      update: {
+        name: s.name,
+        description: s.description,
+        facilities: s.facilities,
+        minGuests: s.minGuests,
+        maxGuests: s.maxGuests,
+        includedGuests: s.includedGuests,
+        basePriceCents: s.basePriceCents,
+        extraGuestPriceCents: s.extraGuestPriceCents,
+        status: "ACTIVE",
+      },
+      create: {
+        id: s.id,
+        locationId: location.id,
+        slug: s.slug,
+        name: s.name,
+        description: s.description,
+        facilities: s.facilities,
+        minGuests: s.minGuests,
+        maxGuests: s.maxGuests,
+        includedGuests: s.includedGuests,
+        basePriceCents: s.basePriceCents,
+        extraGuestPriceCents: s.extraGuestPriceCents,
+        minDurationMins: 120,
+        maxDurationMins: 240,
+        slotGranularityMins: 30,
+        prepBufferMins: 0,
+        cleaningBufferMins: 30,
+        allowCleaningAfterClose: true,
+        minLeadTimeMins: 60,
+        maxAdvanceDays: 180,
+        externalCalendarStalenessMins: 30,
+        status: "ACTIVE",
+      },
+    });
+
+    for (const option of [
+      { durationMins: 120, priceCents: suite.basePriceCents },
+      { durationMins: 180, priceCents: suite.basePriceCents + 4500 },
+      { durationMins: 240, priceCents: suite.basePriceCents + 8500 },
+    ]) {
+      await prisma.suiteDurationOption.upsert({
+        where: {
+          suiteId_durationMins: {
+            suiteId: suite.id,
+            durationMins: option.durationMins,
+          },
+        },
+        update: { priceCents: option.priceCents, isActive: true },
+        create: {
+          suiteId: suite.id,
+          durationMins: option.durationMins,
+          priceCents: option.priceCents,
+          includedGuests: suite.includedGuests,
+          extraGuestPriceCents: suite.extraGuestPriceCents,
+          isActive: true,
+        },
+      });
+    }
+
+    for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek++) {
+      await prisma.suiteWeeklySchedule.upsert({
+        where: {
+          suiteId_dayOfWeek: {
+            suiteId: suite.id,
+            dayOfWeek,
+          },
+        },
+        update: {
+          isClosed: false,
+          openLocalTime: "09:00",
+          closeLocalTime: "23:00",
+        },
+        create: {
+          suiteId: suite.id,
+          dayOfWeek,
+          isClosed: false,
+          openLocalTime: "09:00",
+          closeLocalTime: "23:00",
+        },
+      });
+    }
+  }
+
+  for (let i = 0; i < spec.extras.length; i++) {
+    const extra = spec.extras[i]!;
+    await prisma.addonExtra.upsert({
+      where: { id: extra.id },
+      update: {
+        name: extra.name,
+        description: extra.description,
+        priceCents: extra.priceCents,
+        pricingUnit: extra.pricingUnit,
+        category: extra.category,
+        isActive: true,
+        sortOrder: i,
+      },
+      create: {
+        id: extra.id,
+        locationId: location.id,
+        name: extra.name,
+        description: extra.description,
+        priceCents: extra.priceCents,
+        pricingUnit: extra.pricingUnit,
+        category: extra.category,
+        isActive: true,
+        sortOrder: i,
+      },
+    });
+  }
 }
 
 async function main() {
@@ -151,144 +366,227 @@ async function main() {
     },
   });
 
-  // Synthetic dev location & suites for local EigenSauna booking-engine verification.
-  const locationAlpha = await prisma.location.upsert({
-    where: { slug: "synthetic-dev-utrecht" },
-    update: { status: "ACTIVE" },
-    create: {
-      id: "dev_loc_alpha",
-      partnerOrgId: orgAlpha.id,
-      slug: "synthetic-dev-utrecht",
-      name: "EigenSauna Dev Locatie Utrecht (Synthetic)",
-      city: "Utrecht",
-      province: "Utrecht",
-      countryCode: "NL",
-      postcode: "3511 AA",
-      addressLine1: "Voorbeeldstraat 1",
-      latitude: 52.0907,
-      longitude: 5.1214,
-      timezone: "Europe/Amsterdam",
-      status: "ACTIVE",
-      cancellationPolicyType: "MODERATE",
+  const commonFaqs = [
+    {
+      question: "Is de sauna volledig privé tijdens mijn reservering?",
+      answer:
+        "Ja. Je boekt altijd een volledige privé suite met eigen toegang, kleedruimte en sanitair. Niemand anders heeft toegang tijdens jouw tijdslot.",
     },
-  });
+    {
+      question: "Zijn handdoeken en badjassen inbegrepen?",
+      answer:
+        "Standaard liggen schone handdoeken klaar. Extra badjassen of een wellnesspakket kun je optioneel toevoegen tijdens het reserveren.",
+    },
+    {
+      question: "Hoe wordt hygiëne tussen gasten gewaarborgd?",
+      answer:
+        "Tussen elke reservering wordt automatisch minimaal 30 minuten schoonmaak- en ventilatietijd geblokkeerd in de suite-agenda.",
+    },
+  ];
 
-  await prisma.$executeRaw`
-    UPDATE "locations"
-    SET "geo_point" = ST_SetSRID(ST_MakePoint(5.1214, 52.0907), 4326)::geography
-    WHERE "id" = ${locationAlpha.id}
-  `;
-
-  const suiteA = await prisma.suite.upsert({
-    where: {
-      locationId_slug: {
-        locationId: locationAlpha.id,
+  await seedLocationBundle({
+    id: "dev_loc_alpha",
+    partnerOrgId: orgAlpha.id,
+    slug: "synthetic-dev-utrecht",
+    name: "EigenSauna Dev Locatie Utrecht (Synthetic)",
+    city: "Utrecht",
+    province: "Utrecht",
+    postcode: "3511 AA",
+    addressLine1: "Voorbeeldstraat 1",
+    latitude: 52.0907,
+    longitude: 5.1214,
+    cancellationPolicyType: "MODERATE",
+    depositBps: 0,
+    featuredRank: 1,
+    summary: "Rustige stadsspa in Utrecht met Finse cederhout-sauna, bubbelbad en 30 minuten schoonmaakbuffer.",
+    description:
+      "Een synthetische demo-locatie in het hart van Utrecht. De suites zijn afgewerkt met natuurlijk ceder- en berkenhout, gedempte verlichting en een ruime rusthoek. Ideaal om ongestoord samen te ontspannen met live beschikbaarheid en heldere all-in tarieven.",
+    directions: "Gratis parkeren voor de deur (demo-locatie). 8 minuten lopen vanaf Utrecht Centraal.",
+    facilities: ["finse_sauna", "jacuzzi", "stoombad", "romantisch", "luxe"],
+    faqs: commonFaqs,
+    suites: [
+      {
+        id: "dev_suite_ceder",
         slug: "suite-ceder",
+        name: "Suite Ceder (Dev)",
+        description: "Intieme privé suite voor 2 tot 4 gasten met Finse cederhout-sauna, regendouche en verwarmd bubbelbad.",
+        facilities: ["finse_sauna", "jacuzzi", "romantisch"],
+        minGuests: 1,
+        maxGuests: 4,
+        includedGuests: 2,
+        basePriceCents: 11900,
+        extraGuestPriceCents: 2500,
       },
-    },
-    update: { status: "ACTIVE" },
-    create: {
-      id: "dev_suite_ceder",
-      locationId: locationAlpha.id,
-      slug: "suite-ceder",
-      name: "Suite Ceder (Dev)",
-      minGuests: 1,
-      maxGuests: 4,
-      includedGuests: 2,
-      basePriceCents: 11900,
-      extraGuestPriceCents: 2500,
-      minDurationMins: 120,
-      maxDurationMins: 240,
-      slotGranularityMins: 30,
-      prepBufferMins: 0,
-      cleaningBufferMins: 30,
-      allowCleaningAfterClose: true,
-      minLeadTimeMins: 60,
-      maxAdvanceDays: 180,
-      externalCalendarStalenessMins: 30,
-      status: "ACTIVE",
-    },
-  });
-
-  const suiteB = await prisma.suite.upsert({
-    where: {
-      locationId_slug: {
-        locationId: locationAlpha.id,
+      {
+        id: "dev_suite_berk",
         slug: "suite-berk",
+        name: "Suite Berk (Dev)",
+        description: "Ruime wellness suite voor 2 tot 6 gasten met Finse sauna, Turks stoombad, jacuzzi en lounge.",
+        facilities: ["finse_sauna", "jacuzzi", "stoombad", "luxe"],
+        minGuests: 1,
+        maxGuests: 6,
+        includedGuests: 2,
+        basePriceCents: 14900,
+        extraGuestPriceCents: 3000,
       },
-    },
-    update: { status: "ACTIVE" },
-    create: {
-      id: "dev_suite_berk",
-      locationId: locationAlpha.id,
-      slug: "suite-berk",
-      name: "Suite Berk (Dev)",
-      minGuests: 1,
-      maxGuests: 6,
-      includedGuests: 2,
-      basePriceCents: 14900,
-      extraGuestPriceCents: 3000,
-      minDurationMins: 120,
-      maxDurationMins: 240,
-      slotGranularityMins: 30,
-      prepBufferMins: 0,
-      cleaningBufferMins: 30,
-      allowCleaningAfterClose: true,
-      minLeadTimeMins: 60,
-      maxAdvanceDays: 180,
-      externalCalendarStalenessMins: 30,
-      status: "ACTIVE",
-    },
+    ],
+    extras: [
+      {
+        id: "dev_extra_utrecht_linens",
+        name: "Badjassen- & slipperspakket",
+        description: "Zachte katoenen badjas en spa-slippers per gast.",
+        priceCents: 950,
+        pricingUnit: "PER_GUEST",
+        category: "LINENS",
+      },
+      {
+        id: "dev_extra_utrecht_romantic",
+        name: "Romantisch arrangement",
+        description: "Sfeerverlichting, verse kruidenthee en ambachtelijke chocolade.",
+        priceCents: 2450,
+        pricingUnit: "PER_BOOKING",
+        category: "ROMANTIC",
+      },
+    ],
   });
 
-  for (const suite of [suiteA, suiteB]) {
-    for (const option of [
-      { durationMins: 120, priceCents: suite.basePriceCents },
-      { durationMins: 180, priceCents: suite.basePriceCents + 4500 },
-      { durationMins: 240, priceCents: suite.basePriceCents + 8500 },
-    ]) {
-      await prisma.suiteDurationOption.upsert({
-        where: {
-          suiteId_durationMins: {
-            suiteId: suite.id,
-            durationMins: option.durationMins,
-          },
-        },
-        update: { priceCents: option.priceCents, isActive: true },
-        create: {
-          suiteId: suite.id,
-          durationMins: option.durationMins,
-          priceCents: option.priceCents,
-          includedGuests: suite.includedGuests,
-          extraGuestPriceCents: suite.extraGuestPriceCents,
-          isActive: true,
-        },
-      });
-    }
+  await seedLocationBundle({
+    id: "dev_loc_amsterdam",
+    partnerOrgId: orgAlpha.id,
+    slug: "synthetic-dev-amsterdam",
+    name: "EigenSauna Dev Studio Amsterdam (Synthetic)",
+    city: "Amsterdam",
+    province: "Noord-Holland",
+    postcode: "1017 BZ",
+    addressLine1: "Grachtenvoorbeeld 42",
+    latitude: 52.3676,
+    longitude: 4.9041,
+    cancellationPolicyType: "FLEXIBLE",
+    depositBps: 2500,
+    featuredRank: 2,
+    summary: "Luxe privé wellness in Amsterdam met verwarmd binnenzwembad, infrarood en 25% aanbetaling.",
+    description:
+      "Synthetische demo-locatie in Amsterdam met focus op minimalistisch comfort: een verwarmd plunge-zwembad, panoramische infraroodcabine en fluisterstille klimaatregeling. Flexibel annuleren tot 48 uur voor aanvang.",
+    directions: "Bereikbaar per tram en metro (demo-locatie). Parkeergarage op 200 meter.",
+    facilities: ["zwembad", "infrarood", "finse_sauna", "luxe", "overnachting"],
+    faqs: commonFaqs,
+    suites: [
+      {
+        id: "dev_suite_amstel",
+        slug: "suite-amstel",
+        name: "Suite Amstel (Dev)",
+        description: "Privé wellness met verwarmd binnenzwembad (32°C), Finse sauna en infraroodstralers.",
+        facilities: ["zwembad", "finse_sauna", "infrarood", "luxe"],
+        minGuests: 1,
+        maxGuests: 4,
+        includedGuests: 2,
+        basePriceCents: 15900,
+        extraGuestPriceCents: 3000,
+      },
+    ],
+    extras: [
+      {
+        id: "dev_extra_ams_drinks",
+        name: "Wellness thee- & fruitplank",
+        description: "Biologische losse thee, gekoeld bronwater en seizoensfruit.",
+        priceCents: 1950,
+        pricingUnit: "PER_BOOKING",
+        category: "FOOD_DRINK",
+      },
+    ],
+  });
 
-    for (let dayOfWeek = 1; dayOfWeek <= 7; dayOfWeek++) {
-      await prisma.suiteWeeklySchedule.upsert({
-        where: {
-          suiteId_dayOfWeek: {
-            suiteId: suite.id,
-            dayOfWeek,
-          },
-        },
-        update: {
-          isClosed: false,
-          openLocalTime: "09:00",
-          closeLocalTime: "23:00",
-        },
-        create: {
-          suiteId: suite.id,
-          dayOfWeek,
-          isClosed: false,
-          openLocalTime: "09:00",
-          closeLocalTime: "23:00",
-        },
-      });
-    }
-  }
+  await seedLocationBundle({
+    id: "dev_loc_rotterdam",
+    partnerOrgId: orgBeta.id,
+    slug: "synthetic-dev-rotterdam",
+    name: "EigenSauna Dev Haven Rotterdam (Synthetic)",
+    city: "Rotterdam",
+    province: "Zuid-Holland",
+    postcode: "3011 AA",
+    addressLine1: "Kadevoorbeeld 18",
+    latitude: 51.9244,
+    longitude: 4.4777,
+    cancellationPolicyType: "MODERATE",
+    depositBps: 0,
+    featuredRank: 3,
+    summary: "Moderne privé sauna met beschutte buitentuin, jacuzzi en Turks stoombad in Rotterdam.",
+    description:
+      "Synthetische demo-locatie aan de rand van Rotterdam met een afgeschermde privé binnentuin, buiten-jacuzzi en aromatisch stoombad. Volledig contactloos inchecken via persoonlijke toegangscode.",
+    directions: "Eigen overdekte parkeerplaatsen beschikbaar (demo-locatie).",
+    facilities: ["jacuzzi", "stoombad", "buiten", "finse_sauna", "romantisch"],
+    faqs: commonFaqs,
+    suites: [
+      {
+        id: "dev_suite_maas",
+        slug: "suite-maas",
+        name: "Suite Maas (Dev)",
+        description: "Privé spa met beschutte patio, buiten-jacuzzi, stoomcabine en koude stortdouche.",
+        facilities: ["jacuzzi", "stoombad", "buiten", "romantisch"],
+        minGuests: 1,
+        maxGuests: 4,
+        includedGuests: 2,
+        basePriceCents: 12900,
+        extraGuestPriceCents: 2500,
+      },
+    ],
+    extras: [
+      {
+        id: "dev_extra_rdam_massage",
+        name: "Aromatherapie opgietset",
+        description: "Drie natuurlijke etherische oliën (eucalyptus, lavendel, dennen) voor eigen opgietmomenten.",
+        priceCents: 1250,
+        pricingUnit: "PER_BOOKING",
+        category: "MASSAGE",
+      },
+    ],
+  });
+
+  await seedLocationBundle({
+    id: "dev_loc_eindhoven",
+    partnerOrgId: orgBeta.id,
+    slug: "synthetic-dev-eindhoven",
+    name: "EigenSauna Dev Bosrand Eindhoven (Synthetic)",
+    city: "Eindhoven",
+    province: "Noord-Brabant",
+    postcode: "5611 AB",
+    addressLine1: "Bosrandvoorbeeld 7",
+    latitude: 51.4416,
+    longitude: 5.4697,
+    cancellationPolicyType: "STRICT",
+    depositBps: 0,
+    featuredRank: 4,
+    summary: "Betaalbare, sfeervolle privé sauna met infrarood en jacuzzi nabij het groen van Eindhoven.",
+    description:
+      "Synthetische demo-locatie in Eindhoven gericht op warme eenvoud en scherpe all-in prijzen. Met ruime infraroodcabine, bubbelbad en eigen rustbedden.",
+    directions: "Direct aan de ring met ruime gratis parkeergelegenheid (demo-locatie).",
+    facilities: ["infrarood", "jacuzzi", "buiten", "overnachting"],
+    faqs: commonFaqs,
+    suites: [
+      {
+        id: "dev_suite_heide",
+        slug: "suite-heide",
+        name: "Suite Heide (Dev)",
+        description: "Sfeervolle privé suite met full-spectrum infrarood, bubbelbad en tuinuitzicht.",
+        facilities: ["infrarood", "jacuzzi", "buiten"],
+        minGuests: 1,
+        maxGuests: 2,
+        includedGuests: 2,
+        basePriceCents: 9900,
+        extraGuestPriceCents: 2000,
+      },
+    ],
+    extras: [
+      {
+        id: "dev_extra_ehv_linens",
+        name: "Extra handdoekenset",
+        description: "Twee grote saunahanddoeken per persoon.",
+        priceCents: 650,
+        pricingUnit: "PER_GUEST",
+        category: "LINENS",
+      },
+    ],
+  });
 
   await prisma.auditLog.create({
     data: {
@@ -298,11 +596,17 @@ async function main() {
       targetType: "SYSTEM",
       metadataJson: {
         seededUsers: [customer.email, partnerOwnerAlpha.email, partnerOwnerBeta.email, admin.email],
+        seededLocations: [
+          "synthetic-dev-utrecht",
+          "synthetic-dev-amsterdam",
+          "synthetic-dev-rotterdam",
+          "synthetic-dev-eindhoven",
+        ],
       },
     },
   });
 
-  console.log("Synthetic local dev seed completed.");
+  console.log("Synthetic local dev seed completed (4 Dutch cities, 5 suites).");
   console.log("Demo accounts (password: LocalDevPassword123!):");
   console.log("  Customer:      klant@example.local");
   console.log("  Partner Alpha: partner-alpha@example.local");

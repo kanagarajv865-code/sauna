@@ -6,10 +6,11 @@
   },
   "nav": {
     "storefront": "Entdecken",
+    "search": "Suchen",
     "partnerPortal": "Partnerportal",
     "adminConsole": "Verwaltung",
     "signIn": "Anmelden",
-    "account": "Konto",
+    "account": "Mein Konto",
     "signOut": "Abmelden"
   },
   "home": {
@@ -22,7 +23,11 @@
     "searchDatePlaceholder": "Datum wählen",
     "searchGuestsLabel": "Gäste",
     "searchGuestsPlaceholder": "2 Personen",
-    "searchShellNote": "Phase-2-Fundament: Live-Verfügbarkeit und Kartensuche werden in Phase 3 und Phase 6 aktiviert.",
+    "searchShellNote": "Live-Verfügbarkeit direkt aus unserem Buchungskalender — immer inkl. 21% MwSt.",
+    "featuredHeading": "Ausgewählte Privatsaunen",
+    "featuredSubheading": "Vollständig private Wellness-Suiten mit garantiertem Reinigungspuffer und sofortiger Bestätigung.",
+    "viewAllLocations": "Alle Standorte ansehen",
+    "citiesHeading": "Nach Stadt entdecken",
     "pillarsHeading": "Auf Vertrauen und Zuverlässigkeit gebaut",
     "pillar1Title": "Live-Verfügbarkeit pro Suite",
     "pillar1Body": "Jede Reservierung wird direkt in PostgreSQL auf Suite-Ebene mit 30 Minuten Reinigungspuffer abgesichert — ohne Doppelbuchungen.",
@@ -30,7 +35,7 @@
     "pillar2Body": "Sofort der vollständige Endpreis inklusive zusätzlicher Gäste, Dauer und MwSt. — ohne versteckte Gebühren.",
     "pillar3Title": "Verifizierte Ruhe & Hygiene",
     "pillar3Body": "Klare Stornierungsregeln pro Standort, direkte Kalendersynchronisation und ausschließlich verifizierte Bewertungen.",
-    "footerNote": "EigenSauna — Phase 2 Foundation (lokales Entwicklungs- und Sandbox-Profil)."
+    "footerNote": "EigenSauna — Private Wellness mit Live-Verfügbarkeit und transparenten Preisen."
   },
   "auth": {
     "title": "Bei EigenSauna anmelden",

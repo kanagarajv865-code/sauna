@@ -71,6 +71,7 @@ export interface BookingSummary {
   source: string;
   currency: "EUR";
   subtotalCents: number;
+  extrasCents: number;
   vatCents: number;
   totalCents: number;
   cancellationPolicy: CancellationPolicySnapshot;
@@ -95,6 +96,7 @@ function toBookingSummary(row: {
   status: BookingStatus;
   source: string;
   subtotalCents: number;
+  extrasCents: number;
   vatCents: number;
   totalCents: number;
   cancellationPolicySnapshotJson: unknown;
@@ -119,6 +121,7 @@ function toBookingSummary(row: {
     source: row.source,
     currency: "EUR",
     subtotalCents: row.subtotalCents,
+    extrasCents: row.extrasCents,
     vatCents: row.vatCents,
     totalCents: row.totalCents,
     cancellationPolicy:

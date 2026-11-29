@@ -6,10 +6,11 @@
   },
   "nav": {
     "storefront": "Discover",
+    "search": "Search",
     "partnerPortal": "Partner Portal",
     "adminConsole": "Admin",
     "signIn": "Sign in",
-    "account": "Account",
+    "account": "My account",
     "signOut": "Sign out"
   },
   "home": {
@@ -22,7 +23,11 @@
     "searchDatePlaceholder": "Choose a date",
     "searchGuestsLabel": "Guests",
     "searchGuestsPlaceholder": "2 guests",
-    "searchShellNote": "Phase 2 foundation: live availability and map discovery will be enabled in Phases 3 and 6.",
+    "searchShellNote": "Live suite availability synced directly with our booking calendar — always including 21% VAT.",
+    "featuredHeading": "Featured private saunas",
+    "featuredSubheading": "Fully private wellness suites with guaranteed cleaning buffers and instant online confirmation.",
+    "viewAllLocations": "Browse all locations",
+    "citiesHeading": "Explore by city",
     "pillarsHeading": "Built on trust and reliability",
     "pillar1Title": "Live suite availability",
     "pillar1Body": "Every reservation is anchored directly in PostgreSQL at suite level with a 30-minute cleaning buffer, eliminating double bookings.",
@@ -30,7 +35,7 @@
     "pillar2Body": "Exact total pricing upfront including extra guests, duration, and VAT — no hidden checkout surprises.",
     "pillar3Title": "Verified calm & hygiene",
     "pillar3Body": "Clear partner cancellation policies, direct calendar sync, and strictly verified post-stay reviews.",
-    "footerNote": "EigenSauna — Phase 2 Foundation (local development and sandbox profile)."
+    "footerNote": "EigenSauna — Private wellness with live availability and transparent pricing."
   },
   "auth": {
     "title": "Sign in to EigenSauna",

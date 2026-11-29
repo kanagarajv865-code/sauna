@@ -1,0 +1,421 @@
+"use client";
+
+import * as React from "react";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Input,
+  Label,
+} from "@privesauna/ui";
+import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
+import { Link, useRouter } from "@/i18n/navigation";
+
+interface CustomerBookingItem {
+  id: string;
+  bookingNumber: string;
+  status: string;
+  locationSlug: string;
+  locationName: string;
+  locationCity: string;
+  suiteName: string;
+  guestStartUtc: string;
+  guestEndUtc: string;
+  durationMins: number;
+  guestCount: number;
+  totalCents: number;
+  amountPaidCents: number;
+  canCancel: boolean;
+  canReview: boolean;
+  review: { id: string; ratingOverall: number; comment: string } | null;
+  invoices: Array<{ id: string; invoiceNumber: string; invoiceType: string; totalCents: number }>;
+}
+
+export function AccountDashboard({
+  user,
+}: {
+  user: { name: string; email: string; platformRole: string };
+}) {
+  const router = useRouter();
+  const [tab, setTab] = React.useState<"bookings" | "privacy">("bookings");
+  const [bookings, setBookings] = React.useState<CustomerBookingItem[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [feedback, setFeedback] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  // Verified review composer state
+  const [reviewBookingId, setReviewBookingId] = React.useState<string | null>(null);
+  const [ratingOverall, setRatingOverall] = React.useState(5);
+  const [ratingCleanliness, setRatingCleanliness] = React.useState(5);
+  const [ratingPrivacy, setRatingPrivacy] = React.useState(5);
+  const [ratingFacilities, setRatingFacilities] = React.useState(5);
+  const [ratingValue, setRatingValue] = React.useState(5);
+  const [reviewComment, setReviewComment] = React.useState("");
+
+  // GDPR deletion state
+  const [confirmPhrase, setConfirmPhrase] = React.useState("");
+  const [deletingAccount, setDeletingAccount] = React.useState(false);
+
+  const loadBookings = React.useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/v1/me/bookings", { cache: "no-store" });
+      const json = (await res.json()) as {
+        bookings?: CustomerBookingItem[];
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        throw new Error(json.error?.message ?? "Boekingen laden mislukt.");
+      }
+      setBookings(json.bookings ?? []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kon boekingen niet ophalen.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadBookings();
+  }, [loadBookings]);
+
+  async function handleCancelBooking(bookingId: string) {
+    setBusyId(bookingId);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/v1/bookings/${bookingId}/cancel`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ reason: "Geannuleerd door klant via Mijn account" }),
+      });
+      const json = (await res.json()) as {
+        refundDecision?: { refundableCents: number; ruleApplied: string };
+        error?: { message?: string };
+      };
+      if (!res.ok) {
+        throw new Error(json.error?.message ?? "Annuleren mislukt.");
+      }
+      const refundText =
+        json.refundDecision && json.refundDecision.refundableCents > 0
+          ? ` Terugbetaling: ${formatEuroCents(json.refundDecision.refundableCents)}.`
+          : "";
+      setFeedback(`Boeking is geannuleerd.${refundText}`);
+      await loadBookings();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Annuleren mislukt.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleReviewSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!reviewBookingId) return;
+    setBusyId(reviewBookingId);
+    setError(null);
+    setFeedback(null);
+
+    try {
+      const res = await fetch("/api/v1/reviews", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          bookingId: reviewBookingId,
+          ratingOverall,
+          ratingCleanliness,
+          ratingPrivacy,
+          ratingFacilities,
+          ratingValue,
+          comment: reviewComment.trim(),
+        }),
+      });
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) {
+        throw new Error(json.error?.message ?? "Beoordeling opslaan mislukt.");
+      }
+      setFeedback("Dank voor je geverifieerde beoordeling! Deze staat nu op de locatiepagina.");
+      setReviewBookingId(null);
+      setReviewComment("");
+      await loadBookings();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Beoordeling opslaan mislukt.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleDeleteAccount(event: React.FormEvent) {
+    event.preventDefault();
+    setDeletingAccount(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/v1/me/delete", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmPhrase }),
+      });
+      const json = (await res.json()) as { error?: { message?: string } };
+      if (!res.ok) {
+        throw new Error(json.error?.message ?? "Account verwijderen mislukt.");
+      }
+      router.push("/");
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Account verwijderen mislukt.");
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-10 sm:px-6">
+      <div className="flex flex-col gap-3 border-b border-border pb-6 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <Badge tone="bronze">Mijn account</Badge>
+          <h1 className="mt-2 font-serif text-3xl text-charcoal">Welkom, {user.name}</h1>
+          <p className="text-sm text-ink-muted">{user.email}</p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === "bookings" ? "charcoal" : "outline"}
+            onClick={() => setTab("bookings")}
+          >
+            Mijn boekingen ({bookings.length})
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={tab === "privacy" ? "charcoal" : "outline"}
+            onClick={() => setTab("privacy")}
+          >
+            Privacy &amp; GDPR
+          </Button>
+        </div>
+      </div>
+
+      {feedback ? (
+        <div className="rounded-lg border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-charcoal">
+          {feedback}
+        </div>
+      ) : null}
+      {error ? (
+        <div className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-4 py-3 text-sm text-terracotta">
+          {error}
+        </div>
+      ) : null}
+
+      {tab === "bookings" ? (
+        loading ? (
+          <p className="text-sm text-ink-muted">Boekingen worden opgehaald...</p>
+        ) : bookings.length === 0 ? (
+          <Card>
+            <CardContent className="space-y-4 p-8 text-center">
+              <p className="font-serif text-2xl text-charcoal">Je hebt nog geen boekingen</p>
+              <p className="text-sm text-ink-muted">
+                Ontdek privé sauna&apos;s met live beschikbaarheid en heldere all-in prijzen.
+              </p>
+              <Button asChild>
+                <Link href="/zoeken">Vind jouw perfecte privé sauna</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {bookings.map((b) => (
+              <Card key={b.id}>
+                <CardContent className="space-y-4 p-5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={b.status === "CONFIRMED" || b.status === "COMPLETED" ? "sage" : "sand"}>
+                          {b.status}
+                        </Badge>
+                        <span className="font-mono text-xs text-ink-muted">
+                          {b.bookingNumber}
+                        </span>
+                      </div>
+                      <h2 className="font-serif text-xl text-charcoal">
+                        <Link href={`/sauna/${b.locationSlug}`} className="hover:text-bronze">
+                          {b.locationName}
+                        </Link>
+                      </h2>
+                      <p className="text-xs text-ink-muted">
+                        {b.suiteName} · {b.locationCity} ·{" "}
+                        {formatAmsterdamDateTime(new Date(b.guestStartUtc))} · {b.durationMins / 60}{" "}
+                        uur · {b.guestCount} gasten
+                      </p>
+                    </div>
+
+                    <div className="text-left sm:text-right">
+                      <p className="font-serif text-xl text-charcoal">
+                        {formatEuroCents(b.totalCents)}
+                      </p>
+                      <p className="text-xs text-ink-muted">
+                        Betaald: {formatEuroCents(b.amountPaidCents)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
+                    <Button asChild size="sm" variant="outline">
+                      <Link href={`/boekingen/${b.id}`}>Details &amp; factuur</Link>
+                    </Button>
+                    {b.canCancel ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === b.id}
+                        onClick={() => handleCancelBooking(b.id)}
+                      >
+                        {busyId === b.id ? "Annuleren..." : "Annuleer boeking"}
+                      </Button>
+                    ) : null}
+                    {b.canReview ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() =>
+                          setReviewBookingId((prev) => (prev === b.id ? null : b.id))
+                        }
+                      >
+                        Plaats geverifieerde review
+                      </Button>
+                    ) : null}
+                    {b.review ? (
+                      <Badge tone="sage">Beoordeeld ★ {b.review.ratingOverall}/5</Badge>
+                    ) : null}
+                  </div>
+
+                  {reviewBookingId === b.id ? (
+                    <form
+                      onSubmit={handleReviewSubmit}
+                      className="space-y-4 rounded-lg border border-border bg-surface/60 p-4"
+                    >
+                      <p className="font-medium text-charcoal">
+                        Deel je ervaring bij {b.locationName} ({b.suiteName})
+                      </p>
+                      <div className="grid gap-3 sm:grid-cols-5">
+                        {(
+                          [
+                            ["Algemeen", ratingOverall, setRatingOverall],
+                            ["Hygiëne", ratingCleanliness, setRatingCleanliness],
+                            ["Privacy", ratingPrivacy, setRatingPrivacy],
+                            ["Faciliteiten", ratingFacilities, setRatingFacilities],
+                            ["Prijs-kwaliteit", ratingValue, setRatingValue],
+                          ] as const
+                        ).map(([label, val, setter]) => (
+                          <div key={label} className="space-y-1">
+                            <Label className="text-xs">{label}</Label>
+                            <select
+                              value={val}
+                              onChange={(e) => setter(Number(e.target.value))}
+                              className="h-9 w-full rounded-md border border-border-strong bg-surface-elevated px-2 text-xs"
+                            >
+                              {[5, 4, 3, 2, 1].map((n) => (
+                                <option key={n} value={n}>
+                                  {n} / 5
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`review-comment-${b.id}`}>Toelichting *</Label>
+                        <textarea
+                          id={`review-comment-${b.id}`}
+                          rows={3}
+                          required
+                          minLength={10}
+                          value={reviewComment}
+                          onChange={(e) => setReviewComment(e.target.value)}
+                          placeholder="Hoe was de sfeer, hygiëne en privacy tijdens je bezoek?"
+                          className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal"
+                        />
+                      </div>
+                      <div className="flex gap-2">
+                        <Button type="submit" size="sm" disabled={busyId === b.id}>
+                          {busyId === b.id ? "Opslaan..." : "Beoordeling publiceren"}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setReviewBookingId(null)}
+                        >
+                          Annuleren
+                        </Button>
+                      </div>
+                    </form>
+                  ) : null}
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )
+      ) : (
+        <div className="grid gap-6 md:grid-cols-2">
+          <Card>
+            <CardHeader>
+              <CardTitle>Gegevens exporteren (AVG / GDPR)</CardTitle>
+              <CardDescription>
+                Download een volledig overzicht van je profiel, boekingen en beoordelingen in
+                JSON-formaat (Art. 15 &amp; 20 AVG).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button asChild variant="outline">
+                <a href="/api/v1/me/export" download>
+                  Download mijn gegevens (.json)
+                </a>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card className="border-terracotta/40">
+            <CardHeader>
+              <CardTitle>Account verwijderen / anonimiseren</CardTitle>
+              <CardDescription>
+                Je persoonsgegevens worden direct geanonimiseerd en al je sessies worden beëindigd.
+                Fiscale factuur- en boekingsregels blijven geanonimiseerd bewaard conform de
+                Nederlandse bewaarplicht (Art. 17 lid 3 AVG).
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleDeleteAccount} className="space-y-3">
+                <div className="space-y-1">
+                  <Label htmlFor="delete-confirm">
+                    Typ <strong>VERWIJDER MIJN ACCOUNT</strong> ter bevestiging
+                  </Label>
+                  <Input
+                    id="delete-confirm"
+                    value={confirmPhrase}
+                    onChange={(e) => setConfirmPhrase(e.target.value)}
+                    placeholder="VERWIJDER MIJN ACCOUNT"
+                  />
+                </div>
+                <Button
+                  type="submit"
+                  variant="charcoal"
+                  disabled={deletingAccount || confirmPhrase !== "VERWIJDER MIJN ACCOUNT"}
+                >
+                  {deletingAccount ? "Anonimiseren..." : "Account definitief verwijderen"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}
