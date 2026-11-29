@@ -394,6 +394,7 @@ describe("Phase 10 — QA Concurrency, Chaos & Security Regression Suite", () =>
       provider,
       redirectUrl: "https://eigensauna.nl/checkout/return",
       idempotencyKey: `pay-co-${runId}`,
+      now: T0,
     });
     provider.setPaymentStatus(checkout.externalPaymentId, "paid", { method: "ideal" });
 
@@ -405,6 +406,7 @@ describe("Phase 10 — QA Concurrency, Chaos & Security Regression Suite", () =>
           externalPaymentId: checkout.externalPaymentId,
           provider,
           storage,
+          now: T0,
         }),
       ),
     );

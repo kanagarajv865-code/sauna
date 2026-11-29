@@ -43,6 +43,7 @@ import {
   resolveCheckoutLoadState,
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
+import { formatDurationNl } from "@/lib/storefront-shared";
 import {
   AlertCircleIcon,
   ArrowRightIcon,
@@ -59,6 +60,17 @@ import {
 } from "./states";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
+
+const BOOKING_STATUS_LABEL: Record<string, string> = {
+  PENDING_PAYMENT: "Wacht op betaling",
+  CONFIRMED: "Bevestigd",
+  COMPLETED: "Afgerond",
+  CANCELLED_BY_CUSTOMER: "Geannuleerd",
+  CANCELLED_BY_PARTNER: "Geannuleerd door locatie",
+  CANCELLED_BY_ADMIN: "Geannuleerd",
+  EXPIRED: "Verlopen",
+  REFUNDED: "Terugbetaald",
+};
 
 interface HoldPayload {
   id: string;
@@ -105,7 +117,6 @@ export function CheckoutFunnel({
   const [remainingSeconds, setRemainingSeconds] = React.useState<number>(0);
   const [holdTotalSeconds, setHoldTotalSeconds] = React.useState<number>(720);
   const deadlineMsRef = React.useRef<number | null>(null);
-
   const [loading, setLoading] = React.useState<boolean>(true);
   const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [loadErrorMessage, setLoadErrorMessage] = React.useState<string | null>(null);
@@ -160,7 +171,10 @@ export function CheckoutFunnel({
       }
 
       const safeRemaining = Math.max(0, Math.floor(json.hold.remainingSeconds));
-      deadlineMsRef.current = Date.now() + safeRemaining * 1000;
+      deadlineMsRef.current =
+        json.hold.status === "ACTIVE" && safeRemaining > 0
+          ? Date.now() + safeRemaining * 1000
+          : null;
       setHold(json.hold);
       setRemainingSeconds(safeRemaining);
       setHoldTotalSeconds(Math.max(720, safeRemaining));
@@ -196,11 +210,12 @@ export function CheckoutFunnel({
       setRemainingSeconds(next);
       if (next <= 0) {
         setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
+        deadlineMsRef.current = null;
         window.clearInterval(timer);
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [hold]);
+  }, [hold?.id, hold?.status, hold?.expiresAtUtc]);
 
   async function submitCheckout() {
     if (!hold || hold.status !== "ACTIVE") return;
@@ -253,9 +268,14 @@ export function CheckoutFunnel({
           message: bookingJson.error?.message,
           stage: "booking",
         });
-        if (classified.kind === "hold_expired") {
+        if (
+          classified.kind === "hold_expired" ||
+          bookingRes.status === 410 ||
+          bookingJson.error?.code === "HOLD_EXPIRED"
+        ) {
           setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
           setRemainingSeconds(0);
+          deadlineMsRef.current = null;
         }
         setSubmitErrorKind(
           classifyApiError({
@@ -274,8 +294,8 @@ export function CheckoutFunnel({
           "idempotency-key": `pay-${bookingJson.booking.id}-initial`,
         },
         body: JSON.stringify({
-          locale,
           ...(sessionToken ? { sessionToken } : {}),
+          ...(locale === "nl" || locale === "en" || locale === "de" ? { locale } : {}),
         }),
       });
       const paymentJson = (await paymentRes.json().catch(() => ({}))) as {
@@ -283,20 +303,28 @@ export function CheckoutFunnel({
         error?: { code?: string; message?: string };
       };
       if (!paymentRes.ok || !paymentJson.payment) {
+        const classified = classifyCheckoutError({
+          status: paymentRes.status,
+          code: paymentJson.error?.code,
+          message: paymentJson.error?.message,
+          stage: "payment",
+        });
+        if (
+          classified.kind === "hold_expired" ||
+          paymentRes.status === 410 ||
+          paymentJson.error?.code === "HOLD_EXPIRED"
+        ) {
+          setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
+          setRemainingSeconds(0);
+          deadlineMsRef.current = null;
+        }
         setSubmitErrorKind(
           classifyApiError({
             status: paymentRes.status,
             isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
           }),
         );
-        setSubmitError(
-          classifyCheckoutError({
-            status: paymentRes.status,
-            code: paymentJson.error?.code,
-            message: paymentJson.error?.message,
-            stage: "payment",
-          }),
-        );
+        setSubmitError(classified);
         return;
       }
 
@@ -331,15 +359,20 @@ export function CheckoutFunnel({
   async function handleReleaseHold() {
     if (!hold) return;
     setReleasing(true);
+    setSubmitError(null);
     try {
       const token =
         typeof window !== "undefined"
           ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY)
           : null;
-      await fetch(`/api/v1/holds/${encodeURIComponent(hold.id)}`, {
+      const res = await fetch(`/api/v1/holds/${encodeURIComponent(hold.id)}`, {
         method: "DELETE",
         headers: token ? { "x-session-token": token } : {},
       });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        throw new Error(json.error?.message ?? "Tijdslot kon niet worden vrijgegeven.");
+      }
       router.push(`/sauna/${hold.locationSlug}`);
     } catch (err) {
       setSubmitErrorKind(
@@ -439,25 +472,36 @@ export function CheckoutFunnel({
   }
 
   if (hold.booking) {
+    const bookingStatusLabel =
+      BOOKING_STATUS_LABEL[hold.booking.status] ?? hold.booking.status;
+    const isTerminalUnavailable =
+      hold.booking.status === "EXPIRED" ||
+      hold.booking.status.startsWith("CANCELLED") ||
+      hold.booking.status === "REFUNDED";
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={3} />
         <Card>
           <CardHeader>
-            <Badge tone="sage" className="w-fit">
-              {t("form.alreadyBookedBadge")}
+            <Badge tone={isTerminalUnavailable ? "terracotta" : "sage"} className="w-fit">
+              {isTerminalUnavailable ? bookingStatusLabel : t("form.alreadyBookedBadge")}
             </Badge>
             <CardTitle>
               {t("form.alreadyBookedTitle", { number: hold.booking.bookingNumber })}
             </CardTitle>
             <CardDescription>
-              {t("form.alreadyBookedBody", { status: hold.booking.status })}
+              {t("form.alreadyBookedBody", { status: bookingStatusLabel })}
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href={`/boekingen/${hold.booking.id}`}>{t("form.goToBooking")}</Link>
             </Button>
+            {isTerminalUnavailable ? (
+              <Button asChild variant="outline">
+                <Link href={`/sauna/${hold.locationSlug}`}>Kies een nieuw tijdslot</Link>
+              </Button>
+            ) : null}
           </CardContent>
         </Card>
       </div>
@@ -470,11 +514,6 @@ export function CheckoutFunnel({
     totalCents: hold.totalCents,
     depositBps: hold.depositBps,
   });
-
-  const hoursFormatted =
-    hold.durationMins % 60 === 0
-      ? String(hold.durationMins / 60)
-      : (hold.durationMins / 60).toFixed(1).replace(".", ",");
 
   if (isExpired) {
     return (
@@ -494,7 +533,6 @@ export function CheckoutFunnel({
       </div>
     );
   }
-
   const startDate = new Date(hold.guestStartUtc);
   const endDate = new Date(hold.guestEndUtc);
   const startTimeNl = formatAmsterdamTime(startDate);
@@ -762,7 +800,7 @@ export function CheckoutFunnel({
                   <span>{t("summary.timeSlot")}</span>
                 </dt>
                 <dd className="type-numeric text-right font-semibold tabular-nums text-charcoal">
-                  {startTimeNl} – {endTimeNl} ({t("summary.hoursUnit", { hours: hoursFormatted })})
+                  {startTimeNl} – {endTimeNl} ({formatDurationNl(hold.durationMins)})
                 </dd>
               </div>
               <div className="flex justify-between gap-3">

@@ -8,6 +8,7 @@ import {
 import {
   addMinutes,
   ApiError,
+  calculateBpsCents,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import {
@@ -36,6 +37,16 @@ import {
 
 const BOOKING_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
+function collectLocalDatesForInterval(
+  startUtc: Date,
+  endUtc: Date,
+  timezone: string,
+): string[] {
+  const startDate = utcToLocalDateString(startUtc, timezone);
+  const inclusiveEnd = new Date(Math.max(startUtc.getTime(), endUtc.getTime() - 1));
+  const endDate = utcToLocalDateString(inclusiveEnd, timezone);
+  return startDate === endDate ? [startDate] : [startDate, endDate];
+}
 export function generateBookingNumber(now: Date = new Date()): string {
   const yy = String(now.getUTCFullYear()).slice(-2);
   const mm = String(now.getUTCMonth() + 1).padStart(2, "0");
@@ -231,6 +242,13 @@ export async function createBookingFromHold(
       allowAdminOverride: input.allowAdminOverride,
       requireOwnershipProof: input.requireOwnershipProof,
     });
+    if (existing.holdId && existing.holdId !== input.holdId) {
+      throw new ApiError(
+        409,
+        "CONFLICT",
+        "Deze Idempotency-Key hoort al bij een andere boeking.",
+      );
+    }
     return {
       booking: toBookingSummary(existing),
       holdExpiresAtUtc: (existing.hold?.expiresAtUtc ?? now).toISOString(),
@@ -287,6 +305,13 @@ export async function createBookingFromHold(
         allowAdminOverride: input.allowAdminOverride,
         requireOwnershipProof: input.requireOwnershipProof,
       });
+      if (replay.holdId && replay.holdId !== freshHold.id) {
+        throw new ApiError(
+          409,
+          "CONFLICT",
+          "Deze Idempotency-Key hoort al bij een andere boeking.",
+        );
+      }
       return {
         booking: toBookingSummary(replay),
         holdExpiresAtUtc: (replay.hold?.expiresAtUtc ?? freshHold.expiresAtUtc).toISOString(),
@@ -333,6 +358,11 @@ export async function createBookingFromHold(
     }
 
     const pricing = freshHold.pricingSnapshotJson as unknown as PricingSnapshot;
+    const depositBps = freshHold.suite.location.depositBps;
+    const depositDueCents =
+      depositBps > 0
+        ? Math.min(pricing.totalCents, calculateBpsCents(pricing.totalCents, depositBps))
+        : 0;
     const cancellationPolicy = buildCancellationPolicySnapshot(
       freshHold.suite.location.cancellationPolicyType,
       freshHold.suite.location.cancellationPolicyJson,
@@ -361,6 +391,7 @@ export async function createBookingFromHold(
         discountCents: pricing.discountCents,
         vatCents: pricing.vatCents,
         totalCents: pricing.totalCents,
+        depositDueCents,
         cancellationPolicySnapshotJson:
           cancellationPolicy as unknown as Prisma.InputJsonValue,
         idempotencyKey: input.idempotencyKey,
@@ -686,6 +717,17 @@ export async function expirePendingBooking(input: {
   const now = input.now ?? new Date();
 
   const txResult = await client.$transaction(async (tx) => {
+    const initial = await tx.booking.findUnique({
+      where: { id: input.bookingId },
+      select: { id: true, suiteId: true },
+    });
+
+    if (!initial) {
+      throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
+    }
+
+    await acquireSuiteAdvisoryLock(tx, initial.suiteId);
+
     const booking = await tx.booking.findUnique({
       where: { id: input.bookingId },
       include: { suite: { include: { location: true } } },
@@ -695,17 +737,22 @@ export async function expirePendingBooking(input: {
       throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
     }
 
+    const localDates = collectLocalDatesForInterval(
+      booking.effectiveStartUtc,
+      booking.effectiveEndUtc,
+      booking.suite.location.timezone,
+    );
+
     if (booking.status === "EXPIRED") {
       return {
         booking: toBookingSummary(booking),
         expired: false,
         suiteId: booking.suiteId,
-        localDate: utcToLocalDateString(booking.guestStartUtc, booking.suite.location.timezone),
+        localDates,
       };
     }
 
     assertBookingTransition(booking.status, "EXPIRED");
-    await acquireSuiteAdvisoryLock(tx, booking.suiteId);
 
     const updated = await tx.booking.update({
       where: { id: booking.id },
@@ -724,6 +771,7 @@ export async function expirePendingBooking(input: {
       SET "status" = 'EXPIRED'::"AllocationStatus",
           "updated_at" = ${now}
       WHERE "booking_id" = ${booking.id}
+        AND "kind" = 'HOLD'::"AllocationKind"
         AND "status" = 'ACTIVE'::"AllocationStatus"
     `;
 
@@ -741,14 +789,14 @@ export async function expirePendingBooking(input: {
       booking: toBookingSummary(updated),
       expired: true,
       suiteId: booking.suiteId,
-      localDate: utcToLocalDateString(booking.guestStartUtc, booking.suite.location.timezone),
+      localDates,
     };
   });
 
   if (txResult.expired) {
     await recomputeSuiteDailyAvailability({
       suiteId: txResult.suiteId,
-      localDates: [txResult.localDate],
+      localDates: txResult.localDates,
       now,
       client,
     });

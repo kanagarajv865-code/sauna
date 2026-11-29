@@ -4,6 +4,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Badge } from "@privesauna/ui";
 import {
+  addDaysToLocalDate,
   EUROPE_AMSTERDAM_TZ,
   formatEuroCents,
   parseEnv,
@@ -152,8 +153,9 @@ export default async function LocationDetailPage({
   const faqJsonLd =
     location.faqs.length > 0 ? buildFaqJsonLd(location.faqs) : null;
 
-  const today = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
-  const tomorrow = utcToLocalDateString(new Date(Date.now() + 86_400_000), EUROPE_AMSTERDAM_TZ);
+  const tz = location.timezone || EUROPE_AMSTERDAM_TZ;
+  const today = utcToLocalDateString(new Date(), tz);
+  const tomorrow = addDaysToLocalDate(today, 1, tz);
   const requestedDate = parseRequestedBookingDate(sp.date, today, tomorrow);
 
   const requestedSuiteSlug = firstParam(sp.suite)?.trim();

@@ -143,7 +143,6 @@ async function startBooking(input: {
     guestStartUtc: window.guestStartUtc,
     guestEndUtc: window.guestEndUtc,
     guestCount: 2,
-    userId: ids.customerUser,
     idempotencyKey: `pf-hold-${input.label}-${runId}`,
     userId: ids.customerUser,
     now,
@@ -659,5 +658,20 @@ describe("Phase 5 — Payments & Finance (Real PostgreSQL, stub provider)", () =
     await payAndReconcile(result.externalPaymentId);
     const again = await confirmBooking({ bookingId: booking.id, now: T0, client: prisma });
     expect(again.outcome).toBe("ALREADY_CONFIRMED");
+  });
+
+  it("rejects starting a new checkout once a pending booking's hold has already expired", async () => {
+    const booking = await startBooking({ suiteId: suiteIds.expired, hour: 14, label: "expired-checkout" });
+    const afterHoldExpiry = new Date(T0.getTime() + 30 * 60_000);
+    await expect(checkout(booking.id, "expired-checkout", afterHoldExpiry)).rejects.toMatchObject({
+      statusCode: 410,
+      code: "HOLD_EXPIRED",
+    });
+  });
+
+  it("populates depositDueCents immediately when creating a booking at a deposit location", async () => {
+    const booking = await startBooking({ suiteId: suiteIds.deposit, hour: 14, label: "deposit-init" });
+    const stored = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+    expect(stored.depositDueCents).toBe(computeDepositCents(booking.totalCents, 2500));
   });
 });

@@ -32,7 +32,7 @@ export async function GET(
       where: { id },
       include: {
         suite: { include: { location: true } },
-        hold: { select: { sessionTokenHash: true } },
+        hold: { select: { sessionTokenHash: true, status: true, expiresAtUtc: true } },
         statusHistory: { orderBy: { createdAt: "asc" } },
         payments: { orderBy: { createdAt: "desc" } },
         refunds: { orderBy: { createdAt: "desc" } },
@@ -48,6 +48,11 @@ export async function GET(
     assertBookingRouteAccess(principal, booking, sessionToken);
 
     const env = parseEnv();
+    const now = new Date();
+    const holdExpired =
+      booking.status === "PENDING_PAYMENT" &&
+      booking.hold !== null &&
+      (booking.hold.status !== "ACTIVE" || booking.hold.expiresAtUtc.getTime() <= now.getTime());
 
     return {
       paymentsProvider: env.PAYMENTS_PROVIDER,
@@ -71,6 +76,8 @@ export async function GET(
         guestCount: booking.guestCount,
         source: booking.source,
         status: booking.status,
+        holdExpired,
+        holdExpiresAtUtc: booking.hold?.expiresAtUtc.toISOString() ?? null,
         currency: "EUR",
         subtotalCents: booking.subtotalCents,
         extrasCents: booking.extrasCents,

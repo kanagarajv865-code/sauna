@@ -408,6 +408,22 @@ export async function getSuiteAvailability(input: {
   }
 
   const durationMins = input.durationMins ?? suite.minDurationMins;
+  if (
+    !Number.isInteger(durationMins) ||
+    durationMins < suite.minDurationMins ||
+    durationMins > suite.maxDurationMins
+  ) {
+    throw new ApiError(
+      400,
+      "VALIDATION_ERROR",
+      `Duur moet tussen ${suite.minDurationMins} en ${suite.maxDurationMins} minuten liggen.`,
+      {
+        minDurationMins: suite.minDurationMins,
+        maxDurationMins: suite.maxDurationMins,
+        durationMins,
+      },
+    );
+  }
   const timezone = suite.location.timezone;
 
   if (suite.location.status !== "ACTIVE") {

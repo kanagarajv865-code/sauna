@@ -276,7 +276,7 @@ export async function searchPublicLocations(
 
       const bookableEntries: typeof eligibleEntries = [];
       let slots = 0;
-      let earliestStartUtc: string | null = null;
+      let earliestUtcMs: number | null = null;
       let earliestLocal: string | null = null;
       const allStartTimes: string[] = [];
 
@@ -290,9 +290,12 @@ export async function searchPublicLocations(
           allStartTimes.push(slot.startLocalTime);
         }
         const first = avail.slots[0];
-        if (first && (earliestStartUtc === null || first.startUtc < earliestStartUtc)) {
-          earliestStartUtc = first.startUtc;
-          earliestLocal = first.startLocalTime;
+        if (first) {
+          const firstMs = new Date(first.startUtc).getTime();
+          if (earliestUtcMs === null || firstMs < earliestUtcMs) {
+            earliestUtcMs = firstMs;
+            earliestLocal = first.startLocalTime;
+          }
         }
       }
 
@@ -478,6 +481,7 @@ export async function getPublicLocationBySlug(
       extraGuestPriceCents: s.extraGuestPriceCents,
       minDurationMins: s.minDurationMins,
       maxDurationMins: s.maxDurationMins,
+      maxAdvanceDays: s.maxAdvanceDays,
       cleaningBufferMins: s.cleaningBufferMins,
       durationOptions: s.durationOptions.map((o) => ({
         durationMins: o.durationMins,
