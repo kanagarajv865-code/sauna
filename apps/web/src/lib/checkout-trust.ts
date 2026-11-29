@@ -68,6 +68,9 @@ export type CheckoutErrorKind =
   | "slot_unavailable"
   | "session_access"
   | "hold_not_found"
+  | "booking_not_found"
+  | "booking_access"
+  | "booking_load_failed"
   | "rate_limited"
   | "payment_provider"
   | "network"
@@ -78,6 +81,7 @@ export type CheckoutRecoveryAction = "choose_slot" | "retry" | "sign_in" | "brow
 export interface ClassifiedCheckoutError {
   kind: CheckoutErrorKind;
   noChargeReassurance: boolean;
+  postPaymentReassurance: boolean;
   primaryAction: CheckoutRecoveryAction;
   rawDetail: string | null;
 }
@@ -96,6 +100,7 @@ const LOCALE_INTL_MAP: Record<AppLocale, string> = {
  */
 export function getCancellationPolicyRule(
   rawType: string | null | undefined,
+  customPolicyJson?: unknown,
 ): CancellationPolicyRule {
   const normalized = (rawType ?? "MODERATE").toUpperCase();
   if (normalized === "FLEXIBLE") {
@@ -115,11 +120,21 @@ export function getCancellationPolicyRule(
     };
   }
   if (normalized === "CUSTOM") {
+    const raw =
+      customPolicyJson && typeof customPolicyJson === "object"
+        ? (customPolicyJson as Record<string, unknown>)
+        : {};
+    const free =
+      typeof raw.freeCancelHoursBefore === "number" ? raw.freeCancelHoursBefore : 48;
+    const partial =
+      typeof raw.partialCancelHoursBefore === "number" ? raw.partialCancelHoursBefore : 24;
+    const percent =
+      typeof raw.partialRefundPercent === "number" ? raw.partialRefundPercent : 50;
     return {
       type: "CUSTOM",
-      freeCancelHoursBefore: 48,
-      partialCancelHoursBefore: 24,
-      partialRefundPercent: 50,
+      freeCancelHoursBefore: Math.max(0, free),
+      partialCancelHoursBefore: Math.max(0, partial),
+      partialRefundPercent: Math.min(100, Math.max(0, percent)),
     };
   }
   return {
@@ -145,11 +160,12 @@ export function formatAmsterdamCutoff(date: Date, locale: AppLocale = "nl"): str
 
 export function buildCancellationTimeline(input: {
   policyType: string | null | undefined;
+  customPolicyJson?: unknown;
   guestStartUtc: Date | string;
   now?: Date;
   locale?: AppLocale;
 }): CancellationTimeline {
-  const policy = getCancellationPolicyRule(input.policyType);
+  const policy = getCancellationPolicyRule(input.policyType, input.customPolicyJson);
   const start =
     input.guestStartUtc instanceof Date
       ? input.guestStartUtc
@@ -314,11 +330,78 @@ export function classifyCheckoutError(input: {
   status?: number;
   code?: string | null;
   message?: string | null;
-  stage: "load" | "booking" | "payment" | "release";
+  stage: "load" | "booking" | "payment" | "release" | "booking_status";
 }): ClassifiedCheckoutError {
   const code = (input.code ?? "").toUpperCase();
   const message = (input.message ?? "").trim();
   const lower = message.toLowerCase();
+  const isBookingStatus = input.stage === "booking_status";
+  const isNetworkError =
+    /failed to fetch|networkerror|load failed|network|offline|timeout/.test(lower);
+
+  if (isBookingStatus) {
+    if (
+      input.status === 401 ||
+      input.status === 403 ||
+      code === "FORBIDDEN" ||
+      code === "UNAUTHORIZED" ||
+      /geen toegang|forbidden|unauthorized|sessie/.test(lower)
+    ) {
+      return {
+        kind: "booking_access",
+        noChargeReassurance: false,
+        postPaymentReassurance: true,
+        primaryAction: "sign_in",
+        rawDetail: message || null,
+      };
+    }
+
+    if (
+      input.status === 404 ||
+      code === "NOT_FOUND" ||
+      /niet gevonden|not found|bestaat niet/.test(lower)
+    ) {
+      return {
+        kind: "booking_not_found",
+        noChargeReassurance: false,
+        postPaymentReassurance: true,
+        primaryAction: "browse",
+        rawDetail: message || null,
+      };
+    }
+
+    if (
+      input.status === 429 ||
+      code === "RATE_LIMITED" ||
+      /te veel|rate limit|too many/.test(lower)
+    ) {
+      return {
+        kind: "rate_limited",
+        noChargeReassurance: false,
+        postPaymentReassurance: true,
+        primaryAction: "retry",
+        rawDetail: message || null,
+      };
+    }
+
+    if (isNetworkError) {
+      return {
+        kind: "network",
+        noChargeReassurance: false,
+        postPaymentReassurance: true,
+        primaryAction: "retry",
+        rawDetail: message || null,
+      };
+    }
+
+    return {
+      kind: "booking_load_failed",
+      noChargeReassurance: false,
+      postPaymentReassurance: true,
+      primaryAction: "retry",
+      rawDetail: message || null,
+    };
+  }
 
   if (
     input.status === 410 ||
@@ -328,6 +411,7 @@ export function classifyCheckoutError(input: {
     return {
       kind: "hold_expired",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "choose_slot",
       rawDetail: message || null,
     };
@@ -342,6 +426,7 @@ export function classifyCheckoutError(input: {
     return {
       kind: "slot_unavailable",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "choose_slot",
       rawDetail: message || null,
     };
@@ -357,6 +442,7 @@ export function classifyCheckoutError(input: {
     return {
       kind: "session_access",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "sign_in",
       rawDetail: message || null,
     };
@@ -370,6 +456,7 @@ export function classifyCheckoutError(input: {
     return {
       kind: "hold_not_found",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "browse",
       rawDetail: message || null,
     };
@@ -383,15 +470,17 @@ export function classifyCheckoutError(input: {
     return {
       kind: "rate_limited",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "retry",
       rawDetail: message || null,
     };
   }
 
-  if (/failed to fetch|networkerror|load failed|network|offline|timeout/.test(lower)) {
+  if (isNetworkError) {
     return {
       kind: "network",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "retry",
       rawDetail: message || null,
     };
@@ -405,6 +494,7 @@ export function classifyCheckoutError(input: {
     return {
       kind: "payment_provider",
       noChargeReassurance: true,
+      postPaymentReassurance: false,
       primaryAction: "retry",
       rawDetail: message || null,
     };
@@ -413,7 +503,11 @@ export function classifyCheckoutError(input: {
   return {
     kind: "generic",
     noChargeReassurance: true,
-    primaryAction: input.stage === "load" ? "browse" : "retry",
+    postPaymentReassurance: false,
+    primaryAction:
+      input.stage === "load" && (input.status === undefined || input.status < 500)
+        ? "browse"
+        : "retry",
     rawDetail: message || null,
   };
 }

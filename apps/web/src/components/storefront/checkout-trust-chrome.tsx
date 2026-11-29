@@ -562,6 +562,11 @@ export function CheckoutErrorRecovery({
             <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
             <span>{t("noChargeReassurance")}</span>
           </p>
+        ) : error.postPaymentReassurance ? (
+          <p className="flex items-center gap-1.5 pt-1 text-xs font-medium text-charcoal-soft">
+            <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0 text-bronze" />
+            <span>{t("bookingStatusReassurance")}</span>
+          </p>
         ) : null}
       </div>
 

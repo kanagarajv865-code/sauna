@@ -232,6 +232,7 @@
     },
     "errors": {
       "noChargeReassurance": "Es wurde nichts von deinem Konto abgebucht.",
+      "bookingStatusReassurance": "Hast du gerade bezahlt? Deine Bestätigung erhältst du auch per E-Mail — lade den Status einfach erneut.",
       "retryCta": "Erneut versuchen",
       "chooseSlotCta": "Anderes Zeitfenster wählen",
       "signInCta": "Anmelden",
@@ -251,6 +252,18 @@
       "hold_not_found": {
         "title": "Zeitfenster nicht gefunden",
         "body": "Dieser Buchungslink ist ungültig oder wurde bereits freigegeben."
+      },
+      "booking_not_found": {
+        "title": "Buchung nicht gefunden",
+        "body": "Zu diesem Link konnten wir keine Reservierung finden. Prüfe deine Bestätigungs-E-Mail oder öffne dein Konto."
+      },
+      "booking_access": {
+        "title": "Buchung nicht zugänglich",
+        "body": "Melde dich mit dem Konto an, mit dem diese Buchung erstellt wurde, oder öffne den Link im ursprünglichen Browser."
+      },
+      "booking_load_failed": {
+        "title": "Buchungsstatus konnte vorübergehend nicht geladen werden",
+        "body": "Unser Server hat kurz nicht geantwortet. Versuche es einfach erneut, um den aktuellen Status deiner Buchung abzurufen."
       },
       "rate_limited": {
         "title": "Bitte kurz warten",

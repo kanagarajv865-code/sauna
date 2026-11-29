@@ -17,7 +17,10 @@ import {
   CheckoutStepHeader,
   PaymentTrustReassurance,
 } from "@/components/storefront/checkout-trust-chrome";
-import { classifyCheckoutError } from "@/lib/checkout-trust";
+import {
+  classifyCheckoutError,
+  type ClassifiedCheckoutError,
+} from "@/lib/checkout-trust";
 
 const GUEST_TOKEN_STORAGE_KEY = "eigensauna_guest_session_token";
 
@@ -92,13 +95,13 @@ export function BookingStatusView({
 }) {
   const [data, setData] = React.useState<BookingDetailPayload | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
+  const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [simMethod, setSimMethod] = React.useState<"ideal" | "bancontact" | "creditcard">("ideal");
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
 
   const loadBooking = React.useCallback(async () => {
-    setError(null);
+    setLoadError(null);
     const token =
       typeof window !== "undefined" ? window.sessionStorage.getItem(GUEST_TOKEN_STORAGE_KEY) : null;
     try {
@@ -106,15 +109,28 @@ export function BookingStatusView({
         cache: "no-store",
         headers: token ? { "x-session-token": token } : {},
       });
-      const json = (await res.json()) as BookingDetailPayload & {
-        error?: { message?: string };
+      const json = (await res.json().catch(() => ({}))) as Partial<BookingDetailPayload> & {
+        error?: { code?: string; message?: string };
       };
       if (!res.ok || !json.booking) {
-        throw new Error(json.error?.message ?? "Boeking kon niet worden geladen.");
+        setLoadError(
+          classifyCheckoutError({
+            status: res.status,
+            code: json.error?.code,
+            message: json.error?.message,
+            stage: "booking_status",
+          }),
+        );
+        return;
       }
-      setData(json);
+      setData(json as BookingDetailPayload);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Boeking niet gevonden.");
+      setLoadError(
+        classifyCheckoutError({
+          message: err instanceof Error ? err.message : undefined,
+          stage: "booking_status",
+        }),
+      );
     } finally {
       setLoading(false);
     }
@@ -215,17 +231,18 @@ export function BookingStatusView({
     );
   }
 
-  if (error || !data) {
-    const classified = classifyCheckoutError({
-      status: error?.toLowerCase().includes("toegang") ? 403 : 404,
-      message: error ?? undefined,
-      stage: "load",
-    });
+  if (loadError || !data) {
+    const fallbackError =
+      loadError ??
+      classifyCheckoutError({
+        status: 500,
+        stage: "booking_status",
+      });
     return (
       <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={3} />
         <CheckoutErrorRecovery
-          error={classified}
+          error={fallbackError}
           variant="card"
           onRetry={() => void loadBooking()}
         />

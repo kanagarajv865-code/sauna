@@ -18,6 +18,17 @@ describe("checkout trust cancellation timeline", () => {
       expect(uiRule.partialCancelHoursBefore).toBe(engineRule.partialCancelHoursBefore);
       expect(uiRule.partialRefundPercent).toBe(engineRule.partialRefundPercent);
     }
+
+    const customJson = {
+      freeCancelHoursBefore: 96,
+      partialCancelHoursBefore: 36,
+      partialRefundPercent: 75,
+    };
+    const engineCustom = buildCancellationPolicySnapshot("CUSTOM", customJson);
+    const uiCustom = getCancellationPolicyRule("CUSTOM", customJson);
+    expect(uiCustom.freeCancelHoursBefore).toBe(engineCustom.freeCancelHoursBefore);
+    expect(uiCustom.partialCancelHoursBefore).toBe(engineCustom.partialCancelHoursBefore);
+    expect(uiCustom.partialRefundPercent).toBe(engineCustom.partialRefundPercent);
   });
 
   it("computes FULL, PARTIAL, and NONE active tiers accurately relative to arrival", () => {
@@ -169,6 +180,82 @@ describe("checkout error recovery classifier", () => {
       kind: "network",
       noChargeReassurance: true,
       primaryAction: "retry",
+    });
+
+    expect(
+      classifyCheckoutError({ status: 503, stage: "load" }),
+    ).toMatchObject({
+      kind: "generic",
+      noChargeReassurance: true,
+      primaryAction: "retry",
+    });
+  });
+
+  it("classifies post-payment /boekingen/[id] load errors accurately without false no-charge claims", () => {
+    for (const status of [500, 502, 503] as const) {
+      expect(
+        classifyCheckoutError({
+          status,
+          message: "Internal Server Error",
+          stage: "booking_status",
+        }),
+      ).toMatchObject({
+        kind: "booking_load_failed",
+        noChargeReassurance: false,
+        postPaymentReassurance: true,
+        primaryAction: "retry",
+      });
+    }
+
+    expect(
+      classifyCheckoutError({
+        message: "TypeError: Failed to fetch",
+        stage: "booking_status",
+      }),
+    ).toMatchObject({
+      kind: "network",
+      noChargeReassurance: false,
+      postPaymentReassurance: true,
+      primaryAction: "retry",
+    });
+
+    expect(
+      classifyCheckoutError({
+        status: 429,
+        code: "RATE_LIMITED",
+        stage: "booking_status",
+      }),
+    ).toMatchObject({
+      kind: "rate_limited",
+      noChargeReassurance: false,
+      postPaymentReassurance: true,
+      primaryAction: "retry",
+    });
+
+    expect(
+      classifyCheckoutError({
+        status: 403,
+        code: "FORBIDDEN",
+        stage: "booking_status",
+      }),
+    ).toMatchObject({
+      kind: "booking_access",
+      noChargeReassurance: false,
+      postPaymentReassurance: true,
+      primaryAction: "sign_in",
+    });
+
+    expect(
+      classifyCheckoutError({
+        status: 404,
+        code: "NOT_FOUND",
+        stage: "booking_status",
+      }),
+    ).toMatchObject({
+      kind: "booking_not_found",
+      noChargeReassurance: false,
+      postPaymentReassurance: true,
+      primaryAction: "browse",
     });
   });
 });

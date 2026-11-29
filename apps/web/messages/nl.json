@@ -232,6 +232,7 @@
     },
     "errors": {
       "noChargeReassurance": "Er is niets afgeschreven van je rekening.",
+      "bookingStatusReassurance": "Heb je zojuist betaald? Je bevestiging ontvang je ook per e-mail; probeer deze pagina opnieuw te laden voor de actuele status.",
       "retryCta": "Opnieuw proberen",
       "chooseSlotCta": "Kies een ander tijdslot",
       "signInCta": "Inloggen",
@@ -251,6 +252,18 @@
       "hold_not_found": {
         "title": "Tijdslot niet gevonden",
         "body": "Deze reserveringslink is ongeldig of al eerder vrijgegeven."
+      },
+      "booking_not_found": {
+        "title": "Boeking niet gevonden",
+        "body": "We konden geen reservering vinden met deze link. Controleer je bevestigingsmail of bekijk je boekingen in je account."
+      },
+      "booking_access": {
+        "title": "Boeking niet toegankelijk",
+        "body": "Log in met het account waarmee deze boeking is geplaatst, of open de link in de browser waarmee je hebt geboekt."
+      },
+      "booking_load_failed": {
+        "title": "Boekingsstatus kon tijdelijk niet worden geladen",
+        "body": "Onze server reageerde even niet. Probeer het gerust opnieuw om de actuele status van je boeking op te halen."
       },
       "rate_limited": {
         "title": "Even een moment geduld",

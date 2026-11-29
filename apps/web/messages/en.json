@@ -232,6 +232,7 @@
     },
     "errors": {
       "noChargeReassurance": "Nothing has been charged to your account.",
+      "bookingStatusReassurance": "Just completed payment? Your confirmation is also sent by email — retry to fetch the latest booking status.",
       "retryCta": "Try again",
       "chooseSlotCta": "Choose another time slot",
       "signInCta": "Sign in",
@@ -251,6 +252,18 @@
       "hold_not_found": {
         "title": "Time slot not found",
         "body": "This checkout link is invalid or the hold was already released."
+      },
+      "booking_not_found": {
+        "title": "Booking not found",
+        "body": "We couldn't find a reservation for this link. Check your confirmation email or open your bookings in your account."
+      },
+      "booking_access": {
+        "title": "Booking not accessible",
+        "body": "Sign in with the account used to place this booking, or open this link in the browser where you booked."
+      },
+      "booking_load_failed": {
+        "title": "Could not load booking status right now",
+        "body": "Our server temporarily failed to respond. Please try again to fetch your current booking status."
       },
       "rate_limited": {
         "title": "Please pause for a moment",
