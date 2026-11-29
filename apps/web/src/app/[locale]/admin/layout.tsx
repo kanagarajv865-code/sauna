@@ -29,7 +29,7 @@ export default async function AdminLayout({
 
   return (
     <div className="min-h-screen bg-canvas md:grid md:grid-cols-[260px_1fr]">
-      <aside className="border-b border-border bg-charcoal text-canvas md:border-b-0 md:border-r">
+      <aside className="ps-dark-panel border-b border-border text-canvas md:border-b-0 md:border-r">
         <div className="flex h-20 items-center justify-between gap-2 border-b border-white/10 px-5">
           <Link href="/" className="min-w-0">
             <BrandMark name={brand("name")} tone="dark" size="sm" />
@@ -40,7 +40,7 @@ export default async function AdminLayout({
       </aside>
 
       <div className="flex min-h-screen flex-col">
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-border bg-canvas/95 px-6 backdrop-blur">
+        <header className="ps-glass-header sticky top-0 z-30 flex h-20 items-center justify-between border-b border-border px-6">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted transition-colors hover:text-charcoal"

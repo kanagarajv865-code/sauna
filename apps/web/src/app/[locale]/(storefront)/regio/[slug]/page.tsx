@@ -81,7 +81,7 @@ export default async function RegionLandingPage({
         <span className="text-charcoal">{region.name}</span>
       </nav>
 
-      <header className="max-w-3xl space-y-3">
+      <header className="ps-reveal max-w-3xl space-y-3">
         <Badge tone="bronze" className="type-kicker">{region.province}</Badge>
         <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">{region.headline}</h1>
         <p className="type-lead text-base text-ink-muted">{region.intro}</p>
@@ -107,22 +107,28 @@ export default async function RegionLandingPage({
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           {results.map((loc) => (
-            <Card key={loc.id} className="overflow-hidden">
-              <VenueVisual
-                slug={loc.slug}
-                label={loc.name}
-                imageUrl={loc.coverImageUrl}
-                className="h-44 w-full"
-              />
+            <Card key={loc.id} className="ps-card-interactive group overflow-hidden">
+              <Link href={`/sauna/${loc.slug}`} className="block overflow-hidden">
+                <VenueVisual
+                  slug={loc.slug}
+                  label={loc.name}
+                  imageUrl={loc.coverImageUrl}
+                  className="ps-media-drift h-44 w-full"
+                />
+              </Link>
               <CardHeader>
                 <div className="flex items-center justify-between gap-2">
                   <Badge tone="sand">{loc.city}</Badge>
                   {loc.distanceKm !== null && (
-                    <span className="text-xs text-ink-muted">{loc.distanceKm.toFixed(1)} km</span>
+                    <span className="ps-tabular text-xs text-ink-muted">{loc.distanceKm.toFixed(1)} km</span>
                   )}
                 </div>
-                <CardTitle className="pt-1">{loc.name}</CardTitle>
-                <CardDescription>
+                <CardTitle className="pt-1">
+                  <Link href={`/sauna/${loc.slug}`} className="transition-colors hover:text-bronze">
+                    {loc.name}
+                  </Link>
+                </CardTitle>
+                <CardDescription className="ps-tabular">
                   {loc.suiteCount} privé suite(s) · Vanaf{" "}
                   {loc.minPriceCents !== null ? formatEuroCents(loc.minPriceCents) : "Op aanvraag"}
                 </CardDescription>
@@ -144,7 +150,7 @@ export default async function RegionLandingPage({
             <Link
               key={r.slug}
               href={`/regio/${r.slug}`}
-              className="rounded-full border border-border bg-white px-4 py-1.5 text-xs font-medium text-charcoal transition hover:border-charcoal"
+              className="rounded-full border border-border bg-surface-elevated px-4 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50"
             >
               Privé sauna {r.name}
             </Link>

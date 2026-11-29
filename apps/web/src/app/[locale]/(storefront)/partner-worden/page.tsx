@@ -65,7 +65,7 @@ export default async function BecomePartnerPage({
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
-      <section className="rounded-3xl border border-border bg-surface p-8 sm:p-12">
+      <section className="ps-band-atmosphere ps-reveal rounded-3xl border border-border p-8 shadow-soft sm:p-12">
         <div className="max-w-3xl space-y-4">
           <Badge tone="sage" className="type-kicker">Voor privé sauna ondernemers</Badge>
           <h1 className="type-display text-4xl font-normal text-charcoal sm:text-5xl">

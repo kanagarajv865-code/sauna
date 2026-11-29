@@ -29,12 +29,12 @@ export interface SiteFooterLabels {
 
 export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
   return (
-    <footer className="border-t border-border bg-surface/80 text-charcoal-soft">
+    <footer className="ps-band-atmosphere border-t border-border text-charcoal-soft">
       {/* Quiet-luxury trust strip */}
       <div className="border-b border-border/80 bg-surface-elevated/60">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-ink-muted sm:px-6">
           <div className="flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-[#4a6b57]" aria-hidden="true" />
+            <span className="ps-live-dot h-2 w-2 rounded-full bg-sage" aria-hidden="true" />
             <span>{labels.trustLive}</span>
           </div>
           <div className="flex items-center gap-2">

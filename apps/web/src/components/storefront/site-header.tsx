@@ -78,7 +78,7 @@ export function SiteHeader({
       .join("") || "ES";
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/90 bg-canvas/95 backdrop-blur-md">
+    <header className="ps-glass-header sticky top-0 z-40 border-b border-border/90">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-charcoal focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-canvas"
