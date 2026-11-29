@@ -70,6 +70,7 @@ export function AdminIntegrationsClient() {
   async function resolveConflict(conflictId: string, resolution: "RESOLVED" | "DISMISSED") {
     setBusyId(conflictId);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/conflicts/${conflictId}/resolve`, {
         method: "POST",
@@ -93,6 +94,7 @@ export function AdminIntegrationsClient() {
   async function replayDeadLetter(jobId: string) {
     setBusyId(jobId);
     setMessage(null);
+    setError(null);
     try {
       const res = await fetch(`/api/v1/admin/calendars/outbox/${jobId}/replay`, {
         method: "POST",
@@ -182,7 +184,7 @@ export function AdminIntegrationsClient() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Ongezonde agenkoppelingen ({data?.unhealthyConnections.length ?? 0})</CardTitle>
+          <CardTitle>Ongezonde agendakoppelingen ({data?.unhealthyConnections.length ?? 0})</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
           {data?.unhealthyConnections.length === 0 ? (

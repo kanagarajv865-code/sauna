@@ -29,7 +29,7 @@ export function AdminAuditClient() {
       const res = await fetch(`/api/v1/admin/audit?${params.toString()}`, { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error?.message ?? "Kon auditlog niet laden.");
-      setLogs(json.data.logs);
+      setLogs(Array.isArray(json.logs) ? json.logs : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Onbekende fout");
     } finally {
