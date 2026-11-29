@@ -1,7 +1,11 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@privesauna/db";
-import { assertAuthenticated, toErrorEnvelope } from "@privesauna/shared";
+import {
+  assertAuthenticated,
+  sanitizeContentDispositionFilename,
+  toErrorEnvelope,
+} from "@privesauna/shared";
 import { getServerAuthPrincipal } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -78,11 +82,15 @@ export async function GET(request: Request) {
       reviews,
     };
 
+    const safeUserId = sanitizeContentDispositionFilename(principal.userId, "user");
+
     return new NextResponse(JSON.stringify(payload, null, 2), {
       status: 200,
       headers: {
         "content-type": "application/json; charset=utf-8",
-        "content-disposition": `attachment; filename="eigensauna-gegevens-${principal.userId}.json"`,
+        "content-disposition": `attachment; filename="eigensauna-gegevens-${safeUserId}.json"`,
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store, max-age=0",
       },
     });
   } catch (error) {

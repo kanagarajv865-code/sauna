@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { parseEnv } from "@privesauna/shared";
+import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@/lib/seo";
@@ -85,11 +85,11 @@ export default async function HowItWorksPage({
     <div className="mx-auto max-w-5xl space-y-12 px-4 py-12 sm:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
       />
 
       <section className="max-w-3xl space-y-4">

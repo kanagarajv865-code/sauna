@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getMessages, setRequestLocale } from "next-intl/server";
@@ -14,15 +15,15 @@ import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "../globals.css";
 
+// Every HTML page receives a per-request CSP nonce from middleware, so dynamic
+// rendering ensures Next.js attaches the matching nonce to all <script> tags.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "EigenSauna — De beste privé sauna voor de beste prijs",
   description:
     "De beste privé sauna voor de beste prijs, eenvoudig online geboekt. Live suite-beschikbaarheid en transparante all-in prijzen.",
 };
-
-export function generateStaticParams() {
-  return routing.locales.map((locale) => ({ locale }));
-}
 
 export default async function LocaleLayout({
   children,
@@ -36,6 +37,8 @@ export default async function LocaleLayout({
     notFound();
   }
 
+  // Reading request headers guarantees dynamic nonce propagation on every page.
+  await headers();
   setRequestLocale(locale);
   const messages = await getMessages();
   const analyticsProvider = parseEnv().ANALYTICS_PROVIDER;

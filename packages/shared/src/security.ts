@@ -5,56 +5,197 @@ export interface HttpHeaderEntry {
   value: string;
 }
 
-export function buildContentSecurityPolicy(options: {
+export interface SecurityHeaderOptions {
   isProduction: boolean;
-  allowDevEval?: boolean;
-}): string {
+  allowDevEval?: boolean | undefined;
+  demoMode?: boolean | undefined;
+  appUrl?: string | undefined;
+  nonce?: string | undefined;
+  mapsProvider?: "stub" | "maptiler" | undefined;
+  r2PublicBaseUrl?: string | undefined;
+  includeCsp?: boolean | undefined;
+  includeHsts?: boolean | undefined;
+}
+
+export const STRICT_TRANSPORT_SECURITY_VALUE =
+  "max-age=63072000; includeSubDomains; preload";
+
+const CSP_NONCE_PATTERN = /^[A-Za-z0-9+/=_-]{16,128}$/;
+
+export function isDemoModeFlag(value: boolean | string | undefined): boolean {
+  if (typeof value === "boolean") return value;
+  if (!value) return false;
+  const normalized = value.trim().toLowerCase();
+  return normalized === "true" || normalized === "1" || normalized === "yes";
+}
+
+export function shouldEnforceHttps(
+  options: Pick<SecurityHeaderOptions, "isProduction" | "demoMode" | "appUrl">,
+): boolean {
+  if (!options.isProduction || options.demoMode) {
+    return false;
+  }
+  if (!options.appUrl) {
+    return true;
+  }
+  const trimmed = options.appUrl.trim();
+  if (!trimmed) {
+    return true;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && !isLocalhostLike(trimmed);
+  } catch {
+    return false;
+  }
+}
+
+export function resolveSecurityHeaderOptionsFromEnv(
+  raw: Record<string, string | undefined> = process.env,
+): Omit<SecurityHeaderOptions, "nonce" | "includeCsp"> {
+  const isProduction = raw.NODE_ENV === "production";
+  const demoMode = isDemoModeFlag(raw.DEMO_MODE);
+  const appUrl = raw.NEXT_PUBLIC_APP_URL?.trim() || undefined;
+  const mapsProvider = !demoMode && raw.MAPS_PROVIDER === "maptiler" ? "maptiler" : "stub";
+  const r2PublicBaseUrl = !demoMode ? raw.R2_PUBLIC_BASE_URL?.trim() || undefined : undefined;
+
+  return {
+    isProduction,
+    demoMode,
+    appUrl,
+    mapsProvider,
+    r2PublicBaseUrl,
+  };
+}
+
+/**
+ * Generates a 128-bit cryptographic nonce encoded as base64.
+ * Uses Web Crypto so it works identically in Next.js Edge Middleware and Node.js.
+ */
+export function generateCspNonce(): string {
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]!);
+  }
+  return btoa(binary);
+}
+
+function sanitizeCspNonce(nonce: string | undefined): string | null {
+  if (!nonce) return null;
+  const trimmed = nonce.trim();
+  return CSP_NONCE_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+function extractHttpsOrigin(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function buildContentSecurityPolicy(options: SecurityHeaderOptions): string {
+  const demoMode = Boolean(options.demoMode);
+  const enforceHttps = shouldEnforceHttps(options);
+  const safeNonce = sanitizeCspNonce(options.nonce);
   const allowDevEval = options.allowDevEval ?? !options.isProduction;
-  const scriptSrc = allowDevEval
-    ? "script-src 'self' 'unsafe-inline' 'unsafe-eval'"
-    : "script-src 'self' 'unsafe-inline'";
+
+  const scriptSrc = ["'self'"];
+  if (safeNonce) {
+    scriptSrc.push(`'nonce-${safeNonce}'`, "'strict-dynamic'");
+  }
+  if (allowDevEval) {
+    // Next.js dev Fast Refresh & webpack source maps require eval() only in development
+    scriptSrc.push("'unsafe-eval'");
+  }
+
+  const imgSrc = ["'self'", "data:", "blob:"];
+  if (!demoMode) {
+    const r2Origin = extractHttpsOrigin(options.r2PublicBaseUrl);
+    if (r2Origin) {
+      imgSrc.push(r2Origin);
+    }
+    if (options.mapsProvider === "maptiler") {
+      imgSrc.push("https://api.maptiler.com");
+    }
+  }
+
+  const connectSrc = ["'self'"];
+  if (!options.isProduction) {
+    // Next.js HMR WebSocket connections in development / local DEMO_MODE
+    connectSrc.push("ws:", "wss:");
+  }
+  if (!demoMode && options.mapsProvider === "maptiler") {
+    connectSrc.push("https://api.maptiler.com");
+  }
 
   const directives = [
     "default-src 'self'",
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
+    "frame-src 'none'",
     "object-src 'none'",
-    "img-src 'self' data: blob: https:",
+    `img-src ${imgSrc.join(" ")}`,
     "font-src 'self' data:",
+    "media-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self' blob:",
+    "child-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
-    scriptSrc,
-    "connect-src 'self' https://api.mollie.com https://api.maptiler.com",
+    `script-src ${scriptSrc.join(" ")}`,
+    "script-src-attr 'none'",
+    `connect-src ${connectSrc.join(" ")}`,
   ];
 
-  if (options.isProduction) {
+  if (enforceHttps) {
     directives.push("upgrade-insecure-requests");
   }
 
   return directives.join("; ");
 }
 
-export function buildSecurityHeaders(options: {
-  isProduction: boolean;
-  allowDevEval?: boolean;
-}): HttpHeaderEntry[] {
-  const headers: HttpHeaderEntry[] = [
-    { key: "Content-Security-Policy", value: buildContentSecurityPolicy(options) },
+export function buildApiContentSecurityPolicy(): string {
+  return "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+}
+
+export function buildSecurityHeaders(options: SecurityHeaderOptions): HttpHeaderEntry[] {
+  const headers: HttpHeaderEntry[] = [];
+
+  if (options.includeCsp !== false) {
+    headers.push({
+      key: "Content-Security-Policy",
+      value: buildContentSecurityPolicy(options),
+    });
+  }
+
+  headers.push(
     { key: "X-Frame-Options", value: "DENY" },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
     {
       key: "Permissions-Policy",
-      value: "camera=(), microphone=(), geolocation=(self), payment=(self)",
+      value:
+        "camera=(), microphone=(), geolocation=(self), payment=(self), usb=(), accelerometer=(), gyroscope=(), magnetometer=(), autoplay=(), display-capture=(), fullscreen=(self)",
     },
     { key: "X-DNS-Prefetch-Control", value: "off" },
+    { key: "X-Permitted-Cross-Domain-Policies", value: "none" },
     { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
-  ];
+    { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+    { key: "Origin-Agent-Cluster", value: "?1" },
+  );
 
-  if (options.isProduction) {
+  if (options.includeHsts !== false && shouldEnforceHttps(options)) {
     headers.push({
       key: "Strict-Transport-Security",
-      value: "max-age=63072000; includeSubDomains; preload",
+      value: STRICT_TRANSPORT_SECURITY_VALUE,
     });
   }
 
@@ -63,6 +204,7 @@ export function buildSecurityHeaders(options: {
 
 export function buildApiNoStoreHeaders(): HttpHeaderEntry[] {
   return [
+    { key: "Content-Security-Policy", value: buildApiContentSecurityPolicy() },
     { key: "Cache-Control", value: "no-store, max-age=0" },
     { key: "Pragma", value: "no-cache" },
   ];
@@ -77,6 +219,35 @@ export function buildUploadResponseHeaders(): HttpHeaderEntry[] {
   ];
 }
 
+export function buildUploadSecurityHeaders(): HttpHeaderEntry[] {
+  return [
+    {
+      key: "Content-Security-Policy",
+      value: "default-src 'none'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    },
+    { key: "X-Content-Type-Options", value: "nosniff" },
+    { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
+  ];
+}
+
+/**
+ * Safely serializes structured data for `<script type="application/ld+json">`
+ * by escaping HTML-significant characters so untrusted strings cannot break out
+ * of the script tag (`</script>` XSS).
+ */
+export function serializeJsonLd(data: unknown): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+export function sanitizeContentDispositionFilename(raw: string, fallback = "download"): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9._-]/g, "").replace(/^\.+/, "").slice(0, 120);
+  return cleaned.length > 0 ? cleaned : fallback;
+}
 export type SupportedImageMime = "image/jpeg" | "image/png" | "image/webp";
 
 export const DEFAULT_IMAGE_MAX_BYTES = 5 * 1024 * 1024; // 5 MB

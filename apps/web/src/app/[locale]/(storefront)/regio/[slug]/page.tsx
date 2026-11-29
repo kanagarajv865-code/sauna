@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
-import { formatEuroCents, parseEnv } from "@privesauna/shared";
+import { formatEuroCents, parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
 import { VenueVisual } from "@/components/storefront/venue-visual";
 import { searchPublicLocations } from "@/lib/storefront";
@@ -66,7 +66,7 @@ export default async function RegionLandingPage({
     <div className="mx-auto max-w-6xl space-y-10 px-4 py-10 sm:px-6">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
 
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs text-ink-muted">

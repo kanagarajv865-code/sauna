@@ -25,8 +25,8 @@ All external providers are controlled exclusively via environment variables (`pa
 
 ## 2. Pre-Launch Security Checklist
 
-- [ ] **HTTP Security Headers (`apps/web/next.config.ts`)**: Verified `Content-Security-Policy` (`frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `upgrade-insecure-requests` in production), `Strict-Transport-Security` (2-year HSTS + `includeSubDomains; preload`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Cross-Origin-Opener-Policy: same-origin`, `poweredByHeader: false`.
-- [ ] **API Cache Hygiene**: All `/api/*` responses include `Cache-Control: no-store, max-age=0` and `Pragma: no-cache`.
+- [ ] **HTTP Security Headers (`apps/web/next.config.ts` & `apps/web/src/middleware.ts`)**: Verified per-request cryptographic nonce `Content-Security-Policy` (`script-src 'self' 'nonce-...' 'strict-dynamic'`, `script-src-attr 'none'`, `frame-src 'none'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, tight `img-src`/`connect-src`, `upgrade-insecure-requests` in HTTPS production only), runtime-gated `Strict-Transport-Security` (2-year HSTS + `includeSubDomains; preload`, disabled in `DEMO_MODE` / HTTP localhost), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `X-DNS-Prefetch-Control: off`, `X-Permitted-Cross-Domain-Policies: none`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Origin-Agent-Cluster: ?1`, `poweredByHeader: false`, plus strict `default-src 'none'` CSP on `/api/*`, `/uploads/*`, `/robots.txt`, and `/sitemap.xml`.
+- [ ] **API Cache Hygiene**: All `/api/*` responses include `Cache-Control: no-store, max-age=0`, `Pragma: no-cache`, and strict non-HTML `Content-Security-Policy`.
 - [ ] **Rate Limiting (`apps/web/src/lib/rate-limit.ts`)**: Redis-backed atomic Lua sliding-window rate limiter with automatic in-memory fallback protecting:
   - `POST /api/auth/*` (30 req/min/IP)
   - `POST /api/v1/holds` (40 req/min/IP)

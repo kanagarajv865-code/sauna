@@ -4,6 +4,7 @@ import {
   hashOpaqueToken,
 } from "@privesauna/calendar-sync";
 import { prisma } from "@privesauna/db";
+import { sanitizeContentDispositionFilename } from "@privesauna/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +54,7 @@ export async function GET(
     bookings,
   });
 
-  const safeSlug = suite.slug.replace(/[^a-zA-Z0-9_-]/g, "") || "suite";
+  const safeSlug = sanitizeContentDispositionFilename(suite.slug, "suite");
 
   return new NextResponse(ics, {
     status: 200,

@@ -67,9 +67,10 @@ export function ConsentBanner({
     const state = buildConsentStateFromPreferences({ analytics, marketing });
     if (typeof window !== "undefined") {
       window.localStorage.setItem(CONSENT_STORAGE_KEY, JSON.stringify(state));
+      const secureAttr = window.location.protocol === "https:" ? "; Secure" : "";
       document.cookie = `${CONSENT_STORAGE_KEY}=${encodeURIComponent(
         JSON.stringify({ a: analytics ? 1 : 0, m: marketing ? 1 : 0, v: 2 }),
-      )}; Path=/; Max-Age=15552000; SameSite=Lax`;
+      )}; Path=/; Max-Age=15552000; SameSite=Lax${secureAttr}`;
     }
     setAnalyticsEnabled(analytics);
     setMarketingEnabled(marketing);

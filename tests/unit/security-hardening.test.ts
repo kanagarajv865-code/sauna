@@ -3,18 +3,25 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   auditProductionReadiness,
+  buildApiContentSecurityPolicy,
   buildApiNoStoreHeaders,
   buildContentSecurityPolicy,
   buildRateLimitHeaders,
   buildSecurityHeaders,
   buildUploadResponseHeaders,
+  buildUploadSecurityHeaders,
   createMemoryRateLimitStore,
   detectImageMagicMime,
   evaluateRateLimit,
   extractClientIp,
+  generateCspNonce,
   isSafeMediaImageUrl,
   parseEnv,
   redactSensitiveFields,
+  resolveSecurityHeaderOptionsFromEnv,
+  sanitizeContentDispositionFilename,
+  serializeJsonLd,
+  shouldEnforceHttps,
   validateUploadedImageBytes,
 } from "@privesauna/shared";
 
@@ -50,22 +57,45 @@ describe("Phase 10 — Security headers, CSP & API cache control", () => {
     expect(devMap.get("X-Content-Type-Options")).toBe("nosniff");
     expect(devMap.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
     expect(devMap.get("X-DNS-Prefetch-Control")).toBe("off");
+    expect(devMap.get("X-Permitted-Cross-Domain-Policies")).toBe("none");
     expect(devMap.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
+    expect(devMap.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+    expect(devMap.get("Origin-Agent-Cluster")).toBe("?1");
+    expect(devMap.get("Permissions-Policy")).toContain("camera=()");
+    expect(devMap.get("Permissions-Policy")).toContain("usb=()");
     expect(devMap.has("Strict-Transport-Security")).toBe(false);
 
     expect(prodMap.get("Strict-Transport-Security")).toContain("max-age=63072000");
     expect(prodMap.get("Strict-Transport-Security")).toContain("includeSubDomains");
+    expect(prodMap.get("Strict-Transport-Security")).toContain("preload");
 
-    const prodCsp = buildContentSecurityPolicy({ isProduction: true });
+    const nonce = generateCspNonce();
+    const prodCsp = buildContentSecurityPolicy({
+      isProduction: true,
+      nonce,
+      mapsProvider: "maptiler",
+      r2PublicBaseUrl: "https://media.eigensauna.nl/assets",
+    });
     expect(prodCsp).toContain("frame-ancestors 'none'");
+    expect(prodCsp).toContain("frame-src 'none'");
     expect(prodCsp).toContain("object-src 'none'");
     expect(prodCsp).toContain("base-uri 'self'");
+    expect(prodCsp).toContain("form-action 'self'");
+    expect(prodCsp).toContain("script-src-attr 'none'");
+    expect(prodCsp).toContain(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`);
+    expect(prodCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+    expect(prodCsp).not.toMatch(/script-src[^;]*'unsafe-eval'/);
+    expect(prodCsp).toContain("img-src 'self' data: blob: https://media.eigensauna.nl https://api.maptiler.com");
+    expect(prodCsp).not.toMatch(/img-src[^;]*\bhttps:(?:\s|;|$)/);
+    expect(prodCsp).toContain("connect-src 'self' https://api.maptiler.com");
+    expect(prodCsp).not.toContain("https://api.mollie.com");
     expect(prodCsp).toContain("upgrade-insecure-requests");
     expect(prodCsp).not.toContain("'unsafe-eval'");
 
-    const devCsp = buildContentSecurityPolicy({ isProduction: false });
+    const devCsp = buildContentSecurityPolicy({ isProduction: false, nonce });
     expect(devCsp).not.toContain("upgrade-insecure-requests");
-    expect(devCsp).toContain("'unsafe-eval'");
+    expect(devCsp).toContain(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'unsafe-eval'`);
+    expect(devCsp).toContain("connect-src 'self' ws: wss:");
 
     const demoProdBuildCsp = buildContentSecurityPolicy({
       isProduction: false,
@@ -75,15 +105,98 @@ describe("Phase 10 — Security headers, CSP & API cache control", () => {
     expect(demoProdBuildCsp).not.toContain("'unsafe-eval'");
   });
 
-  it("enforces no-store cache headers for API endpoints and sandbox headers for uploads", () => {
+  it("keeps DEMO_MODE and HTTP localhost working without HSTS or upgrade-insecure-requests", () => {
+    const prodDemoOptions = resolveSecurityHeaderOptionsFromEnv({
+      NODE_ENV: "production",
+      DEMO_MODE: "true",
+      NEXT_PUBLIC_APP_URL: "http://localhost:3000",
+      MAPS_PROVIDER: "maptiler",
+      R2_PUBLIC_BASE_URL: "https://media.eigensauna.nl",
+    });
+
+    expect(prodDemoOptions.demoMode).toBe(true);
+    expect(prodDemoOptions.mapsProvider).toBe("stub");
+    expect(prodDemoOptions.r2PublicBaseUrl).toBeUndefined();
+    expect(shouldEnforceHttps(prodDemoOptions)).toBe(false);
+
+    const demoHeaders = new Map(buildSecurityHeaders(prodDemoOptions).map((h) => [h.key, h.value]));
+    expect(demoHeaders.has("Strict-Transport-Security")).toBe(false);
+
+    const demoCsp = buildContentSecurityPolicy({ ...prodDemoOptions, nonce: generateCspNonce() });
+    expect(demoCsp).not.toContain("upgrade-insecure-requests");
+    expect(demoCsp).toContain("img-src 'self' data: blob:;");
+    expect(demoCsp).toContain("connect-src 'self'");
+    expect(demoCsp).not.toContain("https://api.maptiler.com");
+    expect(demoCsp).not.toContain("https://media.eigensauna.nl");
+
+    // Local HTTP production preview without DEMO_MODE must also skip HSTS/upgrade-insecure-requests
+    expect(
+      shouldEnforceHttps({
+        isProduction: true,
+        demoMode: false,
+        appUrl: "http://localhost:3000",
+      }),
+    ).toBe(false);
+    expect(
+      shouldEnforceHttps({
+        isProduction: true,
+        demoMode: false,
+        appUrl: "https://eigensauna.nl",
+      }),
+    ).toBe(true);
+  });
+
+  it("generates unique CSP nonces and rejects malformed nonces to prevent header injection", () => {
+    const n1 = generateCspNonce();
+    const n2 = generateCspNonce();
+    expect(n1).not.toBe(n2);
+    expect(n1.length).toBeGreaterThanOrEqual(22);
+
+    const cspWithInjectedNonce = buildContentSecurityPolicy({
+      isProduction: true,
+      nonce: "abc'; script-src 'unsafe-inline",
+    });
+    expect(cspWithInjectedNonce).not.toContain("nonce-abc");
+    expect(cspWithInjectedNonce).toContain("script-src 'self';");
+  });
+
+  it("enforces strict non-HTML CSP and no-store cache headers for API and upload endpoints", () => {
     const apiHeaders = new Map(buildApiNoStoreHeaders().map((h) => [h.key, h.value]));
+    expect(apiHeaders.get("Content-Security-Policy")).toBe(buildApiContentSecurityPolicy());
+    expect(apiHeaders.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(apiHeaders.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
     expect(apiHeaders.get("Cache-Control")).toBe("no-store, max-age=0");
     expect(apiHeaders.get("Pragma")).toBe("no-cache");
 
-    const uploadHeaders = new Map(buildUploadResponseHeaders().map((h) => [h.key, h.value]));
-    expect(uploadHeaders.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    const uploadSandboxHeaders = new Map(buildUploadResponseHeaders().map((h) => [h.key, h.value]));
+    expect(uploadSandboxHeaders.get("Content-Security-Policy")).toBe("default-src 'none'; sandbox");
+    expect(uploadSandboxHeaders.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(uploadSandboxHeaders.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+
+    const uploadHeaders = new Map(buildUploadSecurityHeaders().map((h) => [h.key, h.value]));
+    expect(uploadHeaders.get("Content-Security-Policy")).toContain("default-src 'none'");
+    expect(uploadHeaders.get("Content-Security-Policy")).toContain("img-src 'self'");
     expect(uploadHeaders.get("X-Content-Type-Options")).toBe("nosniff");
     expect(uploadHeaders.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
+  });
+
+  it("safely escapes JSON-LD payloads and Content-Disposition filenames", () => {
+    const malicious = {
+      name: "Spa </script><script>alert(1)</script> & Co",
+      note: "line\u2028sep\u2029end",
+    };
+    const serialized = serializeJsonLd(malicious);
+    expect(serialized).not.toContain("</script>");
+    expect(serialized).not.toContain("<");
+    expect(serialized).not.toContain(">");
+    expect(serialized).not.toContain("&");
+    expect(serialized).toContain("\\u003c/script\\u003e");
+    expect(JSON.parse(serialized)).toEqual(malicious);
+
+    expect(sanitizeContentDispositionFilename('../evil"\r\nX-Injected: 1.ics')).toBe(
+      "evilX-Injected1.ics",
+    );
+    expect(sanitizeContentDispositionFilename("...", "fallback")).toBe("fallback");
   });
 });
 
@@ -465,5 +578,27 @@ describe("Phase 10 — Static codebase security guardrails", () => {
         );
       }
     }
+  });
+
+  it("never passes raw JSON.stringify directly into dangerouslySetInnerHTML", () => {
+    const webSourceFiles = collectFiles(
+      path.join(REPO_ROOT, "apps/web/src"),
+      (f) => /\.(ts|tsx)$/.test(f),
+    );
+    for (const file of webSourceFiles) {
+      const content = fs.readFileSync(file, "utf8");
+      expect(
+        content,
+        `Use serializeJsonLd() instead of raw JSON.stringify in dangerouslySetInnerHTML (${path.relative(REPO_ROOT, file)})`,
+      ).not.toMatch(/dangerouslySetInnerHTML=\{\{\s*__html:\s*JSON\.stringify\(/);
+    }
+
+    const middlewareContent = fs.readFileSync(
+      path.join(REPO_ROOT, "apps/web/src/middleware.ts"),
+      "utf8",
+    );
+    expect(middlewareContent).toContain("generateCspNonce");
+    expect(middlewareContent).toContain("buildContentSecurityPolicy");
+    expect(middlewareContent).toContain("Strict-Transport-Security");
   });
 });
