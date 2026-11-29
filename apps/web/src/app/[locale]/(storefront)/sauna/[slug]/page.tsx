@@ -1,13 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import {
-  Badge,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@privesauna/ui";
+import { Badge } from "@privesauna/ui";
 import {
   EUROPE_AMSTERDAM_TZ,
   formatEuroCents,
@@ -16,14 +9,19 @@ import {
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
-import { VenueVisual } from "@/components/storefront/venue-visual";
-import { SuiteBookingWidget } from "@/components/storefront/suite-booking-widget";
+import { SuiteGalleryShowcase } from "@/components/storefront/suite-gallery-showcase";
+import { SuiteDetailWorkspace } from "@/components/storefront/suite-detail-workspace";
+import { MapPinIcon, StarFilledIcon } from "@/components/storefront/wellness-icons";
 import {
   CANCELLATION_POLICY_SUMMARY,
-  getFacilityLabel,
   getPublicLocationBySlug,
 } from "@/lib/storefront";
-import { buildFaqJsonLd, buildLocalBusinessJsonLd } from "@/lib/seo";
+import {
+  buildBreadcrumbJsonLd,
+  buildFaqJsonLd,
+  buildLocalBusinessJsonLd,
+} from "@/lib/seo";
+import { buildGallerySlides } from "@/lib/suite-detail-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -72,6 +70,7 @@ export default async function LocationDetailPage({
   const minPriceCents = location.suites
     .flatMap((s) => s.durationOptions.map((d) => d.priceCents))
     .reduce<number | null>((min, p) => (min === null || p < min ? p : min), null);
+
   const localBusinessJsonLd = buildLocalBusinessJsonLd({
     baseUrl,
     locale,
@@ -87,24 +86,42 @@ export default async function LocationDetailPage({
     reviewCount: location.reviewCount,
     minPriceCents,
   });
+
+  const breadcrumbJsonLd = buildBreadcrumbJsonLd([
+    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
+    { name: "Zoeken", url: `${baseUrl}/${locale}/zoeken` },
+    {
+      name: location.city,
+      url: `${baseUrl}/${locale}/zoeken?city=${encodeURIComponent(location.city)}`,
+    },
+    { name: location.name, url: `${baseUrl}/${locale}/sauna/${location.slug}` },
+  ]);
+
   const faqJsonLd =
     location.faqs.length > 0 ? buildFaqJsonLd(location.faqs) : null;
 
   const today = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const tomorrow = utcToLocalDateString(new Date(Date.now() + 86_400_000), EUROPE_AMSTERDAM_TZ);
-  const requestedDate = typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date)
-    ? sp.date
-    : tomorrow;
+  const requestedDate =
+    typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date)
+      ? sp.date
+      : tomorrow;
 
   const policy =
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
 
+  const gallerySlides = buildGallerySlides(location);
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:py-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(localBusinessJsonLd) }}
+      />
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       {faqJsonLd ? (
         <script
@@ -112,42 +129,36 @@ export default async function LocationDetailPage({
           dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqJsonLd) }}
         />
       ) : null}
-      <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs text-ink-muted">
-        <Link href="/" className="hover:text-charcoal">
-          EigenSauna
-        </Link>
-        <span>/</span>
-        <Link href="/zoeken" className="hover:text-charcoal">
-          Zoeken
-        </Link>
-        <span>/</span>
-        <Link
-          href={`/zoeken?city=${encodeURIComponent(location.city)}`}
-          className="hover:text-charcoal"
-        >
-          {location.city}
-        </Link>
-        <span>/</span>
-        <span className="text-charcoal">{location.name}</span>
-      </nav>
 
-      <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
-        <div className="space-y-8">
-          <div className="overflow-hidden rounded-xl border border-border">
-            <VenueVisual
-              slug={location.slug}
-              label={location.name}
-              imageUrl={location.coverImageUrl}
-              className="h-72 w-full sm:h-96"
-            />
-          </div>
+      {/* Editorial Breadcrumb & Title Header */}
+      <header className="space-y-4">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+          <Link href="/" className="transition-colors hover:text-charcoal">
+            EigenSauna
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link href="/zoeken" className="transition-colors hover:text-charcoal">
+            Zoeken
+          </Link>
+          <span aria-hidden="true">/</span>
+          <Link
+            href={`/zoeken?city=${encodeURIComponent(location.city)}`}
+            className="transition-colors hover:text-charcoal"
+          >
+            {location.city}
+          </Link>
+          <span aria-hidden="true">/</span>
+          <span className="font-medium text-charcoal">{location.name}</span>
+        </nav>
 
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="bronze">{location.city}</Badge>
               {location.reviewCount > 0 ? (
-                <Badge tone="sage">
-                  ★ {location.ratingAvg.toFixed(1)} · {location.reviewCount}{" "}
+                <Badge tone="sage" className="gap-1">
+                  <StarFilledIcon className="h-3 w-3" />
+                  {location.ratingAvg.toFixed(1)} · {location.reviewCount}{" "}
                   {location.reviewCount === 1 ? "geverifieerde review" : "geverifieerde reviews"}
                 </Badge>
               ) : (
@@ -159,128 +170,74 @@ export default async function LocationDetailPage({
                 </Badge>
               ) : null}
             </div>
-            <h1 className="type-display text-3xl font-normal text-charcoal md:text-5xl">
+            <h1 className="type-display text-3xl font-normal leading-[1.12] tracking-tight text-charcoal sm:text-4xl lg:text-[2.75rem]">
               {location.name}
             </h1>
-            <p className="type-numeric text-sm text-ink-muted">
-              {location.addressLine1}, {location.postcode} {location.city}
-              {location.province ? ` (${location.province})` : ""} · Vanaf{" "}
-              <strong className="font-semibold text-charcoal">
-                {formatEuroCents(location.minPriceCents)}
-              </strong>{" "}
-              incl. BTW
+
+            <p className="type-numeric flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPinIcon className="h-4 w-4 text-bronze" />
+                {location.addressLine1}, {location.postcode} {location.city}
+                {location.province ? ` (${location.province})` : ""}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                Vanaf{" "}
+                <strong className="font-semibold text-charcoal">
+                  {formatEuroCents(location.minPriceCents)}
+                </strong>{" "}
+                all-in incl. BTW
+              </span>
             </p>
           </div>
 
-          {location.description ? (
-            <section className="space-y-2">
-              <h2 className="font-serif text-2xl text-charcoal">Over deze privé sauna</h2>
-              <p className="leading-relaxed text-charcoal-soft">{location.description}</p>
-            </section>
-          ) : null}
-
-          <section className="space-y-3">
-            <h2 className="font-serif text-2xl text-charcoal">Faciliteiten</h2>
-            <div className="flex flex-wrap gap-2">
-              {location.facilities.map((fac) => (
-                <span
-                  key={fac}
-                  className="rounded-full border border-border bg-surface/80 px-3.5 py-1.5 text-xs font-medium text-charcoal"
-                >
-                  {getFacilityLabel(fac)}
-                </span>
-              ))}
-            </div>
-          </section>
-
-          <section className="grid gap-4 sm:grid-cols-2">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-lg">{policy.title}</CardTitle>
-                <CardDescription>{policy.summary}</CardDescription>
-              </CardHeader>
-            </Card>
-            {location.directions ? (
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-lg">Bereikbaarheid &amp; parkeren</CardTitle>
-                  <CardDescription>{location.directions}</CardDescription>
-                </CardHeader>
-              </Card>
-            ) : null}
-          </section>
-
-          {location.faqs.length > 0 ? (
-            <section className="space-y-3">
-              <h2 className="font-serif text-2xl text-charcoal">Veelgestelde vragen</h2>
-              <div className="space-y-2.5">
-                {location.faqs.map((faq, idx) => (
-                  <details
-                    key={idx}
-                    className="rounded-lg border border-border bg-surface-elevated p-4"
-                  >
-                    <summary className="cursor-pointer font-medium text-charcoal">
-                      {faq.question}
-                    </summary>
-                    <p className="mt-2 text-sm leading-relaxed text-ink-muted">{faq.answer}</p>
-                  </details>
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          <section className="space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-serif text-2xl text-charcoal">Geverifieerde beoordelingen</h2>
-              <span className="text-xs text-ink-muted">Alleen na afgerond verblijf</span>
-            </div>
-            {location.reviews.length === 0 ? (
-              <Card>
-                <CardContent className="p-6 text-sm text-ink-muted">
-                  Nog geen geverifieerde beoordelingen geplaatst voor deze locatie. Na een afgeronde
-                  reservering kun je via Mijn account een review delen.
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                {location.reviews.map((review) => (
-                  <Card key={review.id}>
-                    <CardContent className="space-y-2 p-5">
-                      <div className="flex items-center justify-between text-xs text-ink-muted">
-                        <span className="font-medium text-charcoal">
-                          {review.customerFirstName} · {review.suiteName}
-                        </span>
-                        <Badge tone="sage" className="type-numeric">★ {review.ratingOverall}/5</Badge>
-                      </div>
-                      <p className="text-sm leading-relaxed text-charcoal-soft">{review.comment}</p>
-                      <div className="type-numeric flex flex-wrap gap-3 pt-1 text-[11px] text-ink-muted">
-                        <span>Hygiëne {review.ratingCleanliness}/5</span>
-                        <span>Privacy {review.ratingPrivacy}/5</span>
-                        <span>Faciliteiten {review.ratingFacilities}/5</span>
-                        <span>Prijs-kwaliteit {review.ratingValue}/5</span>
-                      </div>
-                      {review.partnerReply ? (
-                        <div className="mt-2 rounded-md border border-border bg-surface/60 p-3 text-xs text-charcoal-soft">
-                          <span className="font-medium text-charcoal">Reactie van locatie: </span>
-                          {review.partnerReply}
-                        </div>
-                      ) : null}
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </section>
+          <nav
+            aria-label="Secties op deze pagina"
+            className="flex flex-wrap items-center gap-2 text-xs text-charcoal-soft"
+          >
+            <a
+              href="#suites"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+            >
+              Suites ({location.suites.length})
+            </a>
+            <a
+              href="#faciliteiten"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+            >
+              Faciliteiten
+            </a>
+            <a
+              href="#voorwaarden"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+            >
+              Voorwaarden
+            </a>
+            <a
+              href="#beoordelingen"
+              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal"
+            >
+              Reviews ({location.reviewCount})
+            </a>
+          </nav>
         </div>
+      </header>
 
-        <div className="lg:sticky lg:top-24">
-          <SuiteBookingWidget
-            location={location}
-            defaultDate={requestedDate}
-            minDate={today}
-          />
-        </div>
-      </div>
+      {/* Full-width Architectural Gallery Mosaic + Lightbox */}
+      <SuiteGalleryShowcase
+        slides={gallerySlides}
+        locationName={location.name}
+        city={location.city}
+        suiteCount={location.suites.length}
+      />
+
+      {/* Synchronized Editorial Detail & Sticky Concierge */}
+      <SuiteDetailWorkspace
+        location={location}
+        defaultDate={requestedDate}
+        minDate={today}
+        policy={policy}
+      />
     </div>
   );
 }
