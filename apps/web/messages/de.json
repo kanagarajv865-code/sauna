@@ -35,15 +35,34 @@
     "copyright": "© 2026 EigenSauna. Alle Rechte vorbehalten."
   },
   "home": {
-    "eyebrow": "Private Wellness in den Niederlanden",
-    "heroTitle": "Ruhe, Wärme und volle Privatsphäre — direkt und transparent reserviert.",
+    "eyebrow": "EigenSauna · Private Wellness in den Niederlanden",
+    "heroTitle": "Deine eigene Privatsauna — in aller Ruhe und voller Privatsphäre.",
     "heroSubtitle": "Die beste Privatsauna zum besten Preis, einfach online gebucht. Mit Live-Suite-Verfügbarkeit, klaren Gesamtpreisen und garantierter Reinigungszeit zwischen jeder Buchung.",
     "searchPlaceLabel": "Ort oder Region",
-    "searchPlacePlaceholder": "z. B. Amsterdam, Utrecht, Eindhoven",
+    "searchPlacePlaceholder": "z. B. Amsterdam, Utrecht, Veluwe",
     "searchDateLabel": "Datum",
     "searchDatePlaceholder": "Datum wählen",
     "searchGuestsLabel": "Gäste",
     "searchGuestsPlaceholder": "2 Personen",
+    "guestSingular": "Person",
+    "guestPlural": "Personen",
+    "availableTodayCta": "Heute verfügbar",
+    "browseAllLink": "Alle Privatsaunen ansehen",
+    "quickFacilities": {
+      "finse_sauna": "Finnische Sauna",
+      "jacuzzi": "Whirlpool",
+      "zwembad": "Pool",
+      "overnachting": "Übernachtung",
+      "buiten": "Außenbereich"
+    },
+    "trustBar": {
+      "availabilityTitle": "Live-Suite-Kalender",
+      "availabilityBody": "Echtzeit-Suiten, keine Doppelbuchungen",
+      "pricingTitle": "Komplettpreise inkl. MwSt.",
+      "pricingBody": "Keine versteckten Buchungs- oder Zahlungsgebühren",
+      "hygieneTitle": "Mind. 30 Min. Reinigungspuffer",
+      "hygieneBody": "Garantierte Hygiene und Ruhe zwischen Gästen"
+    },
     "searchShellNote": "Live-Verfügbarkeit direkt aus unserem Buchungskalender — immer inkl. 21% MwSt.",
     "featuredHeading": "Ausgewählte Privatsaunen",
     "featuredSubheading": "Vollständig private Wellness-Suiten mit garantiertem Reinigungspuffer und sofortiger Bestätigung.",

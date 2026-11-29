@@ -31,5 +31,9 @@ describe("next-intl translation catalogs (nl, en, de)", () => {
       "De beste privé sauna voor de beste prijs, eenvoudig online geboekt.",
     );
     expect(nlMessages.brand.mainCta).toBe("Vind jouw perfecte privé sauna");
+    expect(nlMessages.home.eyebrow).toContain("EigenSauna");
+    expect(nlMessages.home.availableTodayCta).toBeTruthy();
+    expect(enMessages.home.availableTodayCta).toBeTruthy();
+    expect(deMessages.home.availableTodayCta).toBeTruthy();
   });
 });

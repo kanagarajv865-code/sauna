@@ -35,15 +35,34 @@
     "copyright": "© 2026 EigenSauna. Alle rechten voorbehouden."
   },
   "home": {
-    "eyebrow": "Privé wellness in Nederland",
-    "heroTitle": "Rust, warmte en volledige privacy — direct en transparant gereserveerd.",
+    "eyebrow": "EigenSauna · Privé wellness in Nederland",
+    "heroTitle": "Jouw eigen privé sauna — in alle rust en volledige privacy.",
     "heroSubtitle": "De beste privé sauna voor de beste prijs, eenvoudig online geboekt. Met live suite-beschikbaarheid, heldere all-in prijzen en gegarandeerde schoonmaaktijd tussen elke reservering.",
     "searchPlaceLabel": "Plaats of regio",
-    "searchPlacePlaceholder": "Bijv. Amsterdam, Utrecht, Eindhoven",
+    "searchPlacePlaceholder": "Bijv. Amsterdam, Utrecht, Veluwe",
     "searchDateLabel": "Datum",
     "searchDatePlaceholder": "Kies een datum",
     "searchGuestsLabel": "Gasten",
     "searchGuestsPlaceholder": "2 personen",
+    "guestSingular": "persoon",
+    "guestPlural": "personen",
+    "availableTodayCta": "Vandaag beschikbaar",
+    "browseAllLink": "Bekijk alle privé sauna's",
+    "quickFacilities": {
+      "finse_sauna": "Finse sauna",
+      "jacuzzi": "Jacuzzi",
+      "zwembad": "Zwembad",
+      "overnachting": "Overnachting",
+      "buiten": "Buitensauna"
+    },
+    "trustBar": {
+      "availabilityTitle": "Live suite-agenda",
+      "availabilityBody": "Direct op suite-niveau, zonder dubbele boekingen",
+      "pricingTitle": "All-in prijzen incl. BTW",
+      "pricingBody": "Geen verborgen reserverings- of betaalkosten",
+      "hygieneTitle": "Min. 30 min schoonmaakbuffer",
+      "hygieneBody": "Gegarandeerde rust en hygiëne tussen gasten"
+    },
     "searchShellNote": "Live suite-beschikbaarheid rechtstreeks gekoppeld aan onze boekingscalendar — altijd inclusief 21% BTW.",
     "featuredHeading": "Uitgelichte privé sauna's",
     "featuredSubheading": "Volledig privé wellnesslocaties met gegarandeerde schoonmaakbuffer en directe online bevestiging.",

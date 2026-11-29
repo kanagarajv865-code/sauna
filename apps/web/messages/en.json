@@ -35,15 +35,34 @@
     "copyright": "© 2026 EigenSauna. All rights reserved."
   },
   "home": {
-    "eyebrow": "Private wellness in the Netherlands",
-    "heroTitle": "Calm, warmth, and complete privacy — reserved directly and transparently.",
+    "eyebrow": "EigenSauna · Private wellness in the Netherlands",
+    "heroTitle": "Your own private sauna — booked in calm and complete privacy.",
     "heroSubtitle": "The finest private sauna at the best price, effortlessly booked online. Backed by live suite-level availability, transparent all-in pricing, and enforced cleaning buffers between visits.",
     "searchPlaceLabel": "City or region",
-    "searchPlacePlaceholder": "e.g. Amsterdam, Utrecht, Eindhoven",
+    "searchPlacePlaceholder": "e.g. Amsterdam, Utrecht, Veluwe",
     "searchDateLabel": "Date",
     "searchDatePlaceholder": "Choose a date",
     "searchGuestsLabel": "Guests",
     "searchGuestsPlaceholder": "2 guests",
+    "guestSingular": "guest",
+    "guestPlural": "guests",
+    "availableTodayCta": "Available today",
+    "browseAllLink": "Browse all private saunas",
+    "quickFacilities": {
+      "finse_sauna": "Finnish sauna",
+      "jacuzzi": "Hot tub",
+      "zwembad": "Pool",
+      "overnachting": "Overnight stay",
+      "buiten": "Outdoor spa"
+    },
+    "trustBar": {
+      "availabilityTitle": "Live suite calendar",
+      "availabilityBody": "Real-time suite slots, zero double bookings",
+      "pricingTitle": "All-in prices incl. VAT",
+      "pricingBody": "No hidden booking or payment surcharges",
+      "hygieneTitle": "Min. 30-min cleaning buffer",
+      "hygieneBody": "Guaranteed hygiene and calm between stays"
+    },
     "searchShellNote": "Live suite availability synced directly with our booking calendar — always including 21% VAT.",
     "featuredHeading": "Featured private saunas",
     "featuredSubheading": "Fully private wellness suites with guaranteed cleaning buffers and instant online confirmation.",

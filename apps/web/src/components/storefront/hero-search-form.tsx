@@ -1,14 +1,25 @@
 "use client";
 
 import * as React from "react";
-import { Button, Input, Label } from "@privesauna/ui";
 import { useRouter } from "@/i18n/navigation";
+
+const SUGGESTED_REGIONS = [
+  "Amsterdam",
+  "Utrecht",
+  "Rotterdam",
+  "Eindhoven",
+  "Den Haag",
+  "Veluwe",
+  "Groningen",
+] as const;
 
 export function HeroSearchForm({
   placeLabel,
   placePlaceholder,
   dateLabel,
   guestsLabel,
+  guestSingular,
+  guestPlural,
   ctaLabel,
   defaultDate,
 }: {
@@ -16,6 +27,8 @@ export function HeroSearchForm({
   placePlaceholder: string;
   dateLabel: string;
   guestsLabel: string;
+  guestSingular: string;
+  guestPlural: string;
   ctaLabel: string;
   defaultDate: string;
 }) {
@@ -35,45 +48,147 @@ export function HeroSearchForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-4 md:grid-cols-4 md:items-end">
-      <div className="space-y-1.5">
-        <Label htmlFor="hero-place">{placeLabel}</Label>
-        <Input
-          id="hero-place"
-          value={place}
-          onChange={(e) => setPlace(e.target.value)}
-          placeholder={placePlaceholder}
-        />
+    <form
+      onSubmit={handleSubmit}
+      className="rounded-2xl bg-[#faf8f4]/[0.97] p-2 text-charcoal shadow-[0_28px_70px_-24px_rgba(12,10,8,0.68)] ring-1 ring-[#faf8f4]/30 backdrop-blur-md"
+    >
+      <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,0.85fr)_auto] lg:items-center lg:gap-0">
+        {/* Location */}
+        <div className="group rounded-xl px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:col-span-2 lg:col-span-1">
+          <label
+            htmlFor="hero-place"
+            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+          >
+            <svg
+              className="h-3.5 w-3.5 text-bronze"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M10 17.5s5.5-4.35 5.5-9a5.5 5.5 0 1 0-11 0c0 4.65 5.5 9 5.5 9Z"
+              />
+              <circle cx="10" cy="8.5" r="2" />
+            </svg>
+            {placeLabel}
+          </label>
+          <input
+            id="hero-place"
+            type="text"
+            list="eigensauna-regions"
+            value={place}
+            onChange={(e) => setPlace(e.target.value)}
+            placeholder={placePlaceholder}
+            className="mt-1 w-full bg-transparent text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted/75 focus:outline-none"
+          />
+          <datalist id="eigensauna-regions">
+            {SUGGESTED_REGIONS.map((region) => (
+              <option key={region} value={region} />
+            ))}
+          </datalist>
+        </div>
+
+        {/* Date */}
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:border-t-0 lg:rounded-none lg:border-l lg:border-border/80 lg:px-4">
+          <label
+            htmlFor="hero-date"
+            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+          >
+            <svg
+              className="h-3.5 w-3.5 text-bronze"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4.5" width="14" height="12.5" rx="2" />
+              <path strokeLinecap="round" d="M6.5 2.5v3M13.5 2.5v3M3 8.5h14" />
+            </svg>
+            {dateLabel}
+          </label>
+          <input
+            id="hero-date"
+            type="date"
+            min={defaultDate}
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            className="mt-1 w-full bg-transparent text-sm font-medium tabular-nums text-charcoal focus:outline-none"
+          />
+        </div>
+
+        {/* Guests */}
+        <div className="group rounded-xl border-t border-border/70 px-3.5 py-2.5 transition-colors hover:bg-surface/65 focus-within:bg-surface/80 md:border-l md:border-t-0 md:border-border/80 lg:rounded-none lg:px-4">
+          <label
+            htmlFor="hero-guests"
+            className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-muted"
+          >
+            <svg
+              className="h-3.5 w-3.5 text-bronze"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="7" r="2.75" />
+              <path
+                strokeLinecap="round"
+                d="M3.25 16c.5-2.6 2.3-4 4.75-4s4.25 1.4 4.75 4M13.25 5.25a2.25 2.25 0 0 1 0 4.5M14.5 12.25c1.55.4 2.65 1.55 3 3.75"
+              />
+            </svg>
+            {guestsLabel}
+          </label>
+          <div className="relative mt-1">
+            <select
+              id="hero-guests"
+              value={guests}
+              onChange={(e) => setGuests(e.target.value)}
+              className="w-full cursor-pointer appearance-none bg-transparent pr-6 text-sm font-medium tabular-nums text-charcoal focus:outline-none"
+            >
+              {[1, 2, 3, 4, 5, 6].map((count) => (
+                <option key={count} value={String(count)}>
+                  {count} {count === 1 ? guestSingular : guestPlural}
+                </option>
+              ))}
+            </select>
+            <svg
+              className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="m6 8 4 4 4-4" />
+            </svg>
+          </div>
+        </div>
+
+        {/* Primary CTA */}
+        <div className="pt-1 md:col-span-2 lg:col-span-1 lg:pl-2 lg:pt-0">
+          <button
+            type="submit"
+            className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-all hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] lg:h-[54px] lg:whitespace-nowrap"
+          >
+            <span>{ctaLabel}</span>
+            <svg
+              className="h-4 w-4 shrink-0"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              aria-hidden="true"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 10h11m-4.5-4.5 4.5 4.5-4.5 4.5" />
+            </svg>
+          </button>
+        </div>
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="hero-date">{dateLabel}</Label>
-        <Input
-          id="hero-date"
-          type="date"
-          min={defaultDate}
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-        />
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="hero-guests">{guestsLabel}</Label>
-        <select
-          id="hero-guests"
-          value={guests}
-          onChange={(e) => setGuests(e.target.value)}
-          className="flex h-11 w-full rounded-md border border-border-strong bg-surface-elevated px-3.5 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
-        >
-          <option value="1">1 persoon</option>
-          <option value="2">2 personen</option>
-          <option value="3">3 personen</option>
-          <option value="4">4 personen</option>
-          <option value="5">5 personen</option>
-          <option value="6">6 personen</option>
-        </select>
-      </div>
-      <Button type="submit" size="lg" className="w-full">
-        {ctaLabel}
-      </Button>
     </form>
   );
 }
