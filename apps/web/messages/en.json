@@ -388,5 +388,38 @@
         "body": "Something unexpected happened while processing your booking. Please try again."
       }
     }
+  },
+  "gallery": {
+    "sectionAria": "Impressions of {location}",
+    "dialogAria": "Photo gallery of {location}",
+    "allPhotos": "All {count} photos",
+    "allImpressions": "All {count} impressions",
+    "morePhotos": "+{count}",
+    "suiteSingular": "private suite",
+    "suitePlural": "private suites",
+    "openPhotoAria": "Open photo {index} of {total}: {alt}",
+    "showSlideAria": "Show impression {index}: {alt}",
+    "goToSlideAria": "Go to impression {index}: {alt}",
+    "counter": "Photo {index} of {total}",
+    "previous": "Previous photo",
+    "next": "Next photo",
+    "close": "Close",
+    "closeHint": "Esc",
+    "placeholderNote": "Architectural impression — photos coming soon",
+    "coverEyebrow": "Main impression",
+    "coverAlt": "{location} in {city} — private sauna",
+    "impressionEyebrow": "Impression",
+    "impressionAlt": "{location} impression {index}",
+    "impressionCaption": "{location} — detail view",
+    "suiteEyebrow": "Private suite",
+    "suiteCaption": "{suite} ({min}–{max} guests)",
+    "frameSanctuaryEyebrow": "Architecture",
+    "frameSanctuaryCaption": "Secluded private wellness architecture bathed in soft daylight",
+    "frameTimberEyebrow": "Nordic warmth",
+    "frameTimberCaption": "Natural cedar timber and dry sauna warmth in complete privacy",
+    "frameThermalEyebrow": "Water & stillness",
+    "frameThermalCaption": "Heated basin and serene transitions between heat and cool",
+    "frameCourtyardEyebrow": "Privacy & ritual",
+    "frameCourtyardCaption": "Uninterrupted calm with guaranteed cleaning time between stays"
   }
 }

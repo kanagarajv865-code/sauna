@@ -1,3 +1,5 @@
+"use client";
+
 import * as React from "react";
 import { isSafeMediaImageUrl } from "@privesauna/shared";
 import type { VenueVisualVariant } from "@/lib/suite-detail-helpers";
@@ -39,6 +41,7 @@ export function VenueVisual({
   imageUrl,
   variant,
   priority = false,
+  sizes,
   className = "h-48 w-full",
 }: {
   slug: string;
@@ -46,18 +49,28 @@ export function VenueVisual({
   imageUrl?: string | null;
   variant?: VenueVisualVariant;
   priority?: boolean;
+  sizes?: string;
   className?: string;
 }) {
   const reactId = React.useId();
+  const [imgFailed, setImgFailed] = React.useState(false);
 
-  if (imageUrl && isSafeMediaImageUrl(imageUrl)) {
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [imageUrl]);
+
+  if (imageUrl && !imgFailed && isSafeMediaImageUrl(imageUrl)) {
     return (
       <img
         src={imageUrl}
         alt={label}
+        sizes={sizes}
         className={`${className} object-cover`}
         loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        fetchPriority={priority ? "high" : undefined}
         referrerPolicy="no-referrer"
+        onError={() => setImgFailed(true)}
       />
     );
   }

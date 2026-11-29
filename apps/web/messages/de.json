@@ -388,5 +388,38 @@
         "body": "Bei der Verarbeitung ist etwas Unerwartetes passiert. Bitte versuche es noch einmal."
       }
     }
+  },
+  "gallery": {
+    "sectionAria": "Impressionen von {location}",
+    "dialogAria": "Fotogalerie von {location}",
+    "allPhotos": "Alle {count} Fotos",
+    "allImpressions": "Alle {count} Impressionen",
+    "morePhotos": "+{count}",
+    "suiteSingular": "Private Suite",
+    "suitePlural": "Private Suiten",
+    "openPhotoAria": "Foto {index} von {total} öffnen: {alt}",
+    "showSlideAria": "Impression {index} anzeigen: {alt}",
+    "goToSlideAria": "Zu Impression {index} wechseln: {alt}",
+    "counter": "Foto {index} von {total}",
+    "previous": "Vorheriges Foto",
+    "next": "Nächstes Foto",
+    "close": "Schließen",
+    "closeHint": "Esc",
+    "placeholderNote": "Architektur-Impression — Fotos folgen in Kürze",
+    "coverEyebrow": "Hauptimpression",
+    "coverAlt": "{location} in {city} — Privatsauna",
+    "impressionEyebrow": "Impression",
+    "impressionAlt": "{location} Impression {index}",
+    "impressionCaption": "{location} — Detailansicht",
+    "suiteEyebrow": "Private Suite",
+    "suiteCaption": "{suite} ({min}–{max} Gäste)",
+    "frameSanctuaryEyebrow": "Architektur",
+    "frameSanctuaryCaption": "Vollständig private Wellness-Architektur mit sanftem Tageslicht",
+    "frameTimberEyebrow": "Nordische Wärme",
+    "frameTimberCaption": "Natürliches Zedernholz und trockene Saunawärme ganz für dich",
+    "frameThermalEyebrow": "Wasser & Ruhe",
+    "frameThermalCaption": "Beheiztes Becken und ruhige Wechsel zwischen Wärme und Kühle",
+    "frameCourtyardEyebrow": "Privatsphäre & Ritual",
+    "frameCourtyardCaption": "Ungestörte Entspannung mit garantierter Reinigungszeit zwischen Terminen"
   }
 }

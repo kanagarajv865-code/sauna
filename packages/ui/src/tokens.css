@@ -7,25 +7,37 @@
 :root {
   /* Surfaces & Stone Elevation Ladder */
   --ps-canvas: #faf8f4;
+  --ps-canvas-rgb: 250 248 244;
   --ps-canvas-warm: #f6f1e8;
+  --ps-canvas-warm-rgb: 246 241 232;
   --ps-surface: #f2ebe0;
+  --ps-surface-rgb: 242 235 224;
   --ps-surface-elevated: #fffdf9;
+  --ps-surface-elevated-rgb: 255 253 249;
   --ps-surface-muted: #e8dfd0;
+  --ps-surface-muted-rgb: 232 223 208;
   --ps-surface-glass: rgba(250, 248, 244, 0.84);
   --ps-surface-glass-strong: rgba(255, 253, 249, 0.92);
 
   /* Architectural Borders & Inner Highlights */
   --ps-border-subtle: #e4dac9;
+  --ps-border-subtle-rgb: 228 218 201;
   --ps-border-strong: #c8b8a0;
+  --ps-border-strong-rgb: 200 184 160;
   --ps-border-bronze: rgba(154, 116, 72, 0.42);
   --ps-inner-highlight: inset 0 1px 0 rgba(255, 253, 249, 0.88);
 
   /* Ink / Smoked Charcoal */
   --ps-charcoal: #1e1c19;
+  --ps-charcoal-rgb: 30 28 25;
   --ps-charcoal-deep: #151311;
+  --ps-charcoal-deep-rgb: 21 19 17;
   --ps-charcoal-soft: #3b3630;
+  --ps-charcoal-soft-rgb: 59 54 48;
   --ps-ink-muted: #655e54;
+  --ps-ink-muted-rgb: 101 94 84;
   --ps-ink-subtle: #857c70;
+  --ps-ink-subtle-rgb: 133 124 112;
   --ps-selection-bg: #ebdecb;
   --ps-selection-ink: #1e1c19;
 
@@ -33,12 +45,15 @@
   --ps-bronze: #9a7448;
   --ps-bronze-rgb: 154 116 72;
   --ps-bronze-hover: #7f5d36;
+  --ps-bronze-hover-rgb: 127 93 54;
   --ps-bronze-soft: #f2e7d7;
   --ps-bronze-soft-rgb: 242 231 215;
   --ps-bronze-subtle: rgba(154, 116, 72, 0.12);
   --ps-bronze-border: rgba(154, 116, 72, 0.28);
   --ps-bronze-ink: #5b4122;
+  --ps-bronze-ink-rgb: 91 65 34;
   --ps-cedar: #b89872;
+  --ps-cedar-rgb: 184 152 114;
   --ps-cedar-soft: rgba(184, 152, 114, 0.18);
 
   /* Semantic Status (botanical / mineral tones, never harsh neon) */

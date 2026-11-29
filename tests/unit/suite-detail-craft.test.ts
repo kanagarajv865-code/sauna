@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildGallerySlides,
@@ -6,8 +8,15 @@ import {
   formatDurationHoursLabel,
   formatReviewDateDutch,
   groupSlotsByDaypart,
+  MAX_GALLERY_SLIDES,
+  resolveGalleryLightboxKey,
 } from "../../apps/web/src/lib/suite-detail-helpers";
 import type { PublicLocationDetail } from "../../apps/web/src/lib/storefront-shared";
+import nlMessages from "../../apps/web/messages/nl.json";
+import enMessages from "../../apps/web/messages/en.json";
+import deMessages from "../../apps/web/messages/de.json";
+
+const repoRoot = path.resolve(process.cwd());
 
 function makeSampleLocation(
   overrides: Partial<PublicLocationDetail> = {},
@@ -178,5 +187,127 @@ describe("Suite detail visual craft helpers", () => {
     expect(formatDurationHoursLabel(120)).toBe("2 uur");
     expect(formatDurationHoursLabel(150)).toBe("2,5 uur");
     expect(formatReviewDateDutch("2026-11-15T14:00:00.000Z")).toBe("15 nov 2026");
+  });
+
+  it("drops unsafe/duplicate URLs, caps slides at MAX_GALLERY_SLIDES, and fills 5 balanced frames for 0–4 photos", () => {
+    const unsafeLoc = makeSampleLocation({
+      coverImageUrl: "javascript:alert(1)",
+      gallery: [
+        { url: "data:image/svg+xml,<svg></svg>", alt: "svg" },
+        { url: "/api/v1/admin/finance", alt: "csrf" },
+        { url: "   ", alt: "blank" },
+        {
+          url: "/uploads/partner/org_123/1700000000-abcdef123456.webp",
+          alt: "  Cederhout sauna met uitzicht  ",
+        },
+      ],
+      suites: [
+        {
+          ...makeSampleLocation().suites[0]!,
+          coverImageUrl: null,
+        },
+      ],
+    });
+    const slides = buildGallerySlides(unsafeLoc);
+    expect(slides).toHaveLength(5);
+    expect(slides[0]?.imageUrl).toBe("/uploads/partner/org_123/1700000000-abcdef123456.webp");
+    expect(slides[0]?.alt).toBe("Cederhout sauna met uitzicht");
+    expect(slides.slice(1).every((s) => s.imageUrl === null)).toBe(true);
+
+    // 0 uploaded photos (DEMO_MODE) still produces 5 architectural frames with zero grid gaps
+    const demoLoc = makeSampleLocation({
+      coverImageUrl: null,
+      gallery: [],
+      suites: [{ ...makeSampleLocation().suites[0]!, coverImageUrl: null }],
+    });
+    const demoSlides = buildGallerySlides(demoLoc);
+    expect(demoSlides).toHaveLength(5);
+    expect(demoSlides.every((s) => s.imageUrl === null)).toBe(true);
+    expect(demoSlides[0]?.alt).toContain("Veluwe Wellness");
+
+    // Caps large galleries at MAX_GALLERY_SLIDES
+    const largeLoc = makeSampleLocation({
+      coverImageUrl: null,
+      gallery: Array.from({ length: 40 }, (_, i) => ({
+        url: `https://cdn.eigensauna.nl/venues/photo-${i}.jpg`,
+        alt: "",
+      })),
+    });
+    const capped = buildGallerySlides(largeLoc);
+    expect(capped).toHaveLength(MAX_GALLERY_SLIDES);
+    expect(capped[0]?.alt).toBe("Veluwe Wellness impressie 1");
+  });
+
+  it("maps lightbox keyboard controls including wrapping arrows, Home, End, and Escape", () => {
+    expect(resolveGalleryLightboxKey("ArrowRight", 0, 4)).toEqual({ type: "goto", index: 1 });
+    expect(resolveGalleryLightboxKey("ArrowRight", 3, 4)).toEqual({ type: "goto", index: 0 });
+    expect(resolveGalleryLightboxKey("ArrowLeft", 0, 4)).toEqual({ type: "goto", index: 3 });
+    expect(resolveGalleryLightboxKey("Home", 2, 4)).toEqual({ type: "goto", index: 0 });
+    expect(resolveGalleryLightboxKey("End", 0, 4)).toEqual({ type: "goto", index: 3 });
+    expect(resolveGalleryLightboxKey("Escape", 1, 4)).toEqual({ type: "close" });
+    expect(resolveGalleryLightboxKey("Enter", 1, 4)).toEqual({ type: "noop" });
+    expect(resolveGalleryLightboxKey("ArrowRight", 0, 0)).toEqual({ type: "noop" });
+  });
+
+  it("uses RGB-channel Tailwind color tokens so opacity modifiers work on canvas, surface, and charcoal", () => {
+    const tokensCss = fs.readFileSync(path.join(repoRoot, "packages/ui/src/tokens.css"), "utf8");
+    const tailwindConfig = fs.readFileSync(
+      path.join(repoRoot, "apps/web/tailwind.config.ts"),
+      "utf8",
+    );
+
+    for (const token of [
+      "--ps-canvas-rgb:",
+      "--ps-surface-rgb:",
+      "--ps-charcoal-rgb:",
+      "--ps-charcoal-deep-rgb:",
+      "--ps-bronze-rgb:",
+    ]) {
+      expect(tokensCss).toContain(token);
+    }
+
+    expect(tailwindConfig).toContain("rgb(var(--ps-canvas-rgb) / <alpha-value>)");
+    expect(tailwindConfig).toContain("rgb(var(--ps-surface-rgb) / <alpha-value>)");
+    expect(tailwindConfig).toContain("rgb(var(--ps-charcoal-deep-rgb) / <alpha-value>)");
+  });
+
+  it("keeps one consolidated gallery implementation with centralized i18n, preserved alt text, and backdrop close", () => {
+    // No duplicate parallel gallery/lightbox files
+    expect(
+      fs.existsSync(path.join(repoRoot, "apps/web/src/components/storefront/venue-gallery.tsx")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(repoRoot, "apps/web/src/components/storefront/venue-lightbox.tsx")),
+    ).toBe(false);
+    expect(fs.existsSync(path.join(repoRoot, "apps/web/src/lib/venue-gallery.ts"))).toBe(false);
+
+    const showcase = fs.readFileSync(
+      path.join(repoRoot, "apps/web/src/components/storefront/suite-gallery-showcase.tsx"),
+      "utf8",
+    );
+    const visual = fs.readFileSync(
+      path.join(repoRoot, "apps/web/src/components/storefront/venue-visual.tsx"),
+      "utf8",
+    );
+    const page = fs.readFileSync(
+      path.join(repoRoot, "apps/web/src/app/[locale]/(storefront)/sauna/[slug]/page.tsx"),
+      "utf8",
+    );
+
+    expect(showcase).toContain('useTranslations("gallery")');
+    expect(showcase).toContain("resolveGalleryLightboxKey");
+    expect(showcase).toContain("handleBackdropClick");
+    expect(showcase).toContain('role="dialog"');
+    expect(showcase).toContain('aria-modal="true"');
+    expect(showcase).toContain("Tab");
+    expect(showcase).not.toContain('alt=""');
+    expect(visual).toContain("onError");
+    expect(page).toContain('getTranslations("gallery")');
+    expect(page).toContain("<SuiteGalleryShowcase");
+
+    // Centralized gallery translations exist across nl, en, de
+    expect(nlMessages.gallery.close).toBe("Sluiten");
+    expect(enMessages.gallery.close).toBe("Close");
+    expect(deMessages.gallery.close).toBe("Schließen");
   });
 });
