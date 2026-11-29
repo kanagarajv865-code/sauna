@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -78,11 +78,11 @@ export function CheckoutFunnel({
   initialUser: { name: string; email: string } | null;
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const t = useTranslations("checkoutTrust");
   const tLoading = useTranslations("states.loading");
   const tApiError = useTranslations("states.apiError");
   const tHoldAccess = useTranslations("states.holdAccess");
-
   const [hold, setHold] = React.useState<HoldPayload | null>(null);
   const [remainingSeconds, setRemainingSeconds] = React.useState<number>(0);
   const [holdTotalSeconds, setHoldTotalSeconds] = React.useState<number>(720);
@@ -247,7 +247,10 @@ export function CheckoutFunnel({
           "content-type": "application/json",
           "idempotency-key": `pay-${bookingJson.booking.id}-initial`,
         },
-        body: JSON.stringify(sessionToken ? { sessionToken } : {}),
+        body: JSON.stringify({
+          locale,
+          ...(sessionToken ? { sessionToken } : {}),
+        }),
       });
       const paymentJson = (await paymentRes.json().catch(() => ({}))) as {
         payment?: { id: string; checkoutUrl: string | null };

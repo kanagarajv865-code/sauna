@@ -1,4 +1,5 @@
-import { getTranslations } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import {
   Badge,
   Button,
@@ -14,6 +15,7 @@ import {
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
 import {
   AtmosphereArtwork,
   type AtmosphereSlug,
@@ -51,7 +53,16 @@ const FEATURED_REGIONS = [
   { slug: "zuid-holland", name: "Zuid-Holland" },
 ] as const;
 
-export default async function StorefrontHomePage() {
+export default async function StorefrontHomePage({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}) {
+  const { locale } = await params;
+  if (hasLocale(routing.locales, locale)) {
+    setRequestLocale(locale);
+  }
+
   const [brand, home, searchResult] = await Promise.all([
     getTranslations("brand"),
     getTranslations("home"),

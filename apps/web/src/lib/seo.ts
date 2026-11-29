@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { buildLocalizedUrl } from "../i18n/urls";
 
 export type SeoLocale = "nl" | "en" | "de";
 
@@ -1335,7 +1336,7 @@ export function buildLocalBusinessJsonLd(input: {
     "@context": "https://schema.org",
     "@type": "HealthAndBeautyBusiness",
     name: input.name,
-    url: `${input.baseUrl}/${input.locale}/sauna/${input.slug}`,
+    url: buildLocalizedUrl(input.baseUrl, input.locale, `/sauna/${input.slug}`),
     description: input.description,
     priceRange:
       input.minPriceCents !== null && input.minPriceCents > 0
@@ -1387,7 +1388,7 @@ export function buildRegionCollectionJsonLd(input: {
   }>;
 }) {
   const locale = normalizeSeoLocale(input.locale);
-  const pageUrl = `${input.baseUrl}/${locale}/regio/${input.slug}`;
+  const pageUrl = buildLocalizedUrl(input.baseUrl, locale, `/regio/${input.slug}`);
   return {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -1398,36 +1399,39 @@ export function buildRegionCollectionJsonLd(input: {
     mainEntity: {
       "@type": "ItemList",
       numberOfItems: input.locations.length,
-      itemListElement: input.locations.map((loc, idx) => ({
-        "@type": "ListItem",
-        position: idx + 1,
-        url: `${input.baseUrl}/${locale}/sauna/${loc.slug}`,
-        item: {
-          "@type": "HealthAndBeautyBusiness",
-          name: loc.name,
-          url: `${input.baseUrl}/${locale}/sauna/${loc.slug}`,
-          priceRange:
-            loc.minPriceCents !== null && loc.minPriceCents > 0
-              ? `€${Math.round(loc.minPriceCents / 100)}+`
-              : "€€",
-          address: {
-            "@type": "PostalAddress",
-            addressLocality: loc.city,
-            addressCountry: "NL",
+      itemListElement: input.locations.map((loc, idx) => {
+        const locUrl = buildLocalizedUrl(input.baseUrl, locale, `/sauna/${loc.slug}`);
+        return {
+          "@type": "ListItem",
+          position: idx + 1,
+          url: locUrl,
+          item: {
+            "@type": "HealthAndBeautyBusiness",
+            name: loc.name,
+            url: locUrl,
+            priceRange:
+              loc.minPriceCents !== null && loc.minPriceCents > 0
+                ? `€${Math.round(loc.minPriceCents / 100)}+`
+                : "€€",
+            address: {
+              "@type": "PostalAddress",
+              addressLocality: loc.city,
+              addressCountry: "NL",
+            },
+            ...(loc.reviewCount > 0
+              ? {
+                  aggregateRating: {
+                    "@type": "AggregateRating",
+                    ratingValue: Math.round(loc.ratingAvg * 10) / 10,
+                    reviewCount: loc.reviewCount,
+                    bestRating: 5,
+                    worstRating: 1,
+                  },
+                }
+              : {}),
           },
-          ...(loc.reviewCount > 0
-            ? {
-                aggregateRating: {
-                  "@type": "AggregateRating",
-                  ratingValue: Math.round(loc.ratingAvg * 10) / 10,
-                  reviewCount: loc.reviewCount,
-                  bestRating: 5,
-                  worstRating: 1,
-                },
-              }
-            : {}),
-        },
-      })),
+        };
+      }),
     },
   };
 }

@@ -1,25 +1,23 @@
 import type { MetadataRoute } from "next";
 import { prisma } from "@privesauna/db";
 import { parseEnv } from "@privesauna/shared";
+import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { DUTCH_SEO_REGIONS } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
-const LOCALES = ["nl", "en", "de"] as const;
-
 function buildLocalizedEntries(
   baseUrl: string,
-  pathSuffix: string,
+  pathname: string,
   lastModified: Date,
   priority: number,
   changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"],
 ): MetadataRoute.Sitemap {
-  const languages = Object.fromEntries(
-    LOCALES.map((loc) => [loc, `${baseUrl}/${loc}${pathSuffix}`]),
-  );
+  const languages = buildLocaleAlternates(baseUrl, pathname);
 
-  return LOCALES.map((locale) => ({
-    url: `${baseUrl}/${locale}${pathSuffix}`,
+  return routing.locales.map((locale) => ({
+    url: buildLocalizedUrl(baseUrl, locale, pathname),
     lastModified,
     changeFrequency,
     priority,
@@ -32,7 +30,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
 
   const entries: MetadataRoute.Sitemap = [
-    ...buildLocalizedEntries(baseUrl, "", now, 1.0, "daily"),
+    ...buildLocalizedEntries(baseUrl, "/", now, 1.0, "daily"),
     ...buildLocalizedEntries(baseUrl, "/zoeken", now, 0.9, "hourly"),
     ...buildLocalizedEntries(baseUrl, "/cadeaubon", now, 0.8, "weekly"),
     ...buildLocalizedEntries(baseUrl, "/hoe-werkt-het", now, 0.75, "monthly"),

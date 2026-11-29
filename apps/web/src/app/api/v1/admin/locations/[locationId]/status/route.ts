@@ -5,6 +5,7 @@ import {
   sendTransactionalNotification,
 } from "@privesauna/notifications";
 import { ADMIN_OPERATIONS_ROLES, ApiError, parseEnv } from "@privesauna/shared";
+import { buildLocalizedUrl } from "@/i18n/urls";
 import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -119,7 +120,7 @@ export async function PATCH(
         payload: {
           locationName: location.name,
           reason: parsed.data.reason ?? null,
-          actionUrl: `${appUrl}/${partnerLocale}/partner/locaties`,
+          actionUrl: buildLocalizedUrl(appUrl, partnerLocale, "/partner/locaties"),
         },
       }).catch((error) => {
         console.error("[notifications] location status notification failed", {

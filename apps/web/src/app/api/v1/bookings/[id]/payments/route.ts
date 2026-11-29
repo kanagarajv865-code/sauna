@@ -15,11 +15,13 @@ import {
 } from "@privesauna/shared";
 import { getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 import { enforceRateLimits } from "@/lib/rate-limit";
+import { buildLocalizedUrl, parseLocaleCookieHeader } from "@/i18n/urls";
 
 export const dynamic = "force-dynamic";
 
 const checkoutSchema = z.object({
   sessionToken: z.string().min(8).max(128).optional(),
+  locale: z.enum(["nl", "en", "de"]).optional(),
 });
 
 export async function POST(
@@ -72,7 +74,11 @@ export async function POST(
 
     const booking = await prisma.booking.findUnique({
       where: { id },
-      include: { suite: { include: { location: true } }, hold: true },
+      include: {
+        suite: { include: { location: true } },
+        hold: true,
+        customer: { select: { locale: true } },
+      },
     });
     if (!booking) {
       throw new ApiError(404, "NOT_FOUND", "Boeking niet gevonden.");
@@ -93,10 +99,15 @@ export async function POST(
 
     const env = parseEnv();
     const appUrl = env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+    const activeLocale =
+      parsed.data.locale ??
+      parseLocaleCookieHeader(request.headers.get("cookie")) ??
+      booking.customer?.locale ??
+      "nl";
     const result = await createBookingCheckout({
       bookingId: id,
       idempotencyKey,
-      redirectUrl: `${appUrl}/boekingen/${id}`,
+      redirectUrl: buildLocalizedUrl(appUrl, activeLocale, `/boekingen/${id}`),
       webhookUrl: env.MOLLIE_WEBHOOK_URL ?? null,
       provider: createPaymentProvider(env),
       storage: createObjectStorageWriter(env),

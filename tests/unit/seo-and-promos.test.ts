@@ -89,11 +89,46 @@ describe("Phase 9: SEO JSON-LD, Dutch regions & promo/voucher helpers", () => {
       minPriceCents: 12900,
     });
     expect(lb["@type"]).toBe("HealthAndBeautyBusiness");
+    expect(lb.url).toBe("https://eigensauna.nl/sauna/veluwe-wellness");
     expect(lb.aggregateRating?.ratingValue).toBe(4.9);
 
+    const lbEn = buildLocalBusinessJsonLd({
+      baseUrl: "https://eigensauna.nl",
+      locale: "en",
+      slug: "veluwe-wellness",
+      name: "Veluwe Wellness",
+      description: "Private sauna in the Veluwe",
+      city: "Apeldoorn",
+      postcode: "7311AA",
+      addressLine1: "Boslaan 12",
+      latitude: 52.21,
+      longitude: 5.96,
+      ratingAvg: 4.85,
+      reviewCount: 14,
+      minPriceCents: 12900,
+    });
+    expect(lbEn.url).toBe("https://eigensauna.nl/en/sauna/veluwe-wellness");
+
+    const lbDe = buildLocalBusinessJsonLd({
+      baseUrl: "https://eigensauna.nl",
+      locale: "de",
+      slug: "veluwe-wellness",
+      name: "Veluwe Wellness",
+      description: "Private Sauna in der Veluwe",
+      city: "Apeldoorn",
+      postcode: "7311AA",
+      addressLine1: "Boslaan 12",
+      latitude: 52.21,
+      longitude: 5.96,
+      ratingAvg: 4.85,
+      reviewCount: 14,
+      minPriceCents: 12900,
+    });
+    expect(lbDe.url).toBe("https://eigensauna.nl/de/sauna/veluwe-wellness");
+
     const crumbs = buildBreadcrumbJsonLd([
-      { name: "EigenSauna", url: "https://eigensauna.nl/nl" },
-      { name: "Veluwe", url: "https://eigensauna.nl/nl/regio/veluwe" },
+      { name: "EigenSauna", url: "https://eigensauna.nl/" },
+      { name: "Veluwe", url: "https://eigensauna.nl/regio/veluwe" },
     ]);
     expect(crumbs.itemListElement).toHaveLength(2);
 

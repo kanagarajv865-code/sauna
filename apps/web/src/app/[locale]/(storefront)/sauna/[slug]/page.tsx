@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Badge } from "@privesauna/ui";
 import {
   EUROPE_AMSTERDAM_TZ,
@@ -10,6 +11,8 @@ import {
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { SuiteGalleryShowcase } from "@/components/storefront/suite-gallery-showcase";
 import { SuiteDetailWorkspace } from "@/components/storefront/suite-detail-workspace";
 import { MapPinIcon, StarFilledIcon } from "@/components/storefront/wellness-icons";
@@ -50,9 +53,11 @@ export async function generateMetadata({
   params: Promise<{ locale: string; slug: string }>;
 }): Promise<Metadata> {
   const { locale, slug } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   const location = await getPublicLocationBySlug(slug);
   if (!location) {
-    return { title: "Locatie niet gevonden — EigenSauna" };
+    const tNotFound = await getTranslations({ locale: activeLocale, namespace: "notFound" });
+    return { title: `${tNotFound("title")} — EigenSauna` };
   }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   const desc =
@@ -62,12 +67,8 @@ export async function generateMetadata({
     title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
     description: desc,
     alternates: {
-      canonical: `${baseUrl}/${locale}/sauna/${location.slug}`,
-      languages: {
-        nl: `${baseUrl}/nl/sauna/${location.slug}`,
-        en: `${baseUrl}/en/sauna/${location.slug}`,
-        de: `${baseUrl}/de/sauna/${location.slug}`,
-      },
+      canonical: buildLocalizedUrl(baseUrl, activeLocale, `/sauna/${location.slug}`),
+      languages: buildLocaleAlternates(baseUrl, `/sauna/${location.slug}`),
     },
   };
 }
@@ -80,6 +81,8 @@ export default async function LocationDetailPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ locale, slug }, sp] = await Promise.all([params, searchParams]);
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
+  setRequestLocale(activeLocale);
   const location = await getPublicLocationBySlug(slug);
   if (!location) {
     notFound();
@@ -94,7 +97,7 @@ export default async function LocationDetailPage({
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
   const localBusinessJsonLd = buildLocalBusinessJsonLd({
     baseUrl,
-    locale,
+    locale: activeLocale,
     slug: location.slug,
     name: location.name,
     description: location.description ?? `${location.name} in ${location.city}`,
@@ -109,13 +112,16 @@ export default async function LocationDetailPage({
   });
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
-    { name: "Zoeken", url: `${baseUrl}/${locale}/zoeken` },
+    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
+    { name: "Zoeken", url: buildLocalizedUrl(baseUrl, activeLocale, "/zoeken") },
     {
       name: location.city,
-      url: `${baseUrl}/${locale}/zoeken?city=${encodeURIComponent(location.city)}`,
+      url: `${buildLocalizedUrl(baseUrl, activeLocale, "/zoeken")}?city=${encodeURIComponent(location.city)}`,
     },
-    { name: location.name, url: `${baseUrl}/${locale}/sauna/${location.slug}` },
+    {
+      name: location.name,
+      url: buildLocalizedUrl(baseUrl, activeLocale, `/sauna/${location.slug}`),
+    },
   ]);
 
   const faqJsonLd =

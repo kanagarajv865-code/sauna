@@ -2,10 +2,11 @@
 
 import { Suspense, useTransition } from "react";
 import { useSearchParams } from "next/navigation";
-import { useLocale } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useRouter } from "@/i18n/navigation";
 import { type AppLocale } from "@/i18n/routing";
-import { buildLocalizedTarget, LOCALE_OPTIONS } from "@/lib/nav-utils";
+import { buildLocaleSwitchHref } from "@/i18n/urls";
+import { LOCALE_OPTIONS } from "@/lib/nav-utils";
 
 export interface LocaleSwitcherProps {
   variant?: "compact" | "expanded";
@@ -33,19 +34,26 @@ function GlobeIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
 
 function LocaleSwitcherInner({
   variant = "compact",
-  ariaLabel = "Taal / Language / Sprache",
+  ariaLabel,
 }: LocaleSwitcherProps) {
   const currentLocale = useLocale() as AppLocale;
+  const t = useTranslations("localeSwitcher");
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const groupAriaLabel = ariaLabel ?? t("label");
 
   function handleSelect(nextLocale: AppLocale) {
     if (nextLocale === currentLocale || isPending) {
       return;
     }
-    const target = buildLocalizedTarget(pathname, searchParams);
+    const search =
+      typeof window !== "undefined" && window.location.search
+        ? window.location.search
+        : searchParams.toString();
+    const hash = typeof window !== "undefined" ? window.location.hash : "";
+    const target = buildLocaleSwitchHref(pathname, search, hash);
     startTransition(() => {
       router.replace(target, { locale: nextLocale });
     });
@@ -56,7 +64,7 @@ function LocaleSwitcherInner({
       <div
         className="grid grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface p-1"
         role="group"
-        aria-label={ariaLabel}
+        aria-label={groupAriaLabel}
         aria-busy={isPending}
       >
         {LOCALE_OPTIONS.map((option) => {
@@ -92,7 +100,7 @@ function LocaleSwitcherInner({
         isPending ? "opacity-70" : ""
       }`}
       role="group"
-      aria-label={ariaLabel}
+      aria-label={groupAriaLabel}
       aria-busy={isPending}
     >
       <span className="pl-2 pr-1 text-ink-muted" aria-hidden="true">

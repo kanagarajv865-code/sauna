@@ -646,5 +646,15 @@
     "exploreRegionCta": "Explore region",
     "allRegionsHeading": "All popular wellness regions in the Netherlands",
     "regionLinkPrefix": "Private sauna"
+  },
+  "localeSwitcher": {
+    "label": "Choose language"
+  },
+  "notFound": {
+    "eyebrow": "404 · Not found",
+    "title": "This page could not be found",
+    "body": "Check the address or head back to browse private sauna suites with live availability.",
+    "backHome": "Back to home",
+    "browseLocations": "Browse all locations"
   }
 }

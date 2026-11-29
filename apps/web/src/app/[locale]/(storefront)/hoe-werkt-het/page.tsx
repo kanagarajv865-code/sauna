@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
+import { hasLocale } from "next-intl";
+import { setRequestLocale } from "next-intl/server";
 import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { buildBreadcrumbJsonLd, buildFaqJsonLd } from "@/lib/seo";
 
 export async function generateMetadata({
@@ -10,18 +14,15 @@ export async function generateMetadata({
   params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
   const { locale } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   return {
     title: "Hoe werkt EigenSauna? — Privé sauna boeken met live beschikbaarheid",
     description:
       "In 3 stappen een volledig besloten privé sauna in Nederland boeken. Gegarandeerde 30-minuten schoonmaakbuffer, transparante all-in prijzen en directe bevestiging.",
     alternates: {
-      canonical: `${baseUrl}/${locale}/hoe-werkt-het`,
-      languages: {
-        nl: `${baseUrl}/nl/hoe-werkt-het`,
-        en: `${baseUrl}/en/hoe-werkt-het`,
-        de: `${baseUrl}/de/hoe-werkt-het`,
-      },
+      canonical: buildLocalizedUrl(baseUrl, activeLocale, "/hoe-werkt-het"),
+      languages: buildLocaleAlternates(baseUrl, "/hoe-werkt-het"),
     },
   };
 }
@@ -73,11 +74,14 @@ export default async function HowItWorksPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  if (hasLocale(routing.locales, locale)) {
+    setRequestLocale(locale);
+  }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
-    { name: "Hoe werkt het", url: `${baseUrl}/${locale}/hoe-werkt-het` },
+    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, locale, "/") },
+    { name: "Hoe werkt het", url: buildLocalizedUrl(baseUrl, locale, "/hoe-werkt-het") },
   ]);
   const faqJsonLd = buildFaqJsonLd(FAQS);
 

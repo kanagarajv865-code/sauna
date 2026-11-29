@@ -646,5 +646,15 @@
     "exploreRegionCta": "Bekijk regio",
     "allRegionsHeading": "Alle populaire wellness-regio's in Nederland",
     "regionLinkPrefix": "Privé sauna"
+  },
+  "localeSwitcher": {
+    "label": "Taal kiezen"
+  },
+  "notFound": {
+    "eyebrow": "404 · Niet gevonden",
+    "title": "Deze pagina bestaat niet (meer)",
+    "body": "Controleer het adres of ga terug naar het overzicht om direct beschikbare privé sauna suites te bekijken.",
+    "backHome": "Terug naar home",
+    "browseLocations": "Alle locaties bekijken"
   }
 }

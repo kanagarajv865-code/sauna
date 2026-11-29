@@ -4,6 +4,7 @@ import {
   sendTransactionalNotification,
 } from "@privesauna/notifications";
 import { parseEnv } from "@privesauna/shared";
+import { buildLocalizedUrl } from "@/i18n/urls";
 
 const CANCELLED_BOOKING_STATUSES = new Set([
   "CANCELLED_BY_CUSTOMER",
@@ -55,7 +56,7 @@ export async function notifyBookingConfirmed(bookingId: string): Promise<void> {
         suiteName: booking.suite.name,
         startUtc: booking.guestStartUtc,
         totalCents: booking.totalCents,
-        actionUrl: `${appUrl}/${guestLocale}/account`,
+        actionUrl: buildLocalizedUrl(appUrl, guestLocale, "/account"),
       },
     });
 
@@ -76,7 +77,7 @@ export async function notifyBookingConfirmed(bookingId: string): Promise<void> {
           suiteName: booking.suite.name,
           startUtc: booking.guestStartUtc,
           totalCents: booking.totalCents,
-          actionUrl: `${appUrl}/${partnerLocale}/partner/boekingen`,
+          actionUrl: buildLocalizedUrl(appUrl, partnerLocale, "/partner/boekingen"),
         },
       });
     }

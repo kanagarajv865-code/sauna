@@ -1,7 +1,11 @@
 import type { Metadata } from "next";
+import { hasLocale } from "next-intl";
+import { setRequestLocale } from "next-intl/server";
 import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { buildBreadcrumbJsonLd } from "@/lib/seo";
 
 export async function generateMetadata({
@@ -10,18 +14,15 @@ export async function generateMetadata({
   params: Promise<{ locale: string }>;
 }): Promise<Metadata> {
   const { locale } = await params;
+  const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   return {
     title: "Partner worden bij EigenSauna — Meer bezetting, nul dubbele boekingen",
     description:
       "Sluit jouw privé sauna of wellness suite aan op EigenSauna. Tweerichtings-kalendersynchronisatie, automatische btw-facturatie, SEPA-uitbetalingen en volledige controle over tarieven.",
     alternates: {
-      canonical: `${baseUrl}/${locale}/partner-worden`,
-      languages: {
-        nl: `${baseUrl}/nl/partner-worden`,
-        en: `${baseUrl}/en/partner-worden`,
-        de: `${baseUrl}/de/partner-worden`,
-      },
+      canonical: buildLocalizedUrl(baseUrl, activeLocale, "/partner-worden"),
+      languages: buildLocaleAlternates(baseUrl, "/partner-worden"),
     },
   };
 }
@@ -51,11 +52,14 @@ export default async function BecomePartnerPage({
   params: Promise<{ locale: string }>;
 }) {
   const { locale } = await params;
+  if (hasLocale(routing.locales, locale)) {
+    setRequestLocale(locale);
+  }
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: `${baseUrl}/${locale}` },
-    { name: "Partner worden", url: `${baseUrl}/${locale}/partner-worden` },
+    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, locale, "/") },
+    { name: "Partner worden", url: buildLocalizedUrl(baseUrl, locale, "/partner-worden") },
   ]);
 
   return (

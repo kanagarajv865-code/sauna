@@ -1,7 +1,9 @@
-import { getTranslations } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { parseEnv } from "@privesauna/shared";
 import { Badge, Button } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
+import { routing } from "@/i18n/routing";
 import { BrandMark } from "@/components/brand-mark";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { PortalNav, type PortalNavItem } from "@/components/portal-nav";
@@ -9,9 +11,16 @@ import { getServerAuthPrincipal } from "@/lib/rbac";
 
 export default async function PartnerLayout({
   children,
+  params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
+  if (hasLocale(routing.locales, locale)) {
+    setRequestLocale(locale);
+  }
+
   const [brand, nav, partner, principal] = await Promise.all([
     getTranslations("brand"),
     getTranslations("nav"),

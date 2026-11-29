@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Badge,
   Button,
@@ -108,6 +108,7 @@ export function BookingStatusView({
   bookingId: string;
   stubPaymentParam: string | null;
 }) {
+  const locale = useLocale();
   const tLoading = useTranslations("states.loading");
   const tApiError = useTranslations("states.apiError");
   const [data, setData] = React.useState<BookingDetailPayload | null>(null);
@@ -265,7 +266,10 @@ export function BookingStatusView({
           "content-type": "application/json",
           "idempotency-key": `pay-${data.booking.id}-${crypto.randomUUID()}`,
         },
-        body: JSON.stringify(token ? { sessionToken: token } : {}),
+        body: JSON.stringify({
+          locale,
+          ...(token ? { sessionToken: token } : {}),
+        }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         payment?: { checkoutUrl: string | null };

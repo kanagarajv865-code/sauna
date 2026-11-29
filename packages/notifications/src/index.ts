@@ -552,6 +552,12 @@ export async function sweepDueNotifications(options?: {
     ],
   );
 
+  const buildNotificationUrl = (locale: string, path: string): string => {
+    const normalized = normalizeNotificationLocale(locale);
+    const cleanPath = path.startsWith("/") ? path : `/${path}`;
+    return normalized === "nl" ? `${appUrl}${cleanPath}` : `${appUrl}/${normalized}${cleanPath}`;
+  };
+
   let reminders24hSent = 0;
   for (const b of bookings24h) {
     try {
@@ -570,7 +576,7 @@ export async function sweepDueNotifications(options?: {
           city: b.location.city,
           suiteName: b.suite.name,
           startUtc: b.guestStartUtc,
-          actionUrl: `${appUrl}/${guestLocale}/account`,
+          actionUrl: buildNotificationUrl(guestLocale, "/account"),
         },
         now,
         client,
@@ -627,7 +633,7 @@ export async function sweepDueNotifications(options?: {
           bookingNumber: b.bookingNumber,
           locationName: b.location.name,
           suiteName: b.suite.name,
-          actionUrl: `${appUrl}/${guestLocale}/account`,
+          actionUrl: buildNotificationUrl(guestLocale, "/account"),
         },
         now,
         client,
@@ -661,7 +667,7 @@ export async function sweepDueNotifications(options?: {
           locationName: conflict.suite.location.name,
           suiteName: conflict.suite.name,
           conflictSummary: conflict.summary,
-          actionUrl: `${appUrl}/${partnerLocale}/partner/kalender`,
+          actionUrl: buildNotificationUrl(partnerLocale, "/partner/kalender"),
         },
         now,
         client,

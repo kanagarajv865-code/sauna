@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { getTranslations } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 import { formatEuroCents, parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
+import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { RegionHeroBackdrop } from "@/components/storefront/region-hero-backdrop";
 import { RegionVenueCard, type RegionVenueCardLabels } from "@/components/storefront/region-venue-card";
 import { getFacilityLabel, searchPublicLocations } from "@/lib/storefront";
@@ -51,19 +52,14 @@ export async function generateMetadata({
 
   const copy = getLocalizedRegionContent(region, safeLocale);
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
-  const canonicalUrl = `${baseUrl}/${safeLocale}/regio/${region.slug}`;
+  const canonicalUrl = buildLocalizedUrl(baseUrl, safeLocale, `/regio/${region.slug}`);
 
   return {
     title: copy.metaTitle,
     description: copy.metaDescription,
     alternates: {
       canonical: canonicalUrl,
-      languages: {
-        nl: `${baseUrl}/nl/regio/${region.slug}`,
-        en: `${baseUrl}/en/regio/${region.slug}`,
-        de: `${baseUrl}/de/regio/${region.slug}`,
-        "x-default": `${baseUrl}/nl/regio/${region.slug}`,
-      },
+      languages: buildLocaleAlternates(baseUrl, `/regio/${region.slug}`),
     },
     openGraph: {
       title: copy.metaTitle,
@@ -83,6 +79,7 @@ export default async function RegionLandingPage({
 }) {
   const { locale, slug } = await params;
   const safeLocale = normalizeSeoLocale(locale);
+  setRequestLocale(safeLocale);
   const region = findSeoRegion(slug);
   if (!region) {
     notFound();
@@ -114,9 +111,9 @@ export default async function RegionLandingPage({
 
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: t("breadcrumbHome"), url: `${baseUrl}/${safeLocale}` },
-    { name: t("breadcrumbSearch"), url: `${baseUrl}/${safeLocale}/zoeken` },
-    { name: region.name, url: `${baseUrl}/${safeLocale}/regio/${region.slug}` },
+    { name: t("breadcrumbHome"), url: buildLocalizedUrl(baseUrl, safeLocale, "/") },
+    { name: t("breadcrumbSearch"), url: buildLocalizedUrl(baseUrl, safeLocale, "/zoeken") },
+    { name: region.name, url: buildLocalizedUrl(baseUrl, safeLocale, `/regio/${region.slug}`) },
   ]);
 
   const collectionJsonLd = buildRegionCollectionJsonLd({
