@@ -11,7 +11,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@privesauna/ui";
-import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
+import {
+  formatAmsterdamDateTime,
+  formatAmsterdamTime,
+  formatEuroCents,
+} from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
 import {
   CheckoutErrorRecovery,
@@ -31,6 +35,30 @@ import {
   type StorefrontErrorKind,
 } from "@/lib/storefront-states";
 import {
+  buildBookingIcs,
+  computeBookingReceiptBreakdown,
+  formatDutchDuration,
+  formatDutchLongDate,
+  getNextRadiogroupIndex,
+} from "@/lib/booking-funnel-helpers";
+import {
+  AlertCircleIcon,
+  ArrowRightIcon,
+  CalendarIcon,
+  CancellationTimeline,
+  CheckCircleIcon,
+  CheckIcon,
+  ClockIcon,
+  CopyIcon,
+  CreditCardIcon,
+  DownloadIcon,
+  LockIcon,
+  MapPinIcon,
+  PrinterIcon,
+  ShieldCheckIcon,
+  UsersIcon,
+} from "./booking-funnel-chrome";
+import {
   ApiErrorState,
   BookingStatusSkeleton,
   PaymentFailedState,
@@ -49,6 +77,7 @@ interface BookingDetailPayload {
     suiteName: string;
     customerName: string;
     customerEmail: string;
+    customerPhone?: string | null;
     guestStartUtc: string;
     guestEndUtc: string;
     durationMins: number;
@@ -56,10 +85,17 @@ interface BookingDetailPayload {
     status: string;
     subtotalCents: number;
     extrasCents: number;
+    discountCents?: number;
     vatCents: number;
     totalCents: number;
     depositDueCents: number;
     amountPaidCents: number;
+    cancellationPolicy?: {
+      type?: string;
+      freeCancelHoursBefore?: number;
+      partialCancelHoursBefore?: number;
+      partialRefundPercent?: number;
+    } | null;
     payments: Array<{
       id: string;
       externalPaymentId: string;
@@ -101,6 +137,40 @@ const STATUS_BADGE: Record<
   REFUNDED: { label: "Terugbetaald", tone: "bronze" },
 };
 
+const SANDBOX_METHODS = [
+  {
+    id: "ideal" as const,
+    label: "iDEAL | Wero",
+    sublabel: "Direct via je Nederlandse bank",
+    recommended: true,
+  },
+  {
+    id: "bancontact" as const,
+    label: "Bancontact",
+    sublabel: "Belgische bankkaart of app",
+    recommended: false,
+  },
+  {
+    id: "creditcard" as const,
+    label: "Kaart / Apple Pay",
+    sublabel: "Visa, Mastercard of Apple Pay",
+    recommended: false,
+  },
+];
+
+function downloadBookingIcs(booking: BookingDetailPayload["booking"]) {
+  const ics = buildBookingIcs(booking);
+  const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `eigensauna-${booking.bookingNumber.toLowerCase()}.ics`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 export function BookingStatusView({
   bookingId,
   stubPaymentParam,
@@ -118,8 +188,12 @@ export function BookingStatusView({
   const [simMethod, setSimMethod] = React.useState<"ideal" | "bancontact" | "creditcard">("ideal");
   const [busyAction, setBusyAction] = React.useState<string | null>(null);
   const [actionMessage, setActionMessage] = React.useState<string | null>(null);
+  const [actionTone, setActionTone] = React.useState<"sage" | "terracotta">("sage");
   const [actionErrorKind, setActionErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [failedAction, setFailedAction] = React.useState<BookingFailedAction | null>(null);
+  const [copiedNumber, setCopiedNumber] = React.useState(false);
+
+  const methodRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
 
   const loadBooking = React.useCallback(async () => {
     setLoading(true);
@@ -175,6 +249,27 @@ export function BookingStatusView({
     void loadBooking();
   }, [loadBooking]);
 
+  async function handleCopyBookingNumber(bookingNumber: string) {
+    try {
+      await navigator.clipboard.writeText(bookingNumber);
+      setCopiedNumber(true);
+      window.setTimeout(() => setCopiedNumber(false), 2000);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  }
+
+  function handleMethodKeyDown(event: React.KeyboardEvent, index: number) {
+    const next = getNextRadiogroupIndex(index, SANDBOX_METHODS.length, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    const targetMethod = SANDBOX_METHODS[next];
+    if (targetMethod) {
+      setSimMethod(targetMethod.id);
+      methodRadioRefs.current[next]?.focus();
+    }
+  }
+
   async function handleStubSimulate(
     externalPaymentId: string,
     outcome: "paid" | "failed" | "canceled",
@@ -211,11 +306,13 @@ export function BookingStatusView({
         } else {
           setActionErrorKind(null);
         }
+        setActionTone("terracotta");
         setActionMessage(json.error?.message ?? "Sandbox-simulatie mislukt.");
         return;
       }
       const reconciledOutcome = json.reconciled?.outcome;
       if (reconciledOutcome === "AUTO_REFUNDED") {
+        setActionTone("terracotta");
         setActionMessage(
           "Het tijdslot was niet meer beschikbaar; de sandbox-betaling is automatisch terugbetaald.",
         );
@@ -223,9 +320,11 @@ export function BookingStatusView({
         reconciledOutcome === "BOOKING_CONFIRMED" ||
         reconciledOutcome === "LATE_PAYMENT_REACQUIRED"
       ) {
-        setActionMessage("Sandbox-betaling geslaagd. Je boeking is direct bevestigd.");
+        setActionTone("sage");
+        setActionMessage("Betaling geslaagd! Je privé sauna is direct bevestigd.");
       } else if (outcome === "paid") {
-        setActionMessage("Sandbox-betaling verwerkt.");
+        setActionTone("sage");
+        setActionMessage("Betaling verwerkt.");
       } else {
         setActionMessage(null);
       }
@@ -238,6 +337,7 @@ export function BookingStatusView({
         }),
       );
       setFailedAction({ type: "stub_simulate", externalPaymentId, outcome });
+      setActionTone("terracotta");
       setActionMessage(err instanceof Error ? err.message : "Simulatie mislukt.");
     } finally {
       setBusyAction(null);
@@ -286,6 +386,7 @@ export function BookingStatusView({
         } else {
           setActionErrorKind(null);
         }
+        setActionTone("terracotta");
         setActionMessage(json.error?.message ?? "Nieuwe betaling starten mislukt.");
         return;
       }
@@ -302,6 +403,7 @@ export function BookingStatusView({
         }),
       );
       setFailedAction({ type: "start_payment" });
+      setActionTone("terracotta");
       setActionMessage(err instanceof Error ? err.message : "Betaling starten mislukt.");
     } finally {
       setBusyAction(null);
@@ -350,6 +452,13 @@ export function BookingStatusView({
 
   const { booking, paymentsProvider } = data;
   const badge = STATUS_BADGE[booking.status] ?? { label: booking.status, tone: "sand" as const };
+  const isConfirmed = booking.status === "CONFIRMED" || booking.status === "COMPLETED";
+  const isPending = booking.status === "PENDING_PAYMENT";
+  const isCancelledOrExpired =
+    booking.status.startsWith("CANCELLED") ||
+    booking.status === "EXPIRED" ||
+    booking.status === "REFUNDED";
+
   const openStubPayment =
     paymentsProvider === "stub"
       ? booking.payments.find(
@@ -396,26 +505,116 @@ export function BookingStatusView({
     void loadBooking();
   }
 
+  const receipt = computeBookingReceiptBreakdown({
+    subtotalCents: booking.subtotalCents,
+    extrasCents: booking.extrasCents,
+    discountCents: booking.discountCents,
+    vatCents: booking.vatCents,
+    totalCents: booking.totalCents,
+  });
+
+  const startDate = new Date(booking.guestStartUtc);
+  const endDate = new Date(booking.guestEndUtc);
+  const startTimeNl = formatAmsterdamTime(startDate);
+  const endTimeNl = formatAmsterdamTime(endDate);
+  const selectedMethodInfo =
+    SANDBOX_METHODS.find((m) => m.id === simMethod) ?? SANDBOX_METHODS[0]!;
+
   return (
     <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
       <CheckoutStepHeader currentStep={3} />
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <Badge tone={badge.tone}>{badge.label}</Badge>
-          <h1 className="mt-2 break-words font-serif text-2xl text-charcoal sm:text-3xl">
-            Boeking {booking.bookingNumber}
-          </h1>
-          <p className="text-sm text-ink-muted">
-            {booking.locationName} · {booking.suiteName} ({booking.locationCity})
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link href="/account">Mijn boekingen</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link href={`/sauna/${booking.locationSlug}`}>Bekijk locatie</Link>
-          </Button>
+      {/* Hero status banner */}
+      <div
+        className={`rounded-2xl border p-6 sm:p-7 ${
+          isConfirmed
+            ? "border-sage/35 bg-sage-soft/55"
+            : isPending
+              ? "border-ochre/45 bg-ochre-soft/60"
+              : "border-border-strong bg-surface/75"
+        }`}
+      >
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={badge.tone}>{badge.label}</Badge>
+              <button
+                type="button"
+                onClick={() => void handleCopyBookingNumber(booking.bookingNumber)}
+                className="inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-3 py-1 font-mono text-xs font-medium text-charcoal transition-colors hover:border-bronze"
+                title="Kopieer boekingsnummer"
+              >
+                <span>{booking.bookingNumber}</span>
+                {copiedNumber ? (
+                  <CheckIcon className="h-3.5 w-3.5 text-sage" />
+                ) : (
+                  <CopyIcon className="h-3.5 w-3.5 text-ink-muted" />
+                )}
+              </button>
+              {copiedNumber ? (
+                <span className="text-[11px] font-medium text-sage">Gekopieerd</span>
+              ) : null}
+            </div>
+
+            <h1 className="type-display break-words text-2xl text-charcoal sm:text-4xl">
+              {isConfirmed
+                ? "Je privé sauna is gereserveerd"
+                : isPending
+                  ? "Rond je betaling af"
+                  : `Boeking ${booking.bookingNumber}`}
+            </h1>
+
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-charcoal-soft">
+              <MapPinIcon className="h-4 w-4 shrink-0 text-bronze" />
+              <span className="font-medium text-charcoal">{booking.locationName}</span>
+              <span>· {booking.suiteName}</span>
+              <span>({booking.locationCity})</span>
+            </p>
+
+            {isConfirmed ? (
+              <p className="break-words text-xs text-ink-muted">
+                Bevestiging en factuur zijn verstuurd naar{" "}
+                <strong className="break-all font-medium text-charcoal">
+                  {booking.customerEmail}
+                </strong>
+                .
+              </p>
+            ) : null}
+          </div>
+
+          <div className="flex flex-wrap gap-2 print:hidden">
+            {isConfirmed ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => downloadBookingIcs(booking)}
+                >
+                  <DownloadIcon className="h-4 w-4" />
+                  <span>Zet in agenda (.ics)</span>
+                </Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => window.print()}>
+                  <PrinterIcon className="h-4 w-4" />
+                  <span>Printen</span>
+                </Button>
+              </>
+            ) : null}
+            <Button asChild variant="outline" size="sm">
+              <Link href="/account">Mijn boekingen</Link>
+            </Button>
+            {isCancelledOrExpired ? (
+              <Button asChild size="sm">
+                <Link href={`/sauna/${booking.locationSlug}`}>
+                  <span>Boek opnieuw</span>
+                  <ArrowRightIcon className="h-3.5 w-3.5" />
+                </Link>
+              </Button>
+            ) : (
+              <Button asChild variant="outline" size="sm">
+                <Link href={`/sauna/${booking.locationSlug}`}>Bekijk locatie</Link>
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -440,70 +639,115 @@ export function BookingStatusView({
       ) : null}
 
       {openStubPayment ? (
-        <Card className="border-bronze bg-bronze-soft/50">
-          <CardHeader>
-            <Badge tone="bronze" className="w-fit">
-              Lokale sandbox-betaling (geen echte betaling)
-            </Badge>
-            <CardTitle className="text-xl sm:text-2xl">
-              Rond je proefbetaling af ({formatEuroCents(openStubPayment.amountCents)})
+        <Card className="min-w-0 overflow-hidden border-bronze/60 bg-surface-elevated">
+          <CardHeader className="border-b border-border bg-bronze-soft/45">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Badge tone="bronze">Lokale sandbox-betaling · geen echte afschrijving</Badge>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-bronze-ink">
+                <LockIcon className="h-3.5 w-3.5" />
+                Mollie Hosted Checkout (simulatie)
+              </span>
+            </div>
+            <CardTitle className="mt-1 text-xl sm:text-2xl">
+              Kies je betaalmethode ({formatEuroCents(openStubPayment.amountCents)})
             </CardTitle>
             <CardDescription>
-              EigenSauna draait lokaal in stub-modus. Kies een betaalmethode en simuleer het
-              resultaat van de Mollie Hosted Checkout.
+              Selecteer hoe je wilt afrekenen en bevestig de proefbetaling om je boeking direct te
+              bevestigen.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: "ideal", label: "iDEAL" },
-                  { id: "bancontact", label: "Bancontact" },
-                  { id: "creditcard", label: "Kaart / Apple Pay" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSimMethod(m.id)}
-                  className={`rounded-md border px-4 py-2 text-xs font-medium transition-colors ${
-                    simMethod === m.id
-                      ? "border-charcoal bg-charcoal text-surface-elevated"
-                      : "border-border-strong bg-surface-elevated text-charcoal"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
+
+          <CardContent className="space-y-5 pt-5">
+            <div
+              className="grid gap-3 sm:grid-cols-3"
+              role="radiogroup"
+              aria-label="Kies betaalmethode"
+            >
+              {SANDBOX_METHODS.map((m, idx) => {
+                const active = simMethod === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    ref={(el) => {
+                      methodRadioRefs.current[idx] = el;
+                    }}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => setSimMethod(m.id)}
+                    onKeyDown={(e) => handleMethodKeyDown(e, idx)}
+                    className={`rounded-xl border p-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+                      active
+                        ? "border-charcoal bg-charcoal text-canvas shadow-sm"
+                        : "border-border-strong bg-canvas text-charcoal hover:border-bronze"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <CreditCardIcon
+                        className={`h-4 w-4 ${active ? "text-bronze-soft" : "text-bronze"}`}
+                      />
+                      {m.recommended ? (
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                            active ? "bg-bronze text-canvas" : "bg-bronze-soft text-bronze-ink"
+                          }`}
+                        >
+                          NL favoriet
+                        </span>
+                      ) : null}
+                    </div>
+                    <p className="mt-2.5 text-sm font-semibold">{m.label}</p>
+                    <p
+                      className={`mt-0.5 text-[11px] ${
+                        active ? "text-surface-muted" : "text-ink-muted"
+                      }`}
+                    >
+                      {m.sublabel}
+                    </p>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <Button
                 type="button"
+                size="lg"
+                variant="charcoal"
                 className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
                 disabled={busyAction !== null}
                 onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "paid")}
               >
-                {busyAction === "paid" ? "Verwerken..." : "Betaal succesvol (sandbox)"}
+                <LockIcon className="h-4 w-4 shrink-0" />
+                <span>
+                  {busyAction === "paid"
+                    ? "Betaling verwerken..."
+                    : `Betaal ${formatEuroCents(openStubPayment.amountCents)} met ${selectedMethodInfo.label}`}
+                </span>
+                {busyAction !== "paid" ? <ArrowRightIcon className="h-4 w-4 shrink-0" /> : null}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full sm:w-auto"
-                disabled={busyAction !== null}
-                onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "canceled")}
-              >
-                Annuleer betaling
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full sm:w-auto"
-                disabled={busyAction !== null}
-                onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "failed")}
-              >
-                Simuleer mislukt
-              </Button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busyAction !== null}
+                  onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "canceled")}
+                >
+                  Annuleer betaling
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busyAction !== null}
+                  onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "failed")}
+                >
+                  Simuleer mislukt
+                </Button>
+              </div>
             </div>
 
             <PaymentTrustReassurance compact />
@@ -512,77 +756,168 @@ export function BookingStatusView({
       ) : null}
 
       {actionMessage && !actionErrorKind ? (
-        <div className="rounded-lg border border-sage/40 bg-sage-soft px-4 py-3 text-sm text-charcoal">
-          {actionMessage}
+        <div
+          role="status"
+          className={`flex items-start gap-2.5 rounded-xl border px-4 py-3.5 text-sm ${
+            actionTone === "sage"
+              ? "border-sage/40 bg-sage-soft text-charcoal"
+              : "border-terracotta-border bg-terracotta-soft text-terracotta"
+          }`}
+        >
+          {actionTone === "sage" ? (
+            <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-sage" />
+          ) : (
+            <AlertCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-terracotta" />
+          )}
+          <span>{actionMessage}</span>
         </div>
       ) : null}
 
       <div className="grid gap-6 md:grid-cols-2">
+        {/* Left: Reservation details & arrival checklist */}
         <Card className="min-w-0">
-          <CardHeader>
+          <CardHeader className="border-b border-border/70 pb-4">
             <CardTitle className="text-xl">Reserveringsdetails</CardTitle>
           </CardHeader>
-          <CardContent>
-            <dl className="space-y-2.5 text-sm">
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">Aankomst</dt>
-                <dd className="text-right font-medium text-charcoal">
-                  {formatAmsterdamDateTime(new Date(booking.guestStartUtc))}
+          <CardContent className="space-y-5 pt-5">
+            <dl className="space-y-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <CalendarIcon className="h-4 w-4 text-bronze" />
+                  Datum
+                </dt>
+                <dd className="text-right font-medium capitalize text-charcoal">
+                  {formatDutchLongDate(startDate)}
                 </dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">Vertrek</dt>
-                <dd className="text-right font-medium text-charcoal">
-                  {formatAmsterdamDateTime(new Date(booking.guestEndUtc))}
+              <div className="flex items-center justify-between gap-3">
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <ClockIcon className="h-4 w-4 text-bronze" />
+                  Tijdslot (NL)
+                </dt>
+                <dd className="type-numeric text-right font-semibold tabular-nums text-charcoal">
+                  {startTimeNl} – {endTimeNl} ({formatDutchDuration(booking.durationMins)})
                 </dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">Duur</dt>
-                <dd className="text-right text-charcoal">{booking.durationMins / 60} uur</dd>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+                  <UsersIcon className="h-4 w-4 text-bronze" />
+                  Gasten
+                </dt>
+                <dd className="text-right font-medium text-charcoal">
+                  {booking.guestCount} {booking.guestCount === 1 ? "persoon" : "personen"} · 100%
+                  privé
+                </dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">Gasten</dt>
-                <dd className="text-right text-charcoal">{booking.guestCount} personen</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">Gast</dt>
-                <dd className="break-words text-right text-charcoal">{booking.customerName}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="shrink-0 text-ink-muted">E-mail</dt>
-                <dd className="break-all text-right text-charcoal">{booking.customerEmail}</dd>
+              <div className="border-t border-border/70 pt-3">
+                <div className="flex justify-between gap-3">
+                  <dt className="shrink-0 text-ink-muted">Naam gast</dt>
+                  <dd className="break-words text-right font-medium text-charcoal">
+                    {booking.customerName}
+                  </dd>
+                </div>
+                <div className="mt-2 flex justify-between gap-3">
+                  <dt className="shrink-0 text-ink-muted">E-mail</dt>
+                  <dd className="break-all text-right text-charcoal">{booking.customerEmail}</dd>
+                </div>
+                {booking.customerPhone ? (
+                  <div className="mt-2 flex justify-between gap-3">
+                    <dt className="shrink-0 text-ink-muted">Telefoon</dt>
+                    <dd className="break-words text-right text-charcoal">
+                      {booking.customerPhone}
+                    </dd>
+                  </div>
+                ) : null}
               </div>
             </dl>
+
+            {booking.cancellationPolicy?.type ? (
+              <div className="space-y-2 rounded-xl border border-border bg-surface/55 p-3.5">
+                <p className="text-xs font-semibold text-charcoal">Annuleringsvoorwaarden</p>
+                <CancellationTimeline
+                  policyType={booking.cancellationPolicy.type}
+                  customPolicy={booking.cancellationPolicy}
+                  compact
+                />
+              </div>
+            ) : null}
+
+            {isConfirmed ? (
+              <div className="rounded-xl border border-border bg-surface/65 p-4 text-xs text-charcoal-soft">
+                <p className="flex items-center gap-1.5 font-semibold text-charcoal">
+                  <ShieldCheckIcon className="h-4 w-4 text-sage" />
+                  Handig voor je bezoek
+                </p>
+                <ul className="mt-2 space-y-1.5 text-ink-muted">
+                  <li>• Kom 5 tot 10 minuten voor aanvang aan voor een rustige ontvangst.</li>
+                  <li>• De suite is volledig privé en vooraf professioneel gereinigd.</li>
+                  <li>• Je ontvangt 24 uur en 2 uur voor aanvang een herinnering per e-mail.</li>
+                </ul>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
+        {/* Right: Mathematically Consistent VAT-Inclusive Receipt, Payments & Invoices */}
         <Card className="min-w-0">
-          <CardHeader>
+          <CardHeader className="border-b border-border/70 pb-4">
             <CardTitle className="text-xl">Betaling &amp; factuur</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4 text-sm">
-            <dl className="space-y-2">
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Totaalprijs (incl. BTW)</dt>
-                <dd className="font-serif text-lg text-charcoal">
-                  {formatEuroCents(booking.totalCents)}
+          <CardContent className="space-y-4 pt-5 text-sm">
+            <dl className="type-numeric space-y-2 text-xs">
+              <div className="flex justify-between text-charcoal-soft">
+                <dt>Privé sauna &amp; gasten (incl. BTW)</dt>
+                <dd className="tabular-nums font-medium text-charcoal">
+                  {formatEuroCents(receipt.suiteAndGuestsInclVatCents)}
                 </dd>
               </div>
-              <div className="flex justify-between text-xs text-ink-muted">
-                <dt>Waarvan BTW (21%)</dt>
-                <dd>{formatEuroCents(booking.vatCents)}</dd>
+              {receipt.extrasCents > 0 ? (
+                <div className="flex justify-between text-charcoal-soft">
+                  <dt>Extra&apos;s (incl. BTW)</dt>
+                  <dd className="tabular-nums font-medium text-charcoal">
+                    {formatEuroCents(receipt.extrasCents)}
+                  </dd>
+                </div>
+              ) : null}
+              {receipt.effectiveDiscountCents > 0 ? (
+                <div className="flex justify-between text-sage">
+                  <dt>Korting</dt>
+                  <dd className="tabular-nums font-medium">
+                    −{formatEuroCents(receipt.effectiveDiscountCents)}
+                  </dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between text-charcoal-soft">
+                <dt>Reserveringskosten</dt>
+                <dd className="font-medium text-sage">Gratis (€ 0,00)</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex items-baseline justify-between border-t border-border pt-2.5 text-sm">
+                <dt className="font-semibold text-charcoal">Totaalprijs (all-in)</dt>
+                <dd className="type-price text-2xl font-normal tabular-nums text-charcoal">
+                  {formatEuroCents(receipt.totalCents)}
+                </dd>
+              </div>
+              <div className="flex justify-between text-[11px] text-ink-muted">
+                <dt>Waarvan netto excl. BTW</dt>
+                <dd className="tabular-nums">{formatEuroCents(receipt.netExclVatCents)}</dd>
+              </div>
+              <div className="flex justify-between text-[11px] text-ink-muted">
+                <dt>Waarvan BTW (21%)</dt>
+                <dd className="tabular-nums">{formatEuroCents(receipt.vatCents)}</dd>
+              </div>
+              <div className="flex justify-between border-t border-border/70 pt-2 text-sm">
                 <dt className="text-ink-muted">Betaald</dt>
-                <dd className="font-medium text-sage">
-                  {formatEuroCents(booking.amountPaidCents)}
+                <dd className="font-semibold tabular-nums text-sage">
+                  {formatEuroCents(effectivePaidCents)}
                 </dd>
               </div>
               {remainingCents > 0 &&
               (booking.status === "PENDING_PAYMENT" || booking.status === "CONFIRMED") ? (
-                <div className="flex justify-between">
+                <div className="flex justify-between text-sm">
                   <dt className="text-ink-muted">Openstaand bedrag</dt>
-                  <dd className="font-medium text-ochre">{formatEuroCents(remainingCents)}</dd>
+                  <dd className="font-semibold tabular-nums text-ochre">
+                    {formatEuroCents(remainingCents)}
+                  </dd>
                 </div>
               ) : null}
             </dl>
@@ -590,27 +925,56 @@ export function BookingStatusView({
             {canStartNewPayment ? (
               <Button
                 type="button"
-                size="sm"
+                size="md"
                 className="w-full"
                 disabled={busyAction !== null}
                 onClick={handleStartRemainingPayment}
               >
-                {busyAction === "retry"
-                  ? "Betaling starten..."
-                  : `Betaal openstaand bedrag (${formatEuroCents(remainingCents)})`}
+                <LockIcon className="h-4 w-4" />
+                <span>
+                  {busyAction === "retry"
+                    ? "Betaling starten..."
+                    : `Betaal openstaand bedrag (${formatEuroCents(remainingCents)})`}
+                </span>
               </Button>
+            ) : null}
+
+            {booking.payments.length > 0 ? (
+              <div className="border-t border-border pt-3">
+                <p className="text-xs font-semibold text-charcoal">Betalingsoverzicht</p>
+                <ul className="mt-2 space-y-1.5 text-xs text-ink-muted">
+                  {booking.payments.map((p) => (
+                    <li
+                      key={p.id}
+                      className="flex items-center justify-between gap-2 rounded-lg bg-surface/60 px-3 py-2"
+                    >
+                      <span>
+                        <strong className="font-medium uppercase text-charcoal">
+                          {p.method ?? p.provider}
+                        </strong>
+                        {p.paidAt ? ` · ${formatAmsterdamDateTime(new Date(p.paidAt))}` : ""}
+                      </span>
+                      <span className="tabular-nums font-medium text-charcoal">
+                        {formatEuroCents(p.amountCents)} ({p.status})
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             ) : null}
 
             {booking.invoices.length > 0 ? (
               <div className="border-t border-border pt-3">
-                <p className="text-xs font-medium text-charcoal">Facturen</p>
+                <p className="text-xs font-semibold text-charcoal">Facturen</p>
                 <ul className="mt-1.5 space-y-1 text-xs text-ink-muted">
                   {booking.invoices.map((inv) => (
                     <li key={inv.id} className="flex justify-between">
                       <span>
                         {inv.invoiceNumber} ({inv.invoiceType})
                       </span>
-                      <span>{formatEuroCents(inv.totalCents)}</span>
+                      <span className="tabular-nums font-medium text-charcoal">
+                        {formatEuroCents(inv.totalCents)}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -619,12 +983,12 @@ export function BookingStatusView({
 
             {booking.refunds.length > 0 ? (
               <div className="border-t border-border pt-3">
-                <p className="text-xs font-medium text-charcoal">Terugbetalingen</p>
+                <p className="text-xs font-semibold text-charcoal">Terugbetalingen</p>
                 <ul className="mt-1.5 space-y-1 text-xs text-ink-muted">
                   {booking.refunds.map((r) => (
                     <li key={r.id} className="flex justify-between">
                       <span>{r.reason}</span>
-                      <span>
+                      <span className="tabular-nums font-medium text-charcoal">
                         {formatEuroCents(r.amountCents)} ({r.status})
                       </span>
                     </li>

@@ -1,6 +1,12 @@
+import type { Metadata } from "next";
 import { BookingStatusView } from "@/components/storefront/booking-status-view";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Betaling & bevestiging",
+  description: "Bekijk de status, betaling en factuur van je EigenSauna reservering.",
+};
 
 export default async function BookingDetailPage({
   params,

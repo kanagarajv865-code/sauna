@@ -290,6 +290,10 @@
       "notesPlaceholder": "e.g. special occasion or arrival question",
       "termsPrefix": "I agree to EigenSauna's terms and the cancellation policy of",
       "termsRequired": "Please confirm that you agree to the terms and cancellation policy to continue.",
+      "nameError": "Enter your full name (at least 2 characters).",
+      "emailError": "Enter a valid email address for your confirmation.",
+      "phoneError": "Enter a valid phone number (at least 8 digits) or leave this field blank.",
+      "validationSummary": "Please check the highlighted fields above to continue.",
       "submitLoading": "Redirecting to secure payment...",
       "submitDeposit": "Pay deposit ({amount})",
       "submitFull": "Pay securely ({amount})",
@@ -304,6 +308,7 @@
     "summary": {
       "badge": "All-in summary",
       "arrival": "Arrival",
+      "timeSlot": "Time slot (CET/CEST)",
       "duration": "Duration",
       "hoursUnit": "{hours} hrs",
       "guests": "Guests",

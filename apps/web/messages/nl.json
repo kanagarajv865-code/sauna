@@ -290,6 +290,10 @@
       "notesPlaceholder": "Bijv. speciale gelegenheid of aankomstvraag",
       "termsPrefix": "Ik ga akkoord met de voorwaarden van EigenSauna en het annuleringsbeleid van",
       "termsRequired": "Vink aan dat je akkoord gaat met de voorwaarden en het annuleringsbeleid om verder te gaan.",
+      "nameError": "Vul je voor- en achternaam in (minimaal 2 tekens).",
+      "emailError": "Vul een geldig e-mailadres in voor je bevestiging.",
+      "phoneError": "Vul een geldig telefoonnummer in (minimaal 8 cijfers) of laat dit veld leeg.",
+      "validationSummary": "Controleer de gemarkeerde velden hierboven om verder te gaan.",
       "submitLoading": "Doorsturen naar beveiligde betaling...",
       "submitDeposit": "Betaal aanbetaling ({amount})",
       "submitFull": "Veilig betalen ({amount})",
@@ -304,6 +308,7 @@
     "summary": {
       "badge": "All-in overzicht",
       "arrival": "Aankomst",
+      "timeSlot": "Tijdslot (NL)",
       "duration": "Duur",
       "hoursUnit": "{hours} uur",
       "guests": "Gasten",
