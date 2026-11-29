@@ -1,14 +1,23 @@
-import { getTranslations } from "next-intl/server";
+import { hasLocale } from "next-intl";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { isAdminRole } from "@privesauna/shared";
+import { routing } from "@/i18n/routing";
 import { SiteHeader } from "@/components/storefront/site-header";
 import { SiteFooter } from "@/components/storefront/site-footer";
 import { getServerAuthPrincipal } from "@/lib/rbac";
 
 export default async function StorefrontLayout({
   children,
+  params,
 }: {
   children: React.ReactNode;
+  params: Promise<{ locale: string }>;
 }) {
+  const { locale } = await params;
+  if (hasLocale(routing.locales, locale)) {
+    setRequestLocale(locale);
+  }
+
   const [brand, nav, home, footer, principal] = await Promise.all([
     getTranslations("brand"),
     getTranslations("nav"),

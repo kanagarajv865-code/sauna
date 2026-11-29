@@ -7,9 +7,24 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: "*",
-        allow: ["/", "/nl", "/en", "/de", "/nl/sauna/", "/nl/regio/", "/nl/cadeaubon"],
+        allow: [
+          "/",
+          "/sauna/",
+          "/regio/",
+          "/cadeaubon",
+          "/hoe-werkt-het",
+          "/partner-worden",
+          "/en",
+          "/de",
+        ],
         disallow: [
           "/api/",
+          "/admin",
+          "/partner",
+          "/account",
+          "/boeken/",
+          "/boekingen/",
+          "/inloggen",
           "/*/admin",
           "/*/partner",
           "/*/account",

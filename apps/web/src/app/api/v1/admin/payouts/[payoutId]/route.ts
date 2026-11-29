@@ -5,6 +5,7 @@ import {
   sendTransactionalNotification,
 } from "@privesauna/notifications";
 import { ADMIN_FINANCE_ROLES, ApiError, parseEnv } from "@privesauna/shared";
+import { buildLocalizedUrl } from "@/i18n/urls";
 import { assertAdminRouteAccess, getServerAuthPrincipal, runApiHandler } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -131,7 +132,7 @@ export async function PATCH(
               .slice(0, 10)}`,
             netCents: payout.netCents,
             sepaReference: sepaRef,
-            actionUrl: `${appUrl}/${partnerLocale}/partner/financien`,
+            actionUrl: buildLocalizedUrl(appUrl, partnerLocale, "/partner/financien"),
           },
         }).catch((error) => {
           console.error("[notifications] payout statement notification failed", {

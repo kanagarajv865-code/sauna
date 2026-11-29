@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { formatEuroCents } from "@privesauna/shared";
 import { Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from "@privesauna/ui";
 import {
@@ -15,10 +15,10 @@ import { ApiErrorState, VoucherNotFoundState } from "./states";
 const PRESET_AMOUNTS = [5000, 10000, 15000, 20000];
 
 export function GiftVoucherClient() {
+  const locale = useLocale();
   const tLoading = useTranslations("states.loading");
   const purchaseSectionRef = useRef<HTMLDivElement | null>(null);
   const lookupInputRef = useRef<HTMLInputElement | null>(null);
-
   const [amountCents, setAmountCents] = useState(10000);
   const [purchaserName, setPurchaserName] = useState("");
   const [purchaserEmail, setPurchaserEmail] = useState("");
@@ -213,7 +213,7 @@ export function GiftVoucherClient() {
       const res = await fetch("/api/v1/newsletter", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: newsletterEmail, locale: "nl", source: "cadeaubon" }),
+        body: JSON.stringify({ email: newsletterEmail, locale, source: "cadeaubon" }),
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {

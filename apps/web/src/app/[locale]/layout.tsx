@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
-import { getMessages, setRequestLocale } from "next-intl/server";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { parseEnv } from "@privesauna/shared";
 import { ConsentBanner } from "@/components/consent/consent-banner";
 import { routing } from "@/i18n/routing";
+import { buildLocaleAlternates, buildLocalizedUrl, resolveAppLocale } from "@/i18n/urls";
 import "@fontsource-variable/fraunces/full.css";
 import "@fontsource-variable/fraunces/full-italic.css";
 import "@fontsource-variable/plus-jakarta-sans";
@@ -19,11 +20,28 @@ import "../globals.css";
 // rendering ensures Next.js attaches the matching nonce to all <script> tags.
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "EigenSauna — De beste privé sauna voor de beste prijs",
-  description:
-    "De beste privé sauna voor de beste prijs, eenvoudig online geboekt. Live suite-beschikbaarheid en transparante all-in prijzen.",
-};
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string }>;
+}): Promise<Metadata> {
+  const { locale: rawLocale } = await params;
+  const locale = resolveAppLocale(rawLocale);
+  const [brand, home] = await Promise.all([
+    getTranslations({ locale, namespace: "brand" }),
+    getTranslations({ locale, namespace: "home" }),
+  ]);
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+
+  return {
+    title: `${brand("name")} — ${brand("tagline")}`,
+    description: home("heroSubtitle"),
+    alternates: {
+      canonical: buildLocalizedUrl(baseUrl, locale, "/"),
+      languages: buildLocaleAlternates(baseUrl, "/"),
+    },
+  };
+}
 
 export default async function LocaleLayout({
   children,
@@ -40,13 +58,13 @@ export default async function LocaleLayout({
   // Reading request headers guarantees dynamic nonce propagation on every page.
   await headers();
   setRequestLocale(locale);
-  const messages = await getMessages();
+  const messages = await getMessages({ locale });
   const analyticsProvider = parseEnv().ANALYTICS_PROVIDER;
 
   return (
     <html lang={locale}>
       <body className="min-h-screen bg-canvas text-charcoal antialiased">
-        <NextIntlClientProvider messages={messages}>
+        <NextIntlClientProvider locale={locale} messages={messages}>
           {children}
           <ConsentBanner analyticsProvider={analyticsProvider} />
         </NextIntlClientProvider>

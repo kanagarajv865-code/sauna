@@ -198,7 +198,7 @@ export async function processCalendarOutboxJob(input: {
       durationMins: booking.durationMins,
       guestStartUtc: booking.guestStartUtc,
       guestEndUtc: booking.guestEndUtc,
-      dashboardUrl: `${baseUrl}/nl/partner?booking=${booking.bookingNumber}`,
+      dashboardUrl: `${baseUrl}/partner?booking=${booking.bookingNumber}`,
       environment: env.NODE_ENV,
     };
     const payloadHash = computePayloadHash(outboundPayload);
