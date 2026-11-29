@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, it } from "vitest";
-import { prisma } from "@privesauna/db";
+import crypto from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createPrismaClient } from "@privesauna/db";
 import {
   ConsoleEmailAdapter,
   sendTransactionalNotification,
@@ -7,9 +8,57 @@ import {
 } from "@privesauna/notifications";
 import { assertAdminAccess } from "@privesauna/shared";
 
-const tag = `p8_${Date.now()}`;
+const dbUrl =
+  process.env.TEST_DATABASE_URL ??
+  process.env.DATABASE_URL ??
+  "postgresql://privesauna:privesauna@localhost:5432/privesauna_test?schema=public";
+
+const prisma = createPrismaClient(dbUrl);
+const runId = crypto.randomBytes(4).toString("hex");
+const tag = `p8_${runId}`;
+const ids = {
+  org: `p8_org_${runId}`,
+  loc: `p8_loc_${runId}`,
+  suite: `p8_suite_${runId}`,
+};
 const createdBookingIds: string[] = [];
 const createdNotificationKeys: string[] = [];
+
+beforeAll(async () => {
+  await prisma.partnerOrganization.create({
+    data: {
+      id: ids.org,
+      slug: `p8-org-${runId}`,
+      legalName: "Phase 8 Test Partner B.V.",
+      tradeName: "Phase 8 Wellness",
+      status: "ACTIVE",
+    },
+  });
+
+  await prisma.location.create({
+    data: {
+      id: ids.loc,
+      partnerOrgId: ids.org,
+      slug: `p8-loc-${runId}`,
+      name: "Phase 8 Test Locatie",
+      addressLine1: "Notificatieweg 8",
+      postcode: "3511 BB",
+      city: "Utrecht",
+      status: "ACTIVE",
+    },
+  });
+
+  await prisma.suite.create({
+    data: {
+      id: ids.suite,
+      locationId: ids.loc,
+      slug: `p8-suite-${runId}`,
+      name: "Phase 8 Test Suite",
+      basePriceCents: 12000,
+      status: "ACTIVE",
+    },
+  });
+});
 
 afterAll(async () => {
   await prisma.notificationLog.deleteMany({
@@ -23,6 +72,10 @@ afterAll(async () => {
   if (createdBookingIds.length > 0) {
     await prisma.booking.deleteMany({ where: { id: { in: createdBookingIds } } });
   }
+  await prisma.suite.deleteMany({ where: { id: ids.suite } });
+  await prisma.location.deleteMany({ where: { id: ids.loc } });
+  await prisma.partnerOrganization.deleteMany({ where: { id: ids.org } });
+  await prisma.$disconnect();
 });
 
 describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
@@ -59,6 +112,7 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
       recipientEmail: "partner-test@eigensauna.local",
       recipientName: "Test Partner",
       payload: { locationName: "Veluwe Test Sauna" },
+      client: prisma,
       adapter,
     });
     expect(first.deduplicated).toBe(false);
@@ -73,6 +127,7 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
       recipientEmail: "partner-test@eigensauna.local",
       recipientName: "Test Partner",
       payload: { locationName: "Veluwe Test Sauna" },
+      client: prisma,
       adapter,
     });
     expect(second.deduplicated).toBe(true);
@@ -81,17 +136,14 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
   });
 
   it("sweeps 24h reminders, 2h reminders, and post-visit review invites idempotently", async () => {
-    const suite = await prisma.suite.findFirstOrThrow({
-      include: { location: true },
-    });
     const now = new Date("2027-03-10T10:00:00Z");
 
     const b24 = await prisma.booking.create({
       data: {
         bookingNumber: `ES-24H-${tag}`,
-        suiteId: suite.id,
-        locationId: suite.locationId,
-        partnerOrgId: suite.location.partnerOrgId,
+        suiteId: ids.suite,
+        locationId: ids.loc,
+        partnerOrgId: ids.org,
         customerName: "Gast 24h",
         customerEmail: `gast24-${tag}@eigensauna.local`,
         status: "CONFIRMED",
@@ -111,9 +163,9 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
     const b2 = await prisma.booking.create({
       data: {
         bookingNumber: `ES-2H-${tag}`,
-        suiteId: suite.id,
-        locationId: suite.locationId,
-        partnerOrgId: suite.location.partnerOrgId,
+        suiteId: ids.suite,
+        locationId: ids.loc,
+        partnerOrgId: ids.org,
         customerName: "Gast 2h",
         customerEmail: `gast2-${tag}@eigensauna.local`,
         status: "CONFIRMED",
@@ -133,9 +185,9 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
     const bRev = await prisma.booking.create({
       data: {
         bookingNumber: `ES-REV-${tag}`,
-        suiteId: suite.id,
-        locationId: suite.locationId,
-        partnerOrgId: suite.location.partnerOrgId,
+        suiteId: ids.suite,
+        locationId: ids.loc,
+        partnerOrgId: ids.org,
         customerName: "Gast Review",
         customerEmail: `gastrev-${tag}@eigensauna.local`,
         status: "COMPLETED",
@@ -155,13 +207,13 @@ describe("Phase 8: Admin RBAC & Idempotent Notification Sweep", () => {
     createdBookingIds.push(b24.id, b2.id, bRev.id);
 
     const adapter = new ConsoleEmailAdapter();
-    const firstSweep = await sweepDueNotifications({ now, adapter });
+    const firstSweep = await sweepDueNotifications({ now, client: prisma, adapter });
     expect(firstSweep.reminders24hSent).toBeGreaterThanOrEqual(1);
     expect(firstSweep.reminders2hSent).toBeGreaterThanOrEqual(1);
     expect(firstSweep.reviewInvitesSent).toBeGreaterThanOrEqual(1);
 
     // Second sweep at the same timestamp must send zero duplicates
-    const secondSweep = await sweepDueNotifications({ now, adapter });
+    const secondSweep = await sweepDueNotifications({ now, client: prisma, adapter });
     expect(secondSweep.reminders24hSent).toBe(0);
     expect(secondSweep.reminders2hSent).toBe(0);
     expect(secondSweep.reviewInvitesSent).toBe(0);
