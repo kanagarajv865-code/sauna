@@ -3,6 +3,7 @@
 import * as React from "react";
 import { isSafeMediaImageUrl } from "@privesauna/shared";
 import type { VenueVisualVariant } from "@/lib/suite-detail-helpers";
+import { sanitizeImageUrl } from "@/lib/suite-detail";
 
 const PALETTES = [
   { bg: "#ede4d6", stone: "#ded1be", wood: "#c4a784", accent: "#9a7448", water: "#5c7567", shadow: "#2d2924" },
@@ -31,8 +32,9 @@ function sanitizeId(raw: string): string {
 }
 
 /**
- * Quiet-luxury architectural spa artwork used when a venue has no uploaded photo yet.
- * Warm travertine, vertical cedar slats, calm water reflection, and whisper-quiet steam drift.
+ * Quiet-luxury architectural spa artwork used when a venue has no uploaded photo yet
+ * or when an uploaded image fails to load. Warm travertine, vertical cedar slats,
+ * calm water reflection, and whisper-quiet steam drift.
  * Uses React.useId() for collision-free SVG gradient IDs across repeated venue renders.
  */
 export function VenueVisual({
@@ -53,16 +55,14 @@ export function VenueVisual({
   className?: string;
 }) {
   const reactId = React.useId();
-  const [imgFailed, setImgFailed] = React.useState(false);
+  const sanitized = sanitizeImageUrl(imageUrl);
+  const safeUrl = sanitized && isSafeMediaImageUrl(sanitized) ? sanitized : null;
+  const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
 
-  React.useEffect(() => {
-    setImgFailed(false);
-  }, [imageUrl]);
-
-  if (imageUrl && !imgFailed && isSafeMediaImageUrl(imageUrl)) {
+  if (safeUrl && failedUrl !== safeUrl) {
     return (
       <img
-        src={imageUrl}
+        src={safeUrl}
         alt={label}
         sizes={sizes}
         className={`${className} object-cover`}
@@ -70,7 +70,7 @@ export function VenueVisual({
         decoding="async"
         fetchPriority={priority ? "high" : undefined}
         referrerPolicy="no-referrer"
-        onError={() => setImgFailed(true)}
+        onError={() => setFailedUrl(safeUrl)}
       />
     );
   }

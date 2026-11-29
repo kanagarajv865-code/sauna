@@ -12,6 +12,7 @@ import {
   resolveInitialSuiteSelection,
   type VenueVisualVariant,
 } from "@/lib/suite-detail-helpers";
+import { getSuiteMinPriceCents } from "@/lib/suite-detail";
 import { SuiteBookingWidget } from "./suite-booking-widget";
 import { VenueVisual } from "./venue-visual";
 import {
@@ -79,6 +80,7 @@ export function SuiteDetailWorkspace({
   defaultDate,
   minDate,
   policy,
+  initialSuiteId,
   defaultGuests,
   defaultDurationMins,
 }: {
@@ -86,13 +88,18 @@ export function SuiteDetailWorkspace({
   defaultDate: string;
   minDate: string;
   policy: { title: string; summary: string };
-  defaultGuests?: number;
-  defaultDurationMins?: number;
+  initialSuiteId?: string | undefined;
+  defaultGuests?: number | undefined;
+  defaultDurationMins?: number | undefined;
 }) {
-  const initialSuite = resolveInitialSuiteSelection(location.suites, {
-    defaultGuests,
-    defaultDurationMins,
-  });
+  const initialSuite =
+    (initialSuiteId
+      ? location.suites.find((s) => s.id === initialSuiteId)
+      : undefined) ??
+    resolveInitialSuiteSelection(location.suites, {
+      ...(defaultGuests !== undefined ? { defaultGuests } : {}),
+      ...(defaultDurationMins !== undefined ? { defaultDurationMins } : {}),
+    });
   const [selectedSuiteId, setSelectedSuiteId] = React.useState<string>(
     initialSuite?.id ?? "",
   );
@@ -614,6 +621,7 @@ export function SuiteDetailWorkspace({
             location={location}
             defaultDate={defaultDate}
             minDate={minDate}
+            defaultSuiteId={initialSuiteId}
             selectedSuiteId={selectedSuite?.id}
             onSelectSuite={setSelectedSuiteId}
             defaultGuests={defaultGuests}
@@ -629,7 +637,7 @@ export function SuiteDetailWorkspace({
             <div className="min-w-0">
               <p className="truncate text-xs text-ink-muted">{selectedSuite.name}</p>
               <p className="font-serif text-lg leading-tight text-charcoal">
-                Vanaf {formatEuroCents(selectedSuite.basePriceCents)}{" "}
+                Vanaf {formatEuroCents(getSuiteMinPriceCents(selectedSuite))}{" "}
                 <span className="font-sans text-[11px] text-ink-muted">all-in</span>
               </p>
             </div>

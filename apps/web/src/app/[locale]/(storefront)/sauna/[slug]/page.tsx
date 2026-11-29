@@ -23,8 +23,24 @@ import {
   buildLocalBusinessJsonLd,
 } from "@/lib/seo";
 import { buildGallerySlides } from "@/lib/suite-detail-helpers";
+import {
+  getLocationMinPriceSummary,
+  parseRequestedBookingDate,
+} from "@/lib/suite-detail";
 
 export const dynamic = "force-dynamic";
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  if (Array.isArray(value)) return value[0];
+  return value;
+}
+
+function parsePositiveInt(value: string | string[] | undefined): number | undefined {
+  const raw = firstParam(value);
+  if (!raw) return undefined;
+  const num = Number(raw);
+  return Number.isInteger(num) && num > 0 ? num : undefined;
+}
 
 export async function generateMetadata({
   params,
@@ -68,10 +84,10 @@ export default async function LocationDetailPage({
   }
 
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
-  const minPriceCents = location.suites
-    .flatMap((s) => s.durationOptions.map((d) => d.priceCents))
-    .reduce<number | null>((min, p) => (min === null || p < min ? p : min), null);
-
+  const minPriceSummary = getLocationMinPriceSummary(location);
+  const policy =
+    CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
+    CANCELLATION_POLICY_SUMMARY.MODERATE!;
   const localBusinessJsonLd = buildLocalBusinessJsonLd({
     baseUrl,
     locale,
@@ -85,7 +101,7 @@ export default async function LocationDetailPage({
     longitude: location.longitude,
     ratingAvg: location.ratingAvg,
     reviewCount: location.reviewCount,
-    minPriceCents,
+    minPriceCents: minPriceSummary?.priceCents ?? null,
   });
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
@@ -103,22 +119,20 @@ export default async function LocationDetailPage({
 
   const today = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const tomorrow = utcToLocalDateString(new Date(Date.now() + 86_400_000), EUROPE_AMSTERDAM_TZ);
-  const requestedDate =
-    typeof sp.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(sp.date)
-      ? sp.date
-      : tomorrow;
-  const rawGuests = typeof sp.guests === "string" ? Number(sp.guests) : NaN;
+  const requestedDate = parseRequestedBookingDate(sp.date, today, tomorrow);
+
+  const requestedSuiteSlug = firstParam(sp.suite)?.trim();
+  const initialSuite = requestedSuiteSlug
+    ? location.suites.find((s) => s.slug === requestedSuiteSlug || s.id === requestedSuiteSlug)
+    : undefined;
+  const rawGuests = parsePositiveInt(sp.guests);
   const requestedGuests =
-    Number.isInteger(rawGuests) && rawGuests >= 1 && rawGuests <= 24 ? rawGuests : undefined;
-  const rawDuration = typeof sp.duration_mins === "string" ? Number(sp.duration_mins) : NaN;
+    rawGuests !== undefined && rawGuests >= 1 && rawGuests <= 24 ? rawGuests : undefined;
+  const rawDuration = parsePositiveInt(sp.duration_mins);
   const requestedDurationMins =
-    Number.isInteger(rawDuration) && rawDuration >= 30 && rawDuration <= 1440
+    rawDuration !== undefined && rawDuration >= 30 && rawDuration <= 1440
       ? rawDuration
       : undefined;
-
-  const policy =
-    CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
-    CANCELLATION_POLICY_SUMMARY.MODERATE!;
 
   const tGallery = await getTranslations("gallery");
   const gallerySlides = buildGallerySlides(location, {
@@ -216,14 +230,18 @@ export default async function LocationDetailPage({
                 {location.addressLine1}, {location.postcode} {location.city}
                 {location.province ? ` (${location.province})` : ""}
               </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Vanaf{" "}
-                <strong className="font-semibold text-charcoal">
-                  {formatEuroCents(location.minPriceCents)}
-                </strong>{" "}
-                all-in incl. BTW
-              </span>
+              {minPriceSummary ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    Vanaf{" "}
+                    <strong className="font-semibold text-charcoal">
+                      {formatEuroCents(minPriceSummary.priceCents)}
+                    </strong>{" "}
+                    all-in incl. BTW
+                  </span>
+                </>
+              ) : null}
             </p>
           </div>
 
@@ -273,6 +291,7 @@ export default async function LocationDetailPage({
         defaultDate={requestedDate}
         minDate={today}
         policy={policy}
+        initialSuiteId={initialSuite?.id}
         defaultGuests={requestedGuests}
         defaultDurationMins={requestedDurationMins}
       />

@@ -166,7 +166,9 @@ export function buildLocalBusinessJsonLd(input: {
     url: `${input.baseUrl}/${input.locale}/sauna/${input.slug}`,
     description: input.description,
     priceRange:
-      input.minPriceCents !== null ? `€${Math.round(input.minPriceCents / 100)}+` : "€€",
+      input.minPriceCents !== null && input.minPriceCents > 0
+        ? `€${Math.round(input.minPriceCents / 100)}+`
+        : "€€",
     address: {
       "@type": "PostalAddress",
       streetAddress: input.addressLine1,

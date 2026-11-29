@@ -14,6 +14,7 @@ import {
   type PublicLocationCard,
   type PublicLocationDetail,
 } from "./storefront-shared";
+import { dedupeFacilities, parseFaqsJson, parseGalleryJson } from "./suite-detail";
 
 export {
   CANCELLATION_POLICY_SUMMARY,
@@ -28,10 +29,6 @@ export {
   type PublicLocationCard,
   type PublicLocationDetail,
 };
-
-function parseJsonArray<T>(raw: unknown): T[] {
-  return Array.isArray(raw) ? (raw as T[]) : [];
-}
 
 export async function searchPublicLocations(
   filters: LocationSearchFilters = {},
@@ -328,7 +325,7 @@ export async function getPublicLocationBySlug(
     directions: loc.directions,
     timezone: loc.timezone,
     coverImageUrl: loc.coverImageUrl,
-    facilities: loc.facilities,
+    facilities: dedupeFacilities(loc.facilities),
     cancellationPolicyType: loc.cancellationPolicyType,
     depositBps: loc.depositBps,
     featuredRank: loc.featuredRank,
@@ -349,14 +346,14 @@ export async function getPublicLocationBySlug(
     earliestSlotTime: null,
     previewSlots: [],
     distanceKm: null,
-    gallery: parseJsonArray<{ url: string; alt: string }>(loc.galleryJson),
-    faqs: parseJsonArray<{ question: string; answer: string }>(loc.faqsJson),
+    gallery: parseGalleryJson(loc.galleryJson),
+    faqs: parseFaqsJson(loc.faqsJson),
     suites: loc.suites.map((s) => ({
       id: s.id,
       slug: s.slug,
       name: s.name,
       description: s.description,
-      facilities: s.facilities,
+      facilities: dedupeFacilities(s.facilities),
       coverImageUrl: s.coverImageUrl,
       minGuests: s.minGuests,
       maxGuests: s.maxGuests,
