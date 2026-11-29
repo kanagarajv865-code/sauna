@@ -93,11 +93,11 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
     return (
       <Card className="mx-auto max-w-lg">
         <CardHeader>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle>{t("signedInAs")}</CardTitle>
             <Badge tone="bronze">{initialPrincipal.platformRole}</Badge>
           </div>
-          <CardDescription>
+          <CardDescription className="break-all">
             {initialPrincipal.name} · {initialPrincipal.email}
           </CardDescription>
         </CardHeader>
@@ -111,7 +111,7 @@ export function AuthPanel({ initialPrincipal }: AuthPanelProps) {
             ) : (
               <ul className="mt-2 space-y-1.5">
                 {initialPrincipal.partnerMemberships.map((m) => (
-                  <li key={m.partnerOrgId} className="flex items-center justify-between">
+                  <li key={m.partnerOrgId} className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium text-charcoal">{m.partnerOrgTradeName}</span>
                     <Badge tone="sand">{m.role}</Badge>
                   </li>

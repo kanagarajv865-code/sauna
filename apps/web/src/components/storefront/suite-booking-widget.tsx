@@ -482,12 +482,12 @@ export function SuiteBookingWidget({
     >
       {/* Editorial Concierge Price Header */}
       <CardHeader className="border-b border-border/80 bg-gradient-to-b from-surface/75 to-surface-elevated pb-5 pt-6">
-        <div className="flex items-start justify-between gap-3">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-2.5">
+          <div className="min-w-0">
             <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-bronze-ink">
               Live reserveren
             </p>
-            <div className="mt-1 flex items-baseline gap-2">
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span className="type-price font-serif text-3xl tracking-tight text-charcoal">
                 {formatEuroCents(displayHeadlineCents)}
               </span>
@@ -496,7 +496,7 @@ export function SuiteBookingWidget({
               </span>
             </div>
           </div>
-          <Badge tone="sage" className="gap-1.5 py-1">
+          <Badge tone="sage" className="shrink-0 gap-1.5 whitespace-nowrap py-1">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--ps-sage)]" />
             Direct bevestigd
           </Badge>
@@ -910,7 +910,7 @@ export function SuiteBookingWidget({
                 </span>
               </div>
             ) : null}
-            <div className="flex items-baseline justify-between border-t border-dashed border-border-strong/70 pt-3">
+            <div className="flex items-baseline justify-between gap-3 border-t border-dashed border-border-strong/70 pt-3">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.1em] text-charcoal">
                   Totaalprijs all-in
@@ -920,7 +920,7 @@ export function SuiteBookingWidget({
                   {quoteSyncing ? " Prijs controleren..." : ""}
                 </p>
               </div>
-              <span className="type-price text-2xl font-normal tracking-tight text-charcoal tabular-nums">
+              <span className="type-price shrink-0 text-2xl font-normal tracking-tight text-charcoal tabular-nums">
                 {formatEuroCents(activeQuote.totalCents)}
               </span>
             </div>
@@ -954,7 +954,7 @@ export function SuiteBookingWidget({
             type="button"
             size="lg"
             variant="charcoal"
-            className="h-12 w-full rounded-xl text-sm tracking-wide shadow-sm"
+            className="h-auto min-h-12 w-full whitespace-normal rounded-xl px-4 py-2.5 text-center text-sm leading-snug tracking-wide shadow-sm"
             disabled={!selectedSlot || submitting}
             onClick={handleReserveHold}
           >

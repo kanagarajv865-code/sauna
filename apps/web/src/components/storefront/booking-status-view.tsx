@@ -333,7 +333,7 @@ export function BookingStatusView({
       });
 
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      <div className="mx-auto max-w-2xl px-4 py-10 sm:px-6 sm:py-12">
         <CheckoutStepHeader currentStep={3} />
         <CheckoutErrorRecovery
           error={fallbackError}
@@ -393,19 +393,19 @@ export function BookingStatusView({
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-10 sm:px-6">
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6 sm:py-10">
       <CheckoutStepHeader currentStep={3} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
+        <div className="min-w-0">
           <Badge tone={badge.tone}>{badge.label}</Badge>
-          <h1 className="mt-2 font-serif text-3xl text-charcoal">
+          <h1 className="mt-2 break-words font-serif text-2xl text-charcoal sm:text-3xl">
             Boeking {booking.bookingNumber}
           </h1>
           <p className="text-sm text-ink-muted">
             {booking.locationName} · {booking.suiteName} ({booking.locationCity})
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button asChild variant="outline" size="sm">
             <Link href="/account">Mijn boekingen</Link>
           </Button>
@@ -441,7 +441,7 @@ export function BookingStatusView({
             <Badge tone="bronze" className="w-fit">
               Lokale sandbox-betaling (geen echte betaling)
             </Badge>
-            <CardTitle className="text-2xl">
+            <CardTitle className="text-xl sm:text-2xl">
               Rond je proefbetaling af ({formatEuroCents(openStubPayment.amountCents)})
             </CardTitle>
             <CardDescription>
@@ -473,9 +473,10 @@ export function BookingStatusView({
               ))}
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3">
               <Button
                 type="button"
+                className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto"
                 disabled={busyAction !== null}
                 onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "paid")}
               >
@@ -484,6 +485,7 @@ export function BookingStatusView({
               <Button
                 type="button"
                 variant="outline"
+                className="w-full sm:w-auto"
                 disabled={busyAction !== null}
                 onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "canceled")}
               >
@@ -492,6 +494,7 @@ export function BookingStatusView({
               <Button
                 type="button"
                 variant="outline"
+                className="w-full sm:w-auto"
                 disabled={busyAction !== null}
                 onClick={() => handleStubSimulate(openStubPayment.externalPaymentId, "failed")}
               >
@@ -511,45 +514,45 @@ export function BookingStatusView({
       ) : null}
 
       <div className="grid gap-6 md:grid-cols-2">
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="text-xl">Reserveringsdetails</CardTitle>
           </CardHeader>
           <CardContent>
             <dl className="space-y-2.5 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Aankomst</dt>
-                <dd className="font-medium text-charcoal">
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">Aankomst</dt>
+                <dd className="text-right font-medium text-charcoal">
                   {formatAmsterdamDateTime(new Date(booking.guestStartUtc))}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Vertrek</dt>
-                <dd className="font-medium text-charcoal">
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">Vertrek</dt>
+                <dd className="text-right font-medium text-charcoal">
                   {formatAmsterdamDateTime(new Date(booking.guestEndUtc))}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Duur</dt>
-                <dd className="text-charcoal">{booking.durationMins / 60} uur</dd>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">Duur</dt>
+                <dd className="text-right text-charcoal">{booking.durationMins / 60} uur</dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Gasten</dt>
-                <dd className="text-charcoal">{booking.guestCount} personen</dd>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">Gasten</dt>
+                <dd className="text-right text-charcoal">{booking.guestCount} personen</dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">Gast</dt>
-                <dd className="text-charcoal">{booking.customerName}</dd>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">Gast</dt>
+                <dd className="break-words text-right text-charcoal">{booking.customerName}</dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-muted">E-mail</dt>
-                <dd className="text-charcoal">{booking.customerEmail}</dd>
+              <div className="flex justify-between gap-3">
+                <dt className="shrink-0 text-ink-muted">E-mail</dt>
+                <dd className="break-all text-right text-charcoal">{booking.customerEmail}</dd>
               </div>
             </dl>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="text-xl">Betaling &amp; factuur</CardTitle>
           </CardHeader>

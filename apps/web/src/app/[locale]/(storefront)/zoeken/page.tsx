@@ -1,3 +1,4 @@
+import { getTranslations } from "next-intl/server";
 import { EUROPE_AMSTERDAM_TZ, utcToLocalDateString } from "@privesauna/shared";
 import {
   SearchExplorer,
@@ -43,19 +44,22 @@ export default async function SearchPage({
   const guestsNum = guests ? Number(guests) : undefined;
   const maxPriceCentsNum = maxPriceCentsStr ? Number(maxPriceCentsStr) : undefined;
 
-  const result = await searchPublicLocations({
-    ...(q ? { q } : {}),
-    ...(city ? { city } : {}),
-    ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}),
-    ...(durationNum && Number.isInteger(durationNum) ? { durationMins: durationNum } : {}),
-    ...(guestsNum && Number.isInteger(guestsNum) ? { guests: guestsNum } : {}),
-    ...(maxPriceCentsNum && Number.isInteger(maxPriceCentsNum)
-      ? { maxPriceCents: maxPriceCentsNum }
-      : {}),
-    ...(facilities.length > 0 ? { facilities } : {}),
-    ...(availableToday ? { availableToday: true } : {}),
-    sort,
-  });
+  const [result, searchT] = await Promise.all([
+    searchPublicLocations({
+      ...(q ? { q } : {}),
+      ...(city ? { city } : {}),
+      ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}),
+      ...(durationNum && Number.isInteger(durationNum) ? { durationMins: durationNum } : {}),
+      ...(guestsNum && Number.isInteger(guestsNum) ? { guests: guestsNum } : {}),
+      ...(maxPriceCentsNum && Number.isInteger(maxPriceCentsNum)
+        ? { maxPriceCents: maxPriceCentsNum }
+        : {}),
+      ...(facilities.length > 0 ? { facilities } : {}),
+      ...(availableToday ? { availableToday: true } : {}),
+      sort,
+    }),
+    getTranslations("search"),
+  ]);
 
   const todayAmsterdam = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
 
@@ -80,6 +84,17 @@ export default async function SearchPage({
       initialEffectiveDate={result.effectiveDate}
       initialFilters={initialFilters}
       todayAmsterdam={todayAmsterdam}
+      filterLabels={{
+        filters: searchT("filters"),
+        hideFilters: searchT("hideFilters"),
+        filtersPanelAria: searchT("filtersPanelAria"),
+        facilitiesFilterAria: searchT("facilitiesFilterAria"),
+        sortResultsAria: searchT("sortResultsAria"),
+        viewModeAria: searchT("viewModeAria"),
+        closeFilters: searchT("closeFilters"),
+        clearAll: searchT("clearAll"),
+        applyFilters: searchT("applyFilters"),
+      }}
     />
   );
 }

@@ -18,10 +18,22 @@
     "signOut": "Abmelden",
     "skipToContent": "Zum Hauptinhalt springen",
     "mainNavAria": "Hauptnavigation",
+    "mobileNavAria": "Mobile Navigation",
     "openMenu": "Menü öffnen",
     "closeMenu": "Menü schließen",
     "languageLabel": "Sprache wählen",
     "workspacesLabel": "Portale"
+  },
+  "search": {
+    "filters": "Filter",
+    "hideFilters": "Filter ausblenden",
+    "filtersPanelAria": "Suchfilter",
+    "facilitiesFilterAria": "Nach Ausstattung filtern",
+    "sortResultsAria": "Ergebnisse sortieren",
+    "viewModeAria": "Ansicht",
+    "closeFilters": "Filter schließen",
+    "clearAll": "Zurücksetzen",
+    "applyFilters": "Filter anwenden"
   },
   "footer": {
     "trustLive": "Live-Suite-Verfügbarkeit ohne Doppelbuchungen",
