@@ -38,9 +38,23 @@ export class ConsoleEmailAdapter implements EmailProviderAdapter {
 
   async send(message: TransactionalEmailMessage): Promise<EmailSendResult> {
     this.sent.push(message);
+    const messageId = `console_${Date.now()}_${this.sent.length}`;
+    if (process.env.DEMO_MODE === "true" || process.env.DEMO_MODE === "1") {
+      console.info(
+        JSON.stringify({
+          ts: new Date().toISOString(),
+          service: "eigensauna-demo-email",
+          messageId,
+          to: message.to,
+          subject: message.subject,
+          templateId: message.templateId ?? null,
+          suppressed: true,
+        }),
+      );
+    }
     return {
       provider: "console",
-      messageId: `console_${Date.now()}_${this.sent.length}`,
+      messageId,
       suppressed: true,
     };
   }

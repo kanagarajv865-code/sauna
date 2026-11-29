@@ -20,8 +20,19 @@ export const DEFAULT_BOOKING_POLICY = {
   calendarStalenessThresholdMins: 30,
 } as const;
 
+const DemoModeSchema = z
+  .union([z.boolean(), z.string()])
+  .optional()
+  .transform((value) => {
+    if (typeof value === "boolean") return value;
+    if (!value) return false;
+    const normalized = value.trim().toLowerCase();
+    return normalized === "true" || normalized === "1" || normalized === "yes";
+  });
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DEMO_MODE: DemoModeSchema,
   NEXT_PUBLIC_APP_URL: z.string().url().default("http://localhost:3000"),
   BETTER_AUTH_URL: z.string().url().default("http://localhost:3000"),
   BETTER_AUTH_SECRET: z
@@ -96,11 +107,25 @@ export function parseEnv(raw: Record<string, string | undefined> = process.env):
   for (const [key, value] of Object.entries(raw)) {
     normalized[key] = value === "" ? undefined : value;
   }
-  return EnvSchema.parse(normalized);
+  const parsed = EnvSchema.parse(normalized);
+
+  if (parsed.DEMO_MODE) {
+    return {
+      ...parsed,
+      PAYMENTS_PROVIDER: "stub",
+      EMAIL_PROVIDER: "console",
+      STORAGE_PROVIDER: "local",
+      MAPS_PROVIDER: "stub",
+      CALENDAR_PROVIDER_MODE: "stub",
+    };
+  }
+
+  return parsed;
 }
 
 export interface SwitchoverStatus {
   environment: AppEnv["NODE_ENV"];
+  demoMode: boolean;
   databaseMode: "local" | "remote";
   redisMode: "local" | "remote";
   paymentsProvider: PaymentsProvider;
@@ -130,6 +155,7 @@ function isLocalUrl(url: string): boolean {
 export function getSwitchoverStatus(env: AppEnv = parseEnv()): SwitchoverStatus {
   return {
     environment: env.NODE_ENV,
+    demoMode: env.DEMO_MODE,
     databaseMode: isLocalUrl(env.DATABASE_URL) ? "local" : "remote",
     redisMode: isLocalUrl(env.REDIS_URL) ? "local" : "remote",
     paymentsProvider: env.PAYMENTS_PROVIDER,

@@ -22,7 +22,9 @@
     "db:seed": "pnpm --filter @privesauna/db seed",
     "db:studio": "pnpm --filter @privesauna/db studio",
     "docker:up": "docker compose up -d",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "demo": "node scripts/demo-runner.mjs up",
+    "demo:down": "node scripts/demo-runner.mjs down"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
