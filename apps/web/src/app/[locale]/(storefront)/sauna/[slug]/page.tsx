@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import {
   Badge,
@@ -10,6 +11,7 @@ import {
 import {
   EUROPE_AMSTERDAM_TZ,
   formatEuroCents,
+  parseEnv,
   utcToLocalDateString,
 } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
@@ -20,21 +22,72 @@ import {
   getFacilityLabel,
   getPublicLocationBySlug,
 } from "@/lib/storefront";
+import { buildFaqJsonLd, buildLocalBusinessJsonLd } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ locale: string; slug: string }>;
+}): Promise<Metadata> {
+  const { locale, slug } = await params;
+  const location = await getPublicLocationBySlug(slug);
+  if (!location) {
+    return { title: "Locatie niet gevonden — EigenSauna" };
+  }
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const desc =
+    location.description?.slice(0, 155) ??
+    `Boek ${location.name} in ${location.city} met live beschikbaarheid en transparante all-in prijzen op EigenSauna.`;
+  return {
+    title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
+    description: desc,
+    alternates: {
+      canonical: `${baseUrl}/${locale}/sauna/${location.slug}`,
+      languages: {
+        nl: `${baseUrl}/nl/sauna/${location.slug}`,
+        en: `${baseUrl}/en/sauna/${location.slug}`,
+        de: `${baseUrl}/de/sauna/${location.slug}`,
+      },
+    },
+  };
+}
 
 export default async function LocationDetailPage({
   params,
   searchParams,
 }: {
-  params: Promise<{ slug: string }>;
+  params: Promise<{ locale: string; slug: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ slug }, sp] = await Promise.all([params, searchParams]);
+  const [{ locale, slug }, sp] = await Promise.all([params, searchParams]);
   const location = await getPublicLocationBySlug(slug);
   if (!location) {
     notFound();
   }
+
+  const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
+  const minPriceCents = location.suites
+    .flatMap((s) => s.durationOptions.map((d) => d.priceCents))
+    .reduce<number | null>((min, p) => (min === null || p < min ? p : min), null);
+  const localBusinessJsonLd = buildLocalBusinessJsonLd({
+    baseUrl,
+    locale,
+    slug: location.slug,
+    name: location.name,
+    description: location.description ?? `${location.name} in ${location.city}`,
+    city: location.city,
+    postcode: location.postcode,
+    addressLine1: location.addressLine1,
+    latitude: location.latitude,
+    longitude: location.longitude,
+    ratingAvg: location.ratingAvg,
+    reviewCount: location.reviewCount,
+    minPriceCents,
+  });
+  const faqJsonLd =
+    location.faqs.length > 0 ? buildFaqJsonLd(location.faqs) : null;
 
   const today = utcToLocalDateString(new Date(), EUROPE_AMSTERDAM_TZ);
   const tomorrow = utcToLocalDateString(new Date(Date.now() + 86_400_000), EUROPE_AMSTERDAM_TZ);
@@ -48,6 +101,16 @@ export default async function LocationDetailPage({
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(localBusinessJsonLd) }}
+      />
+      {faqJsonLd ? (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+        />
+      ) : null}
       <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 text-xs text-ink-muted">
         <Link href="/" className="hover:text-charcoal">
           EigenSauna

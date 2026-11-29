@@ -5,12 +5,14 @@ export const EmailProviderSchema = z.enum(["console", "postmark", "resend"]);
 export const StorageProviderSchema = z.enum(["local", "r2"]);
 export const MapsProviderSchema = z.enum(["stub", "maptiler"]);
 export const CalendarProviderModeSchema = z.enum(["stub", "live"]);
+export const AnalyticsProviderSchema = z.enum(["stub", "ga4", "gtm"]);
 
 export type PaymentsProvider = z.infer<typeof PaymentsProviderSchema>;
 export type EmailProvider = z.infer<typeof EmailProviderSchema>;
 export type StorageProvider = z.infer<typeof StorageProviderSchema>;
 export type MapsProvider = z.infer<typeof MapsProviderSchema>;
 export type CalendarProviderMode = z.infer<typeof CalendarProviderModeSchema>;
+export type AnalyticsProvider = z.infer<typeof AnalyticsProviderSchema>;
 
 export const DEFAULT_BOOKING_POLICY = {
   holdTtlMins: 12,
@@ -55,6 +57,10 @@ const EnvSchema = z.object({
 
   MAPS_PROVIDER: MapsProviderSchema.default("stub"),
   NEXT_PUBLIC_MAPTILER_API_KEY: z.string().optional(),
+
+  ANALYTICS_PROVIDER: AnalyticsProviderSchema.default("stub"),
+  NEXT_PUBLIC_GA_MEASUREMENT_ID: z.string().optional(),
+  NEXT_PUBLIC_GTM_ID: z.string().optional(),
 
   CALENDAR_PROVIDER_MODE: CalendarProviderModeSchema.default("stub"),
   GOOGLE_CLIENT_ID: z.string().optional(),
@@ -108,6 +114,7 @@ export interface SwitchoverStatus {
   storageProvider: StorageProvider;
   mapsProvider: MapsProvider;
   calendarProviderMode: CalendarProviderMode;
+  analyticsProvider: AnalyticsProvider;
   bookingPolicy: {
     holdTtlMins: number;
     holdMaxTtlMins: number;
@@ -137,6 +144,7 @@ export function getSwitchoverStatus(env: AppEnv = parseEnv()): SwitchoverStatus 
     storageProvider: env.STORAGE_PROVIDER,
     mapsProvider: env.MAPS_PROVIDER,
     calendarProviderMode: env.CALENDAR_PROVIDER_MODE,
+    analyticsProvider: env.ANALYTICS_PROVIDER,
     bookingPolicy: {
       holdTtlMins: env.BOOKING_HOLD_TTL_MINS,
       holdMaxTtlMins: env.BOOKING_HOLD_MAX_TTL_MINS,

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getMessages, setRequestLocale } from "next-intl/server";
+import { parseEnv } from "@privesauna/shared";
+import { ConsentBanner } from "@/components/consent/consent-banner";
 import { routing } from "@/i18n/routing";
 import "../globals.css";
 
@@ -29,11 +31,15 @@ export default async function LocaleLayout({
 
   setRequestLocale(locale);
   const messages = await getMessages();
+  const analyticsProvider = parseEnv().ANALYTICS_PROVIDER;
 
   return (
     <html lang={locale}>
       <body className="min-h-screen bg-canvas text-charcoal antialiased">
-        <NextIntlClientProvider messages={messages}>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider messages={messages}>
+          {children}
+          <ConsentBanner analyticsProvider={analyticsProvider} />
+        </NextIntlClientProvider>
       </body>
     </html>
   );

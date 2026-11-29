@@ -1118,3 +1118,113 @@ model NotificationLog {
   @@index([partnerOrgId])
   @@map("notification_logs")
 }
+
+// =============================================================================
+// Marketing, Promo Codes, Gift Vouchers & Newsletter (Phase 9)
+// =============================================================================
+
+enum PromoDiscountType {
+  PERCENT_BPS
+  FIXED_CENTS
+}
+
+enum VoucherStatus {
+  ACTIVE
+  REDEEMED
+  EXPIRED
+  CANCELLED
+}
+
+model PromoCode {
+  id               String            @id @default(cuid())
+  code             String            @unique
+  description      String
+  discountType     PromoDiscountType @map("discount_type")
+  value            Int
+  minSubtotalCents Int               @default(0) @map("min_subtotal_cents")
+  maxRedemptions   Int?              @map("max_redemptions")
+  redemptionCount  Int               @default(0) @map("redemption_count")
+  validFrom        DateTime          @default(now()) @map("valid_from") @db.Timestamptz(6)
+  validTo          DateTime?         @map("valid_to") @db.Timestamptz(6)
+  isActive         Boolean           @default(true) @map("is_active")
+  partnerOrgId     String?           @map("partner_org_id")
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([code, isActive])
+  @@map("promo_codes")
+}
+
+model GiftVoucher {
+  id                   String        @id @default(cuid())
+  code                 String        @unique
+  initialAmountCents   Int           @map("initial_amount_cents")
+  remainingAmountCents Int           @map("remaining_amount_cents")
+  currency             String        @default("EUR")
+  purchaserName        String        @map("purchaser_name")
+  purchaserEmail       String        @map("purchaser_email")
+  recipientName        String        @map("recipient_name")
+  recipientEmail       String?       @map("recipient_email")
+  personalMessage      String?       @map("personal_message")
+  status               VoucherStatus @default(ACTIVE)
+  expiresAt            DateTime      @map("expires_at") @db.Timestamptz(6)
+  createdAt            DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, expiresAt])
+  @@map("gift_vouchers")
+}
+
+model NewsletterSubscriber {
+  id             String    @id @default(cuid())
+  email          String    @unique
+  locale         String    @default("nl")
+  source         String    @default("storefront")
+  unsubscribedAt DateTime? @map("unsubscribed_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("newsletter_subscribers")
+}
+
+enum ReferralStatus {
+  PENDING
+  QUALIFIED
+  REWARDED
+  EXPIRED
+}
+
+model ReferralCode {
+  id                String                @id @default(cuid())
+  code              String                @unique
+  ownerUserId       String?               @map("owner_user_id")
+  ownerEmail        String                @map("owner_email")
+  ownerName         String                @map("owner_name")
+  rewardCents       Int                   @default(1500) @map("reward_cents")
+  friendRewardCents Int                   @default(1500) @map("friend_reward_cents")
+  isActive          Boolean               @default(true) @map("is_active")
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  attributions ReferralAttribution[]
+
+  @@index([ownerEmail])
+  @@map("referral_codes")
+}
+
+model ReferralAttribution {
+  id              String         @id @default(cuid())
+  referralCodeId  String         @map("referral_code_id")
+  referredEmail   String         @map("referred_email")
+  referredName    String?        @map("referred_name")
+  bookingId       String?        @map("booking_id")
+  status          ReferralStatus @default(PENDING)
+  rewardCents     Int            @default(1500) @map("reward_cents")
+  qualifiedAt     DateTime?      @map("qualified_at") @db.Timestamptz(6)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  referralCode ReferralCode @relation(fields: [referralCodeId], references: [id], onDelete: Cascade)
+
+  @@unique([referralCodeId, referredEmail])
+  @@index([referredEmail])
+  @@map("referral_attributions")
+}
