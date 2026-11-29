@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Badge, Button } from "@privesauna/ui";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import { type AppLocale } from "@/i18n/routing";
 import {

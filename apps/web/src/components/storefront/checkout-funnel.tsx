@@ -13,11 +13,8 @@ import {
   Input,
   Label,
 } from "@privesauna/ui";
-import {
-  formatAmsterdamDateTime,
-  formatAmsterdamTime,
-  formatEuroCents,
-} from "@privesauna/shared";
+import { formatAmsterdamDateTime, formatAmsterdamTime } from "@privesauna/shared/format";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link, useRouter } from "@/i18n/navigation";
 import {
   AllInPricingSummary,
@@ -110,6 +107,49 @@ interface AppliedDiscount {
   finalCents: number;
   remainingAfterCents?: number;
 }
+
+// Isolated 1Hz countdown wrapper so ticking never re-renders the checkout form inputs (INP).
+const LiveHoldCountdownBanner = React.memo(function LiveHoldCountdownBanner({
+  expiresAtUtc,
+  initialRemainingSeconds,
+  totalSeconds,
+  isExpired,
+  onExpire,
+}: {
+  expiresAtUtc: string;
+  initialRemainingSeconds: number;
+  totalSeconds: number;
+  isExpired: boolean;
+  onExpire: () => void;
+}) {
+  const [remainingSeconds, setRemainingSeconds] = React.useState<number>(initialRemainingSeconds);
+
+  React.useEffect(() => {
+    setRemainingSeconds(initialRemainingSeconds);
+  }, [initialRemainingSeconds, expiresAtUtc]);
+
+  React.useEffect(() => {
+    if (isExpired) return;
+    const deadlineMs = Date.now() + Math.max(0, Math.floor(initialRemainingSeconds)) * 1000;
+    const timer = window.setInterval(() => {
+      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
+      setRemainingSeconds(next);
+      if (next <= 0) {
+        window.clearInterval(timer);
+        onExpire();
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [expiresAtUtc, initialRemainingSeconds, isExpired, onExpire]);
+
+  return (
+    <HoldCountdownBanner
+      remainingSeconds={isExpired ? 0 : remainingSeconds}
+      totalSeconds={totalSeconds}
+    />
+  );
+});
+
 export function CheckoutFunnel({
   holdId,
   initialUser,
@@ -124,9 +164,7 @@ export function CheckoutFunnel({
   const tApiError = useTranslations("states.apiError");
   const tHoldAccess = useTranslations("states.holdAccess");
   const [hold, setHold] = React.useState<HoldPayload | null>(null);
-  const [remainingSeconds, setRemainingSeconds] = React.useState<number>(0);
   const [holdTotalSeconds, setHoldTotalSeconds] = React.useState<number>(720);
-  const deadlineMsRef = React.useRef<number | null>(null);
   const [loading, setLoading] = React.useState<boolean>(true);
   const [loadError, setLoadError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [loadErrorMessage, setLoadErrorMessage] = React.useState<string | null>(null);
@@ -150,7 +188,13 @@ export function CheckoutFunnel({
   const [discountError, setDiscountError] = React.useState<string | null>(null);
   const [appliedDiscount, setAppliedDiscount] = React.useState<AppliedDiscount | null>(null);
 
+  const loadAbortRef = React.useRef<AbortController | null>(null);
+
   const loadHold = React.useCallback(async () => {
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
+
     setLoading(true);
     setLoadError(null);
     setLoadErrorMessage(null);
@@ -162,12 +206,14 @@ export function CheckoutFunnel({
     try {
       const res = await fetch(`/api/v1/holds/${encodeURIComponent(holdId)}`, {
         cache: "no-store",
+        signal: controller.signal,
         headers: token ? { "x-session-token": token } : {},
       });
       const json = (await res.json().catch(() => ({}))) as {
         hold?: HoldPayload;
         error?: { code?: string; message?: string };
       };
+      if (controller.signal.aborted) return;
       if (!res.ok || !json.hold) {
         const kind = classifyApiError({
           status: res.status,
@@ -187,14 +233,12 @@ export function CheckoutFunnel({
       }
 
       const safeRemaining = Math.max(0, Math.floor(json.hold.remainingSeconds));
-      deadlineMsRef.current =
-        json.hold.status === "ACTIVE" && safeRemaining > 0
-          ? Date.now() + safeRemaining * 1000
-          : null;
       setHold(json.hold);
-      setRemainingSeconds(safeRemaining);
       setHoldTotalSeconds(Math.max(720, safeRemaining));
     } catch (err: unknown) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        return;
+      }
       const kind = classifyApiError({
         error: err,
         isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
@@ -208,30 +252,22 @@ export function CheckoutFunnel({
         }),
       );
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [holdId]);
 
   React.useEffect(() => {
     void loadHold();
+    return () => {
+      loadAbortRef.current?.abort();
+    };
   }, [loadHold]);
 
-  React.useEffect(() => {
-    if (!hold || hold.status !== "ACTIVE") return;
-    const deadlineMs =
-      deadlineMsRef.current ?? new Date(hold.expiresAtUtc).getTime();
-
-    const timer = window.setInterval(() => {
-      const next = Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000));
-      setRemainingSeconds(next);
-      if (next <= 0) {
-        setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
-        deadlineMsRef.current = null;
-        window.clearInterval(timer);
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [hold?.id, hold?.status, hold?.expiresAtUtc]);
+  const handleHoldExpired = React.useCallback(() => {
+    setHold((prev) => (prev ? { ...prev, status: "EXPIRED", remainingSeconds: 0 } : prev));
+  }, []);
 
   async function handleApplyDiscount() {
     if (!hold) return;
@@ -351,9 +387,7 @@ export function CheckoutFunnel({
           bookingRes.status === 410 ||
           bookingJson.error?.code === "HOLD_EXPIRED"
         ) {
-          setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
-          setRemainingSeconds(0);
-          deadlineMsRef.current = null;
+          setHold((prev) => (prev ? { ...prev, status: "EXPIRED", remainingSeconds: 0 } : prev));
         }
         setSubmitErrorKind(
           classifyApiError({
@@ -398,9 +432,7 @@ export function CheckoutFunnel({
           paymentRes.status === 410 ||
           paymentJson.error?.code === "HOLD_EXPIRED"
         ) {
-          setHold((prev) => (prev ? { ...prev, status: "EXPIRED" } : prev));
-          setRemainingSeconds(0);
-          deadlineMsRef.current = null;
+          setHold((prev) => (prev ? { ...prev, status: "EXPIRED", remainingSeconds: 0 } : prev));
         }
         setSubmitErrorKind(
           classifyApiError({
@@ -592,7 +624,7 @@ export function CheckoutFunnel({
     );
   }
 
-  const isExpired = hold.status !== "ACTIVE" || remainingSeconds <= 0;
+  const isExpired = hold.status !== "ACTIVE" || hold.remainingSeconds <= 0;
   const effectiveTotalCents = appliedDiscount ? appliedDiscount.finalCents : hold.totalCents;
   const vatRateBps = hold.pricing.vatRateBps ?? 2100;
   const effectiveVatCents = appliedDiscount
@@ -638,9 +670,12 @@ export function CheckoutFunnel({
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
       <CheckoutStepHeader currentStep={2} />
 
-      <HoldCountdownBanner
-        remainingSeconds={remainingSeconds}
+      <LiveHoldCountdownBanner
+        expiresAtUtc={hold.expiresAtUtc}
+        initialRemainingSeconds={hold.remainingSeconds}
         totalSeconds={holdTotalSeconds}
+        isExpired={isExpired}
+        onExpire={handleHoldExpired}
       />
 
       <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">

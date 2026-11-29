@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -19,6 +20,14 @@
     "./money": {
       "types": "./src/money.ts",
       "default": "./src/money.ts"
+    },
+    "./format": {
+      "types": "./src/format.ts",
+      "default": "./src/format.ts"
+    },
+    "./media-url": {
+      "types": "./src/media-url.ts",
+      "default": "./src/media-url.ts"
     },
     "./time": {
       "types": "./src/time.ts",

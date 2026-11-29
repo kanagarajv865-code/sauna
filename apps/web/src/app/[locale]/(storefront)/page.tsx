@@ -422,7 +422,8 @@ export default async function StorefrontHomePage({
                         label={spotlightLocation.name}
                         imageUrl={spotlightLocation.coverImageUrl}
                         priority
-                        className="ps-media-drift h-64 w-full lg:h-full lg:min-h-[340px]"
+                        sizes="(min-width: 1024px) 620px, 100vw"
+                        className="ps-media-drift aspect-[16/10] w-full lg:aspect-auto lg:h-full lg:min-h-[340px]"
                       />
                     </Link>
 
@@ -603,7 +604,7 @@ export default async function StorefrontHomePage({
       {/* =====================================================================
        * SECTION 3: Interactive EigenSauna Standard & Booking Ritual (Motion #3)
        * ===================================================================== */}
-      <section className="ps-band-atmosphere border-y border-border">
+      <section className="cv-auto ps-band-atmosphere border-y border-border">
         <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
           <Reveal>
             <BookingRitualShowcase
@@ -620,7 +621,7 @@ export default async function StorefrontHomePage({
       {/* =====================================================================
        * SECTION 4: Regional Discovery ("Ontdek per regio")
        * ===================================================================== */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
+      <section className="cv-auto mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-20">
         <Reveal>
           <div className="max-w-2xl space-y-2">
             <p className="type-kicker text-bronze-ink">{home("citiesKicker")}</p>

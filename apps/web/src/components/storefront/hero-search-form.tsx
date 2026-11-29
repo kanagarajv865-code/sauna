@@ -36,17 +36,24 @@ export function HeroSearchForm({
 }) {
   const router = useRouter();
   const [place, setPlace] = React.useState("");
-  const [date, setDate] = React.useState("");
-  const [guests, setGuests] = React.useState("2");
+  const [isPending, startTransition] = React.useTransition();
 
-  function handleSubmit(event: React.FormEvent) {
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    const place = String(formData.get("q") ?? "").trim();
+    const date = String(formData.get("date") ?? "").trim();
+    const guests = String(formData.get("guests") ?? "").trim();
+
     const params = new URLSearchParams();
-    if (place.trim()) params.set("q", place.trim());
+    if (place) params.set("q", place);
     if (date) params.set("date", date);
     if (guests) params.set("guests", guests);
     const qs = params.toString();
-    router.push(qs ? `/zoeken?${qs}` : "/zoeken");
+
+    startTransition(() => {
+      router.push(qs ? `/zoeken?${qs}` : "/zoeken");
+    });
   }
 
   return (
@@ -64,7 +71,9 @@ export function HeroSearchForm({
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
-              className="h-3.5 w-3.5 text-bronze"
+              className="h-3.5 w-3.5 shrink-0 text-bronze"
+              width="14"
+              height="14"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
@@ -83,13 +92,14 @@ export function HeroSearchForm({
           <div className="relative mt-1 flex items-center">
             <input
               id="hero-place"
+              name="q"
               type="text"
               list="eigensauna-regions"
               value={place}
               onChange={(e) => setPlace(e.target.value)}
               placeholder={placePlaceholder}
               autoComplete="off"
-              className="w-full bg-transparent pr-6 text-sm font-medium text-charcoal placeholder:font-normal placeholder:text-ink-muted focus:outline-none"
+              className="h-6 w-full bg-transparent pr-6 text-sm font-medium leading-6 text-charcoal placeholder:font-normal placeholder:text-ink-muted focus:outline-none"
             />
             {place.length > 0 ? (
               <button
@@ -123,7 +133,9 @@ export function HeroSearchForm({
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
-              className="h-3.5 w-3.5 text-bronze"
+              className="h-3.5 w-3.5 shrink-0 text-bronze"
+              width="14"
+              height="14"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
@@ -137,11 +149,11 @@ export function HeroSearchForm({
           </label>
           <input
             id="hero-date"
+            name="date"
             type="date"
             min={defaultDate}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            className="mt-1 w-full bg-transparent text-sm font-medium tabular-nums text-charcoal focus:outline-none"
+            defaultValue=""
+            className="mt-1 h-6 w-full bg-transparent text-sm font-medium leading-6 tabular-nums text-charcoal focus:outline-none"
           />
         </div>
 
@@ -152,7 +164,9 @@ export function HeroSearchForm({
             className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted"
           >
             <svg
-              className="h-3.5 w-3.5 text-bronze"
+              className="h-3.5 w-3.5 shrink-0 text-bronze"
+              width="14"
+              height="14"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
@@ -167,12 +181,12 @@ export function HeroSearchForm({
             </svg>
             {guestsLabel}
           </label>
-          <div className="relative mt-1">
+          <div className="relative mt-1 h-6">
             <select
               id="hero-guests"
-              value={guests}
-              onChange={(e) => setGuests(e.target.value)}
-              className="w-full cursor-pointer appearance-none bg-transparent pr-6 text-sm font-medium tabular-nums text-charcoal focus:outline-none"
+              name="guests"
+              defaultValue="2"
+              className="h-6 w-full cursor-pointer appearance-none bg-transparent pr-6 text-sm font-medium leading-6 tabular-nums text-charcoal focus:outline-none"
             >
               {[1, 2, 3, 4, 5, 6].map((count) => (
                 <option key={count} value={String(count)}>
@@ -182,6 +196,8 @@ export function HeroSearchForm({
             </select>
             <svg
               className="pointer-events-none absolute right-0 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              width="16"
+              height="16"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
@@ -197,11 +213,14 @@ export function HeroSearchForm({
         <div className="pt-1 md:col-span-2 lg:col-span-1 lg:pl-2 lg:pt-0">
           <button
             type="submit"
-            className="group/cta inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] lg:h-[56px] lg:whitespace-nowrap"
+            disabled={isPending}
+            className="group/cta inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-xl bg-bronze px-6 text-sm font-medium text-[#faf8f4] shadow-sm transition-colors hover:bg-bronze-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-[#faf8f4] disabled:opacity-80 lg:h-[56px] lg:whitespace-nowrap"
           >
             <span>{ctaLabel}</span>
             <svg
               className="h-4 w-4 shrink-0 transition-transform duration-300 group-hover/cta:translate-x-0.5 motion-reduce:transform-none motion-reduce:transition-none"
+              width="16"
+              height="16"
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"

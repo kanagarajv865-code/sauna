@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { isSafeMediaImageUrl } from "@privesauna/shared";
+import { isLocalPartnerUploadUrl, isSafeMediaImageUrl } from "@privesauna/shared/media-url";
 import type { VenueVisualVariant } from "@/lib/suite-detail-helpers";
 import { sanitizeImageUrl } from "@/lib/suite-detail";
 
@@ -19,6 +19,9 @@ const DEFAULT_VARIANTS: readonly VenueVisualVariant[] = [
   "courtyard",
 ] as const;
 
+// Widths must match `images.imageSizes` / `images.deviceSizes` in next.config.ts.
+const RESPONSIVE_LOCAL_WIDTHS = [384, 640, 750, 828, 1080, 1200, 1440] as const;
+
 function hashSlug(slug: string): number {
   let hash = 0;
   for (let i = 0; i < slug.length; i++) {
@@ -27,15 +30,22 @@ function hashSlug(slug: string): number {
   return hash;
 }
 
-function sanitizeId(raw: string): string {
-  return raw.replace(/[^a-zA-Z0-9_-]/g, "_");
+export function buildLocalOptimizedImageSrc(imageUrl: string, width: number, quality = 75): string {
+  return `/_next/image?url=${encodeURIComponent(imageUrl)}&w=${width}&q=${quality}`;
+}
+
+export function buildLocalOptimizedImageSrcSet(imageUrl: string, quality = 75): string {
+  return RESPONSIVE_LOCAL_WIDTHS.map(
+    (w) => `${buildLocalOptimizedImageSrc(imageUrl, w, quality)} ${w}w`,
+  ).join(", ");
 }
 
 /**
- * Quiet-luxury architectural spa artwork used when a venue has no uploaded photo yet
- * or when an uploaded image fails to load. Warm travertine, vertical cedar slats,
- * calm water reflection, and whisper-quiet steam drift.
- * Uses React.useId() for collision-free SVG gradient IDs across repeated venue renders.
+ * Quiet-luxury venue visual with locked layout geometry (0 CLS),
+ * zero-client-JS responsive `/_next/image` AVIF/WebP srcSet for local uploads,
+ * proper LCP priority/fetchPriority for hero & above-the-fold images,
+ * and collision-free architectural spa artwork fallbacks when a venue has no photo
+ * or when an uploaded image fails to load.
  */
 export function VenueVisual({
   slug,
@@ -43,46 +53,58 @@ export function VenueVisual({
   imageUrl,
   variant,
   priority = false,
-  sizes,
-  className = "h-48 w-full",
+  className = "aspect-[16/10] w-full",
+  sizes = "(min-width: 1024px) 360px, (min-width: 768px) 50vw, 100vw",
+  width = 800,
+  height = 500,
 }: {
   slug: string;
   label: string;
   imageUrl?: string | null;
   variant?: VenueVisualVariant;
   priority?: boolean;
-  sizes?: string;
   className?: string;
+  sizes?: string;
+  width?: number;
+  height?: number;
 }) {
-  const reactId = React.useId();
   const sanitized = sanitizeImageUrl(imageUrl);
   const safeUrl = sanitized && isSafeMediaImageUrl(sanitized) ? sanitized : null;
   const [failedUrl, setFailedUrl] = React.useState<string | null>(null);
 
-  if (safeUrl && failedUrl !== safeUrl) {
-    return (
-      <img
-        src={safeUrl}
-        alt={label}
-        sizes={sizes}
-        className={`${className} object-cover`}
-        loading={priority ? "eager" : "lazy"}
-        decoding="async"
-        fetchPriority={priority ? "high" : undefined}
-        referrerPolicy="no-referrer"
-        onError={() => setFailedUrl(safeUrl)}
-      />
-    );
-  }
-
   const hash = hashSlug(slug);
   const palette = PALETTES[hash % PALETTES.length]!;
   const resolvedVariant = variant ?? DEFAULT_VARIANTS[hash % DEFAULT_VARIANTS.length]!;
-  const uid = sanitizeId(`${slug}-${resolvedVariant}-${reactId}`);
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+
+  if (safeUrl && failedUrl !== safeUrl) {
+    const isLocalUpload = isLocalPartnerUploadUrl(safeUrl);
+    return (
+      <div
+        className={`relative overflow-hidden ${className}`}
+        style={{ backgroundColor: palette.bg }}
+      >
+        <img
+          src={isLocalUpload ? buildLocalOptimizedImageSrc(safeUrl, 1080) : safeUrl}
+          srcSet={isLocalUpload ? buildLocalOptimizedImageSrcSet(safeUrl) : undefined}
+          alt={label}
+          width={width}
+          height={height}
+          sizes={sizes}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "auto"}
+          decoding={priority ? "sync" : "async"}
+          referrerPolicy={isLocalUpload ? undefined : "no-referrer"}
+          onError={() => setFailedUrl(safeUrl)}
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`${className} relative overflow-hidden`}
+      className={`relative overflow-hidden ${className}`}
       style={{ backgroundColor: palette.bg }}
       role="img"
       aria-label={label}
@@ -115,13 +137,15 @@ export function VenueVisual({
             <stop offset="0%" stopColor="#fffdf9" stopOpacity="0.6" />
             <stop offset="100%" stopColor="#fffdf9" stopOpacity="0" />
           </linearGradient>
+          <pattern id={`slats-${uid}`} width="42" height="380" patternUnits="userSpaceOnUse">
+            <rect x="6" y="0" width="14" height="380" fill={palette.wood} fillOpacity="0.18" />
+          </pattern>
         </defs>
 
         <rect width="600" height="380" fill={`url(#bg-${uid})`} />
 
         {resolvedVariant === "timber" ? (
           <>
-            {/* Horizontal Nordic cedar sauna slats + tiered benches + soft ember glow */}
             {Array.from({ length: 12 }).map((_, idx) => (
               <rect
                 key={idx}
@@ -143,7 +167,6 @@ export function VenueVisual({
           </>
         ) : resolvedVariant === "thermal" ? (
           <>
-            {/* Stepped travertine plunge pool & calm concentric water ripples */}
             <rect x="0" y="0" width="600" height="226" fill={palette.stone} fillOpacity="0.34" />
             <path
               d="M90 226 L90 112 C90 48 510 48 510 112 L510 226 Z"
@@ -159,7 +182,6 @@ export function VenueVisual({
           </>
         ) : resolvedVariant === "courtyard" ? (
           <>
-            {/* Quiet architectural colonnade + botanical horizon silhouette */}
             {Array.from({ length: 5 }).map((_, idx) => (
               <rect
                 key={idx}
@@ -184,18 +206,7 @@ export function VenueVisual({
           </>
         ) : (
           <>
-            {/* Sanctuary hero: vertical timber louvers + sculpted limestone arch + glowing basin */}
-            {Array.from({ length: 15 }).map((_, idx) => (
-              <rect
-                key={idx}
-                x={idx * 42 + 6}
-                y={0}
-                width={14}
-                height={380}
-                fill={palette.wood}
-                fillOpacity="0.18"
-              />
-            ))}
+            <rect width="600" height="380" fill={`url(#slats-${uid})`} />
             <path
               d="M148 380 L148 152 C148 64 452 64 452 152 L452 380 Z"
               fill={palette.shadow}

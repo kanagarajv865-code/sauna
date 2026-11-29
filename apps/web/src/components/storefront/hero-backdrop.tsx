@@ -2,8 +2,9 @@ import * as React from "react";
 
 /**
  * Full-bleed architectural private-wellness backdrop for the EigenSauna landing hero.
- * Crafted in warm smoked cedar, honed travertine stone, soft dawn steam, and muted
- * bronze reflections — zero external stock hotlinks and instant LCP.
+ * Crafted in warm smoked cedar, honed travertine stone, soft dawn steam, and muted bronze
+ * reflections — zero external stock hotlinks, SVG <pattern> slats, and zero heavy
+ * software-rasterized feTurbulence/feGaussianBlur filters for instant LCP & smooth scrolling.
  */
 export function HeroBackdrop() {
   return (
@@ -60,6 +61,29 @@ export function HeroBackdrop() {
             <stop offset="100%" stopColor="#100d0a" stopOpacity="0.30" />
           </linearGradient>
 
+          {/* Reusable slat patterns replace 54 individual DOM rects */}
+          <pattern
+            id="es-hero-wall-slats"
+            width="46"
+            height="900"
+            patternUnits="userSpaceOnUse"
+          >
+            <rect x="0" y="0" width="20" height="900" fill="url(#es-hero-cedar-slat)" />
+          </pattern>
+
+          <pattern
+            id="es-hero-arch-slats"
+            x="968"
+            y="140"
+            width="78"
+            height="590"
+            patternUnits="userSpaceOnUse"
+          >
+            <rect x="0" y="0" width="11" height="590" fill="#d8bfa0" fillOpacity="0.08" />
+            <rect x="26" y="0" width="11" height="590" fill="#d8bfa0" fillOpacity="0.11" />
+            <rect x="52" y="0" width="11" height="590" fill="#d8bfa0" fillOpacity="0.14" />
+          </pattern>
+
           {/* Still stone soaking pool water surface */}
           <linearGradient id="es-hero-water" x1="0%" y1="0%" x2="100%" y2="0%">
             <stop offset="0%" stopColor="#14110e" stopOpacity="0.90" />
@@ -68,21 +92,18 @@ export function HeroBackdrop() {
             <stop offset="100%" stopColor="#201a14" stopOpacity="0.88" />
           </linearGradient>
 
-          {/* Soft steam plume diffusion */}
-          <filter id="es-hero-steam-blur" x="-25%" y="-25%" width="150%" height="150%">
-            <feGaussianBlur stdDeviation="28" />
-          </filter>
+          {/* GPU-friendly radial steam plumes (replaces heavy Gaussian blur filter) */}
+          <radialGradient id="es-hero-steam-primary" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#f5ebdc" stopOpacity="0.20" />
+            <stop offset="48%" stopColor="#ead8be" stopOpacity="0.09" />
+            <stop offset="100%" stopColor="#f5ebdc" stopOpacity="0" />
+          </radialGradient>
 
-          {/* Ultra-subtle honed stone micro-grain */}
-          <filter id="es-hero-grain">
-            <feTurbulence
-              type="fractalNoise"
-              baseFrequency="0.72"
-              numOctaves="2"
-              stitchTiles="stitch"
-            />
-            <feColorMatrix type="saturate" values="0" />
-          </filter>
+          <radialGradient id="es-hero-steam-secondary" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#e4cfa8" stopOpacity="0.16" />
+            <stop offset="55%" stopColor="#d4b991" stopOpacity="0.06" />
+            <stop offset="100%" stopColor="#e4cfa8" stopOpacity="0" />
+          </radialGradient>
 
           {/* Clip interior architectural cedar slats inside the sanctuary arch */}
           <clipPath id="es-hero-arch-clip">
@@ -94,18 +115,7 @@ export function HeroBackdrop() {
         <rect width="1600" height="900" fill="url(#es-hero-wall)" />
 
         {/* Subtle full-width smoked cedar wall slats */}
-        <g opacity="0.55">
-          {Array.from({ length: 36 }).map((_, idx) => (
-            <rect
-              key={`wall-slat-${idx}`}
-              x={idx * 46}
-              y={0}
-              width={20}
-              height={900}
-              fill="url(#es-hero-cedar-slat)"
-            />
-          ))}
-        </g>
+        <rect width="1600" height="900" fill="url(#es-hero-wall-slats)" opacity="0.55" />
 
         {/* Fine architectural shadow column framing the sanctuary */}
         <rect x="892" y="0" width="2" height="690" fill="#d9c4a6" fillOpacity="0.08" />
@@ -134,17 +144,7 @@ export function HeroBackdrop() {
 
         {/* Illuminated cedar sauna slats & floating benches inside the sanctuary arch */}
         <g clipPath="url(#es-hero-arch-clip)" opacity="0.58">
-          {Array.from({ length: 18 }).map((_, idx) => (
-            <rect
-              key={`arch-slat-${idx}`}
-              x={968 + idx * 26}
-              y={140}
-              width={11}
-              height={590}
-              fill="#dec5a4"
-              fillOpacity={0.08 + (idx % 3) * 0.03}
-            />
-          ))}
+          <rect x="960" y="140" width="460" height="590" fill="url(#es-hero-arch-slats)" />
           {/* Backlit indirect warm LED cove strip along upper cedar backrest */}
           <rect x="976" y="454" width="428" height="3" fill="#f3dfc0" fillOpacity="0.32" />
           {/* Horizontal floating cedar sauna benches inside arch */}
@@ -159,26 +159,25 @@ export function HeroBackdrop() {
         <rect width="1600" height="900" fill="url(#es-hero-amber-beam)" />
         <rect width="1600" height="900" fill="url(#es-hero-hearth-glow)" />
 
-        {/* Delicate volumetric steam ribbons rising from the soaking pool (Motion 1) */}
-        <g filter="url(#es-hero-steam-blur)">
-          <path
+        {/* Delicate GPU-friendly volumetric steam plumes rising from the pool */}
+        <g>
+          <ellipse
             className="es-steam-primary"
-            d="M 1030 700 C 1070 570 1180 510 1165 375 C 1152 275 1245 215 1295 160"
-            fill="none"
-            stroke="#f5ebdc"
-            strokeOpacity="0.20"
-            strokeWidth="56"
-            strokeLinecap="round"
+            cx="1150"
+            cy="480"
+            rx="180"
+            ry="260"
+            fill="url(#es-hero-steam-primary)"
           />
-          <path
+          <ellipse
             className="es-steam-secondary"
-            d="M 1185 725 C 1228 605 1304 540 1288 410 C 1274 300 1368 245 1404 190"
-            fill="none"
-            stroke="#e4cfa8"
-            strokeOpacity="0.16"
-            strokeWidth="46"
-            strokeLinecap="round"
+            cx="1290"
+            cy="360"
+            rx="165"
+            ry="240"
+            fill="url(#es-hero-steam-secondary)"
           />
+          <ellipse cx="1090" cy="610" rx="150" ry="130" fill="url(#es-hero-steam-primary)" />
         </g>
 
         {/* Calm architectural soaking pool horizon */}
@@ -199,9 +198,6 @@ export function HeroBackdrop() {
           <ellipse cx="1190" cy="772" rx="172" ry="8" fill="#ebd8bc" fillOpacity="0.19" />
           <ellipse cx="1195" cy="806" rx="118" ry="5" fill="#9a7448" fillOpacity="0.24" />
         </g>
-
-        {/* Subtle tactile stone grain */}
-        <rect width="1600" height="900" filter="url(#es-hero-grain)" opacity="0.035" />
       </svg>
 
       {/* Directional contrast scrim: keeps left editorial typography AAA-legible while revealing warm sanctuary right */}

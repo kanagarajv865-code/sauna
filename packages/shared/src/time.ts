@@ -1,44 +1,18 @@
 import { DateTime } from "luxon";
+import { EUROPE_AMSTERDAM_TZ } from "./format";
 
-export const EUROPE_AMSTERDAM_TZ = "Europe/Amsterdam" as const;
+export {
+  EUROPE_AMSTERDAM_TZ,
+  formatAmsterdamDate,
+  formatAmsterdamDateTime,
+  formatAmsterdamTime,
+} from "./format";
 
 const LOCAL_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 const LOCAL_TIME_REGEX = /^(\d{2}):(\d{2})$/;
 
 export function toUtcIsoString(date: Date): string {
   return date.toISOString();
-}
-
-export function formatAmsterdamDateTime(
-  date: Date,
-  locale: "nl-NL" | "en-GB" | "de-DE" = "nl-NL",
-): string {
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: EUROPE_AMSTERDAM_TZ,
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(date);
-}
-
-export function formatAmsterdamDate(
-  date: Date,
-  locale: "nl-NL" | "en-GB" | "de-DE" = "nl-NL",
-): string {
-  return new Intl.DateTimeFormat(locale, {
-    timeZone: EUROPE_AMSTERDAM_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
-export function formatAmsterdamTime(
-  date: Date,
-  timezone: string = EUROPE_AMSTERDAM_TZ,
-): string {
-  return DateTime.fromJSDate(date, { zone: "utc" })
-    .setZone(timezone)
-    .toFormat("HH:mm");
 }
 
 export function utcToLocalDateString(

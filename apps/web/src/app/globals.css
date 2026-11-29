@@ -125,6 +125,11 @@
     letter-spacing: -0.02em;
   }
 
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 480px;
+  }
+
   /* Sunlit travertine + architectural cedar hairline atmosphere (zero purple/neon) */
   .ps-hero-atmosphere {
     position: relative;

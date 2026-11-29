@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import { VenueVisual } from "./venue-visual";
 import {
@@ -18,16 +18,18 @@ export interface LocationEditorialRowProps {
   effectiveDate?: string | null;
   buildDetailHref?: (slug: string, time?: string) => string;
   compact?: boolean;
+  priority?: boolean;
   highlighted?: boolean;
   onHighlight?: (slug: string | null) => void;
   onSelectMap?: (slug: string) => void;
 }
 
-export function LocationEditorialRow({
+export const LocationEditorialRow = React.memo(function LocationEditorialRow({
   location,
   effectiveDate = null,
   buildDetailHref,
   compact = false,
+  priority = false,
   highlighted = false,
   onHighlight,
   onSelectMap,
@@ -77,6 +79,12 @@ export function LocationEditorialRow({
             slug={location.slug}
             label={location.name}
             imageUrl={location.coverImageUrl}
+            priority={priority}
+            sizes={
+              compact
+                ? "(min-width: 640px) 200px, 100vw"
+                : "(min-width: 1024px) 340px, (min-width: 768px) 310px, 100vw"
+            }
             className="h-full w-full transition-transform duration-500 ease-out group-hover:scale-[1.03]"
           />
           <div className="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
@@ -259,4 +267,4 @@ export function LocationEditorialRow({
       </div>
     </article>
   );
-}
+});

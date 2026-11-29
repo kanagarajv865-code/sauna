@@ -25,6 +25,9 @@ export function SuiteGalleryShowcase({
   const t = useTranslations("gallery");
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const [activeMobileIndex, setActiveMobileIndex] = React.useState<number>(0);
+  const mobileTabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const galleryId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const openerRef = React.useRef<HTMLElement | null>(null);
@@ -94,6 +97,26 @@ export function SuiteGalleryShowcase({
   const allSlidesLabel = isPlaceholderOnly
     ? t("allImpressions", { count: slides.length })
     : t("allPhotos", { count: slides.length });
+  const mobilePanelId = `${galleryId}-mobile-panel`;
+
+  function handleMobileTabKeyDown(event: React.KeyboardEvent<HTMLButtonElement>, idx: number) {
+    if (slides.length <= 1) return;
+    let nextIdx: number | null = null;
+    if (event.key === "ArrowRight") {
+      nextIdx = (idx + 1) % slides.length;
+    } else if (event.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + slides.length) % slides.length;
+    } else if (event.key === "Home") {
+      nextIdx = 0;
+    } else if (event.key === "End") {
+      nextIdx = slides.length - 1;
+    }
+    if (nextIdx !== null) {
+      event.preventDefault();
+      setActiveMobileIndex(nextIdx);
+      mobileTabRefs.current[nextIdx]?.focus();
+    }
+  }
 
   const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (event.target === event.currentTarget) {
@@ -106,7 +129,7 @@ export function SuiteGalleryShowcase({
       aria-label={t("sectionAria", { location: locationName })}
       className="space-y-3"
     >
-      {/* Desktop architectural 5-tile bento gallery (always 5 balanced tiles, zero blank gaps) */}
+      {/* Desktop architectural 5-tile bento gallery (always 5 balanced tiles, zero blank gaps, 0 CLS) */}
       <div
         data-testid={isPlaceholderOnly ? "venue-gallery-placeholder" : "venue-gallery"}
         className="relative hidden overflow-hidden rounded-[1.5rem] border border-border bg-surface/50 shadow-[var(--ps-shadow-soft)] md:grid md:h-[440px] md:grid-cols-4 md:grid-rows-2 md:gap-2 lg:h-[490px]"
@@ -127,7 +150,9 @@ export function SuiteGalleryShowcase({
             imageUrl={heroSlide.imageUrl}
             variant={heroSlide.variant}
             priority
-            sizes="(min-width: 1024px) 50vw, 100vw"
+            sizes="(min-width: 1024px) 580px, 50vw"
+            width={960}
+            height={600}
             className="h-full w-full transition-transform duration-700 ease-out group-hover:scale-[1.03] motion-reduce:transition-none"
           />
           {isPlaceholderOnly ? (
@@ -165,7 +190,9 @@ export function SuiteGalleryShowcase({
                 label={slide.alt}
                 imageUrl={slide.imageUrl}
                 variant={slide.variant}
-                sizes="(min-width: 768px) 25vw, 50vw"
+                sizes="(min-width: 1024px) 285px, 25vw"
+                width={480}
+                height={320}
                 className="h-full w-full transition-transform duration-700 ease-out group-hover:scale-[1.05] motion-reduce:transition-none"
               />
               {isLastTile && hiddenSlideCount > 0 ? (
@@ -191,58 +218,78 @@ export function SuiteGalleryShowcase({
         })}
       </div>
 
-      {/* Mobile editorial hero + interactive thumbnail strip */}
+      {/* Mobile editorial hero + complete WAI-ARIA tablist thumbnail strip (0 CLS) */}
       <div className="space-y-2.5 md:hidden">
-        <button
-          type="button"
-          onClick={() => openLightbox(activeMobileIndex)}
-          aria-label={t("openPhotoAria", {
-            index: activeMobileIndex + 1,
-            total: slides.length,
-            alt: currentMobileSlide.alt,
-          })}
-          className="group relative block w-full overflow-hidden rounded-2xl border border-border text-left shadow-[var(--ps-shadow-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+        <div
+          id={mobilePanelId}
+          role="tabpanel"
+          aria-labelledby={`${galleryId}-tab-${activeMobileIndex}`}
         >
-          <VenueVisual
-            slug={currentMobileSlide.slugSeed}
-            label={currentMobileSlide.alt}
-            imageUrl={currentMobileSlide.imageUrl}
-            variant={currentMobileSlide.variant}
-            priority
-            sizes="100vw"
-            className="aspect-[4/3] w-full sm:aspect-[16/10]"
-          />
-          {isPlaceholderOnly ? (
-            <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-border-strong/60 bg-surface-elevated/90 px-2.5 py-1 text-[11px] font-medium text-charcoal shadow-xs backdrop-blur-sm">
-              {t("placeholderNote")}
-            </span>
-          ) : null}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-charcoal/70 via-charcoal/25 to-transparent px-4 pb-4 pt-12 text-canvas">
-            <div className="flex items-end justify-between gap-3">
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.16em] text-canvas/80">
-                  {currentMobileSlide.eyebrow}
-                </p>
-                <p className="mt-0.5 font-serif text-lg leading-snug text-canvas">
-                  {currentMobileSlide.caption}
-                </p>
-              </div>
-              <span className="type-numeric shrink-0 rounded-full bg-charcoal-deep/75 px-2.5 py-1 text-[11px] text-canvas backdrop-blur-sm">
-                {activeMobileIndex + 1} / {slides.length}
+          <button
+            type="button"
+            onClick={() => openLightbox(activeMobileIndex)}
+            aria-label={t("openPhotoAria", {
+              index: activeMobileIndex + 1,
+              total: slides.length,
+              alt: currentMobileSlide.alt,
+            })}
+            className="group relative block w-full overflow-hidden rounded-2xl border border-border text-left shadow-[var(--ps-shadow-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+          >
+            <VenueVisual
+              slug={currentMobileSlide.slugSeed}
+              label={currentMobileSlide.alt}
+              imageUrl={currentMobileSlide.imageUrl}
+              variant={currentMobileSlide.variant}
+              priority
+              sizes="100vw"
+              width={800}
+              height={500}
+              className="aspect-[16/10] w-full"
+            />
+            {isPlaceholderOnly ? (
+              <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-border-strong/60 bg-surface-elevated/90 px-2.5 py-1 text-[11px] font-medium text-charcoal shadow-xs backdrop-blur-sm">
+                {t("placeholderNote")}
               </span>
+            ) : null}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-charcoal/70 via-charcoal/25 to-transparent px-4 pb-4 pt-12 text-canvas">
+              <div className="flex items-end justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-canvas/80">
+                    {currentMobileSlide.eyebrow}
+                  </p>
+                  <p className="mt-0.5 font-serif text-lg leading-snug text-canvas">
+                    {currentMobileSlide.caption}
+                  </p>
+                </div>
+                <span className="type-numeric shrink-0 rounded-full bg-charcoal-deep/75 px-2.5 py-1 text-[11px] text-canvas backdrop-blur-sm">
+                  {activeMobileIndex + 1} / {slides.length}
+                </span>
+              </div>
             </div>
-          </div>
-        </button>
+          </button>
+        </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
+        <div
+          role="tablist"
+          aria-label={t("sectionAria", { location: locationName })}
+          className="flex gap-2 overflow-x-auto pb-1"
+        >
           {slides.map((slide, idx) => {
             const active = idx === activeMobileIndex;
             return (
               <button
                 key={slide.id}
+                ref={(el) => {
+                  mobileTabRefs.current[idx] = el;
+                }}
+                id={`${galleryId}-tab-${idx}`}
                 type="button"
-                aria-pressed={active}
+                role="tab"
+                aria-selected={active}
+                aria-controls={mobilePanelId}
+                tabIndex={active ? 0 : -1}
                 onClick={() => setActiveMobileIndex(idx)}
+                onKeyDown={(e) => handleMobileTabKeyDown(e, idx)}
                 aria-label={t("showSlideAria", { index: idx + 1, alt: slide.alt })}
                 className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
                   active
@@ -256,6 +303,8 @@ export function SuiteGalleryShowcase({
                   imageUrl={slide.imageUrl}
                   variant={slide.variant}
                   sizes="80px"
+                  width={160}
+                  height={112}
                   className="h-full w-full"
                 />
               </button>
@@ -326,6 +375,8 @@ export function SuiteGalleryShowcase({
                 variant={activeLightboxSlide.variant}
                 priority
                 sizes="(min-width: 1024px) 896px, 90vw"
+                width={1200}
+                height={750}
                 className="aspect-[16/10] max-h-[70vh] w-full"
               />
             </div>

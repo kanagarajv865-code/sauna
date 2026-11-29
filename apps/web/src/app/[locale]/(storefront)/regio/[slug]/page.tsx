@@ -360,8 +360,13 @@ export default async function RegionLandingPage({
           </div>
         ) : (
           <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {results.map((loc) => (
-              <RegionVenueCard key={loc.id} location={loc} labels={cardLabels} />
+            {results.map((loc, idx) => (
+              <RegionVenueCard
+                key={loc.id}
+                location={loc}
+                labels={cardLabels}
+                priority={idx < 3}
+              />
             ))}
           </div>
         )}

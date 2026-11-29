@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@privesauna/ui";
-import { EUROPE_AMSTERDAM_TZ, formatAmsterdamDateTime, utcToLocalDateString } from "@privesauna/shared";
+import { EUROPE_AMSTERDAM_TZ, formatAmsterdamDateTime, formatIsoLocalDate } from "@privesauna/shared/format";
 import { Link } from "@/i18n/navigation";
 
 export interface ExpiredHoldSummary {
@@ -26,7 +26,7 @@ export function ExpiredHoldState({
   const t = useTranslations("states.expiredHold");
 
   const preferredDate = hold
-    ? utcToLocalDateString(new Date(hold.guestStartUtc), EUROPE_AMSTERDAM_TZ)
+    ? formatIsoLocalDate(new Date(hold.guestStartUtc), EUROPE_AMSTERDAM_TZ)
     : null;
   const retryHref = hold
     ? `/sauna/${hold.locationSlug}${preferredDate ? `?date=${encodeURIComponent(preferredDate)}` : ""}`

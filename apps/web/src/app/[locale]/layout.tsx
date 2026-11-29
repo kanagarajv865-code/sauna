@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { preload } from "react-dom";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { parseEnv } from "@privesauna/shared";
-import { ConsentBanner } from "@/components/consent/consent-banner";
+import { ConsentBannerLoader } from "@/components/consent/consent-banner-loader";
 import { routing } from "@/i18n/routing";
 import { buildLocaleAlternates, buildLocalizedUrl, resolveAppLocale } from "@/i18n/urls";
+import frauncesLatinNormalUrl from "@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2";
+import plusJakartaLatinNormalUrl from "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2";
 import "@fontsource-variable/fraunces/full.css";
 import "@fontsource-variable/fraunces/full-italic.css";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/plus-jakarta-sans/wght-italic.css";
 import "@fontsource/ibm-plex-mono/400.css";
-import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/600.css";
 import "../globals.css";
 
@@ -67,18 +69,40 @@ export default async function LocaleLayout({
     notFound();
   }
 
+  // Preload the two critical above-the-fold Latin variable fonts in parallel with CSS
+  // so headline (Fraunces) and body (Plus Jakarta Sans) paint with minimal LCP waterfall.
+  preload(frauncesLatinNormalUrl, {
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  });
+  preload(plusJakartaLatinNormalUrl, {
+    as: "font",
+    type: "font/woff2",
+    crossOrigin: "anonymous",
+  });
+
   // Reading request headers guarantees dynamic nonce propagation on every page.
   await headers();
   setRequestLocale(locale);
-  const messages = await getMessages({ locale });
+  const allMessages = await getMessages({ locale });
+  // Only serialize namespaces actually read by Client Components (AuthPanel, LocaleSwitcher, CheckoutFunnel, CheckoutTrustChrome, SuiteGalleryShowcase, storefront states).
+  const clientMessages = {
+    ...(allMessages.auth ? { auth: allMessages.auth } : {}),
+    ...(allMessages.nav ? { nav: allMessages.nav } : {}),
+    ...(allMessages.localeSwitcher ? { localeSwitcher: allMessages.localeSwitcher } : {}),
+    ...(allMessages.checkoutTrust ? { checkoutTrust: allMessages.checkoutTrust } : {}),
+    ...(allMessages.gallery ? { gallery: allMessages.gallery } : {}),
+    ...(allMessages.states ? { states: allMessages.states } : {}),
+  };
   const analyticsProvider = parseEnv().ANALYTICS_PROVIDER;
 
   return (
     <html lang={locale}>
       <body className="min-h-screen bg-canvas text-charcoal antialiased">
-        <NextIntlClientProvider locale={locale} messages={messages}>
+        <NextIntlClientProvider locale={locale} messages={clientMessages}>
           {children}
-          <ConsentBanner analyticsProvider={analyticsProvider} />
+          <ConsentBannerLoader analyticsProvider={analyticsProvider} />
         </NextIntlClientProvider>
       </body>
     </html>

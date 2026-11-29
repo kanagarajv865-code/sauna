@@ -10,6 +10,7 @@ export function BrandMark({
   const textColor = tone === "dark" ? "text-canvas" : "text-charcoal";
   const ringStroke = tone === "dark" ? "#d9b68c" : "#7c5b34";
   const steamStroke = tone === "dark" ? "#faf8f4" : "#1f1d1a";
+  const iconPx = size === "sm" ? 28 : 32;
   const iconSize = size === "sm" ? "h-7 w-7" : "h-8 w-8";
   const textSize = size === "sm" ? "text-xl" : "text-2xl";
 
@@ -17,6 +18,8 @@ export function BrandMark({
     <span className="inline-flex items-center gap-2.5">
       <svg
         viewBox="0 0 32 32"
+        width={iconPx}
+        height={iconPx}
         fill="none"
         className={`${iconSize} shrink-0`}
         aria-hidden="true"
