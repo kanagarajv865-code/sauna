@@ -16,6 +16,7 @@ import {
   recomputeSuiteDailyAvailability,
   validateSuiteSlotPolicy,
 } from "./availability";
+import { expirePendingBookingsForHoldIdsInTx } from "./discounts";
 import { calculateSuiteQuote } from "./pricing";
 import { tryAcquireOptionalSlotMutex } from "./redis-lock";
 import type { BookingPolicyConfig, PricingSnapshot } from "./types";
@@ -701,45 +702,18 @@ export async function reapExpiredHolds(input?: {
       }
     }
 
-    // Expire PENDING_PAYMENT bookings only for holds that are confirmed EXPIRED.
+    // Expire PENDING_PAYMENT bookings only for holds that are confirmed EXPIRED,
+    // record status history, and atomically reverse their applied discounts.
     const allExpiredHoldIds = [...new Set([...reapedHoldIds, ...extraHoldIdsFromAllocs])];
-    let expiredBookingCount = 0;
-
-    if (allExpiredHoldIds.length > 0) {
-      const bookingsToExpire = await tx.booking.findMany({
-        where: {
-          holdId: { in: allExpiredHoldIds },
-          status: "PENDING_PAYMENT",
-          hold: { status: "EXPIRED" },
-        },
-        select: { id: true },
-      });
-
-      if (bookingsToExpire.length > 0) {
-        const bookingIds = bookingsToExpire.map((b) => b.id);
-        const updatedBookings = await tx.booking.updateMany({
-          where: {
-            id: { in: bookingIds },
-            status: "PENDING_PAYMENT",
-          },
-          data: {
-            status: "EXPIRED",
-            updatedAt: now,
-          },
-        });
-        expiredBookingCount = updatedBookings.count;
-
-        await tx.bookingStatusHistory.createMany({
-          data: bookingIds.map((bookingId) => ({
-            bookingId,
-            fromStatus: "PENDING_PAYMENT",
-            toStatus: "EXPIRED",
+    const expiredBookingCount =
+      allExpiredHoldIds.length > 0
+        ? await expirePendingBookingsForHoldIdsInTx(tx, {
+            holdIds: allExpiredHoldIds,
             reason: "HOLD_TTL_EXPIRED",
-            createdAt: now,
-          })),
-        });
-      }
-    }
+            requireExpiredHold: true,
+            now,
+          })
+        : 0;
 
     const affectedSuiteDates: Array<{ suiteId: string; localDate: string }> = [];
     for (const h of reapedHolds) {

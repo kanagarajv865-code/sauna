@@ -102,7 +102,13 @@ interface BookingDetailPayload {
     holdExpiresAtUtc?: string | null;
     subtotalCents: number;
     extrasCents: number;
-    discountCents?: number;
+    discountCents: number;
+    appliedDiscount?: {
+      kind: "PROMO" | "VOUCHER" | "REFERRAL";
+      code: string;
+      discountCents: number;
+      status: string;
+    } | null;
     vatCents: number;
     totalCents: number;
     depositDueCents: number;
@@ -939,7 +945,14 @@ export function BookingStatusView({
               ) : null}
               {receipt.effectiveDiscountCents > 0 ? (
                 <div className="flex justify-between text-sage">
-                  <dt>Korting</dt>
+                  <dt>
+                    {booking.appliedDiscount?.kind === "VOUCHER"
+                      ? "Cadeaubon"
+                      : booking.appliedDiscount?.kind === "REFERRAL"
+                        ? "Vriendenkorting"
+                        : "Korting"}
+                    {booking.appliedDiscount?.code ? ` (${booking.appliedDiscount.code})` : ""}
+                  </dt>
                   <dd className="tabular-nums font-medium">
                     −{formatEuroCents(receipt.effectiveDiscountCents)}
                   </dd>
@@ -966,7 +979,9 @@ export function BookingStatusView({
               <div className="flex justify-between border-t border-border/70 pt-2 text-sm">
                 <dt className="text-ink-muted">Betaald</dt>
                 <dd className="font-semibold tabular-nums text-sage">
-                  {formatEuroCents(effectivePaidCents)}
+                  {booking.totalCents === 0 && booking.discountCents > 0
+                    ? "Volledig gedekt"
+                    : formatEuroCents(effectivePaidCents)}
                 </dd>
               </div>
               {remainingCents > 0 &&

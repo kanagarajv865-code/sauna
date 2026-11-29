@@ -77,6 +77,7 @@ interface HoldPayload {
   status: string;
   suiteId: string;
   suiteName: string;
+  partnerOrgId?: string;
   locationSlug: string;
   locationName: string;
   locationCity: string;
@@ -92,6 +93,7 @@ interface HoldPayload {
     extraGuestsCents?: number;
     extrasCents?: number;
     discountCents?: number;
+    vatRateBps?: number;
     vatCents?: number;
     totalCents?: number;
   };
@@ -100,6 +102,14 @@ interface HoldPayload {
   booking: { id: string; bookingNumber: string; status: string } | null;
 }
 
+interface AppliedDiscount {
+  kind: "PROMO" | "VOUCHER" | "REFERRAL";
+  code: string;
+  description: string;
+  discountCents: number;
+  finalCents: number;
+  remainingAfterCents?: number;
+}
 export function CheckoutFunnel({
   holdId,
   initialUser,
@@ -133,6 +143,11 @@ export function CheckoutFunnel({
   const [releasing, setReleasing] = React.useState<boolean>(false);
   const [submitError, setSubmitError] = React.useState<ClassifiedCheckoutError | null>(null);
   const [submitErrorKind, setSubmitErrorKind] = React.useState<StorefrontErrorKind | null>(null);
+
+  const [discountInput, setDiscountInput] = React.useState<string>("");
+  const [validatingDiscount, setValidatingDiscount] = React.useState<boolean>(false);
+  const [discountError, setDiscountError] = React.useState<string | null>(null);
+  const [appliedDiscount, setAppliedDiscount] = React.useState<AppliedDiscount | null>(null);
 
   const loadHold = React.useCallback(async () => {
     setLoading(true);
@@ -217,6 +232,64 @@ export function CheckoutFunnel({
     return () => window.clearInterval(timer);
   }, [hold?.id, hold?.status, hold?.expiresAtUtc]);
 
+  async function handleApplyDiscount() {
+    if (!hold) return;
+    const trimmed = discountInput.trim();
+    if (!trimmed) {
+      setDiscountError("Voer een kortings-, cadeaubon- of vriendencode in.");
+      return;
+    }
+
+    setValidatingDiscount(true);
+    setDiscountError(null);
+    try {
+      const res = await fetch("/api/v1/promos/validate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          code: trimmed,
+          subtotalCents: hold.totalCents,
+          ...(hold.partnerOrgId ? { partnerOrgId: hold.partnerOrgId } : {}),
+          ...(customerEmail.trim() ? { customerEmail: customerEmail.trim() } : {}),
+        }),
+      });
+      const json = (await res.json()) as Partial<AppliedDiscount> & {
+        error?: { message?: string };
+      };
+      if (
+        !res.ok ||
+        !json.code ||
+        json.discountCents === undefined ||
+        json.finalCents === undefined ||
+        !json.kind
+      ) {
+        throw new Error(json.error?.message ?? "Code kon niet worden toegepast.");
+      }
+      setAppliedDiscount({
+        kind: json.kind,
+        code: json.code,
+        description: json.description ?? "Korting toegepast",
+        discountCents: json.discountCents,
+        finalCents: json.finalCents,
+        ...(json.remainingAfterCents !== undefined
+          ? { remainingAfterCents: json.remainingAfterCents }
+          : {}),
+      });
+      setDiscountInput(json.code);
+    } catch (err) {
+      setAppliedDiscount(null);
+      setDiscountError(err instanceof Error ? err.message : "Code ongeldig.");
+    } finally {
+      setValidatingDiscount(false);
+    }
+  }
+
+  function handleRemoveDiscount() {
+    setAppliedDiscount(null);
+    setDiscountError(null);
+    setDiscountInput("");
+  }
+
   async function submitCheckout() {
     if (!hold || hold.status !== "ACTIVE") return;
     const errors = validateCheckoutFields({
@@ -253,12 +326,13 @@ export function CheckoutFunnel({
           customerName: customerName.trim(),
           customerEmail: customerEmail.trim(),
           ...(customerPhone.trim() ? { customerPhone: customerPhone.trim() } : {}),
+          ...(appliedDiscount ? { discountCode: appliedDiscount.code } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(sessionToken ? { sessionToken } : {}),
         }),
       });
       const bookingJson = (await bookingRes.json().catch(() => ({}))) as {
-        booking?: { id: string; bookingNumber: string };
+        booking?: { id: string; bookingNumber: string; status: string; totalCents: number };
         error?: { code?: string; message?: string };
       };
       if (!bookingRes.ok || !bookingJson.booking) {
@@ -284,6 +358,12 @@ export function CheckoutFunnel({
           }),
         );
         setSubmitError(classified);
+        return;
+      }
+
+      // If 100% covered by voucher/promo/referral, booking is already CONFIRMED — skip payment checkout.
+      if (bookingJson.booking.status === "CONFIRMED" || bookingJson.booking.totalCents === 0) {
+        router.push(`/boekingen/${bookingJson.booking.id}`);
         return;
       }
 
@@ -509,10 +589,22 @@ export function CheckoutFunnel({
   }
 
   const isExpired = hold.status !== "ACTIVE" || remainingSeconds <= 0;
+  const effectiveTotalCents = appliedDiscount ? appliedDiscount.finalCents : hold.totalCents;
+  const vatRateBps = hold.pricing.vatRateBps ?? 2100;
+  const effectiveVatCents = appliedDiscount
+    ? effectiveTotalCents -
+      Math.floor((effectiveTotalCents * 10_000) / (10_000 + vatRateBps) + 0.5)
+    : hold.pricing.vatCents;
+  const effectivePricing = {
+    ...hold.pricing,
+    ...(appliedDiscount ? { discountCents: appliedDiscount.discountCents } : {}),
+    ...(effectiveVatCents !== undefined ? { vatCents: effectiveVatCents } : {}),
+    totalCents: effectiveTotalCents,
+  };
   const pricingSummary = buildAllInPricingSummary({
-    pricing: hold.pricing,
-    totalCents: hold.totalCents,
-    depositBps: hold.depositBps,
+    pricing: effectivePricing,
+    totalCents: effectiveTotalCents,
+    depositBps: effectiveTotalCents > 0 ? hold.depositBps : 0,
   });
 
   if (isExpired) {
@@ -649,6 +741,58 @@ export function CheckoutFunnel({
                       {t("form.phoneHint")}
                     </p>
                   )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="checkout-discount">
+                    Kortingscode, cadeaubon of vriendencode (optioneel)
+                  </Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="checkout-discount"
+                      value={discountInput}
+                      onChange={(e) => {
+                        setDiscountInput(e.target.value);
+                        if (appliedDiscount) setAppliedDiscount(null);
+                        if (discountError) setDiscountError(null);
+                      }}
+                      disabled={validatingDiscount || submitting}
+                      placeholder="Bijv. WELKOM10 of ES-CADEAU-XXXX-XXXX"
+                      className="uppercase"
+                    />
+                    {appliedDiscount ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleRemoveDiscount}
+                        disabled={submitting}
+                      >
+                        Verwijder
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handleApplyDiscount}
+                        disabled={validatingDiscount || submitting || !discountInput.trim()}
+                      >
+                        {validatingDiscount ? "Check..." : "Toepassen"}
+                      </Button>
+                    )}
+                  </div>
+                  {discountError ? (
+                    <p className="text-xs text-terracotta">{discountError}</p>
+                  ) : null}
+                  {appliedDiscount ? (
+                    <p className="text-xs text-sage">
+                      {appliedDiscount.description} ({appliedDiscount.code}):{" "}
+                      <strong>-{formatEuroCents(appliedDiscount.discountCents)}</strong>
+                      {appliedDiscount.remainingAfterCents !== undefined &&
+                      appliedDiscount.remainingAfterCents > 0
+                        ? ` · Restsaldo na boeking: ${formatEuroCents(appliedDiscount.remainingAfterCents)}`
+                        : ""}
+                    </p>
+                  ) : null}
                 </div>
 
                 <div className="space-y-1.5">
@@ -817,9 +961,9 @@ export function CheckoutFunnel({
             </dl>
 
             <AllInPricingSummary
-              pricing={hold.pricing}
-              totalCents={hold.totalCents}
-              depositBps={hold.depositBps}
+              pricing={effectivePricing}
+              totalCents={effectiveTotalCents}
+              depositBps={effectiveTotalCents > 0 ? hold.depositBps : 0}
             />
 
             <CancellationTimelineCard

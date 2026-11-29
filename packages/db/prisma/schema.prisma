@@ -719,6 +719,7 @@ model Booking {
   refunds                Refund[]
   invoices               Invoice[]
   review                 Review?
+  discountRedemption     BookingDiscountRedemption?
 
   @@index([suiteId, guestStartUtc])
   @@index([partnerOrgId, status])
@@ -1227,4 +1228,42 @@ model ReferralAttribution {
   @@unique([referralCodeId, referredEmail])
   @@index([referredEmail])
   @@map("referral_attributions")
+}
+
+enum DiscountKind {
+  PROMO
+  VOUCHER
+  REFERRAL
+}
+
+enum DiscountRedemptionStatus {
+  APPLIED
+  QUALIFIED
+  PARTIALLY_REVERSED
+  REVERSED
+}
+
+model BookingDiscountRedemption {
+  id                    String                   @id @default(cuid())
+  bookingId             String                   @unique @map("booking_id")
+  kind                  DiscountKind
+  code                  String
+  discountCents         Int                      @map("discount_cents")
+  restoredCents         Int                      @default(0) @map("restored_cents")
+  status                DiscountRedemptionStatus @default(APPLIED)
+  promoCodeId           String?                  @map("promo_code_id")
+  giftVoucherId         String?                  @map("gift_voucher_id")
+  referralCodeId        String?                  @map("referral_code_id")
+  referralAttributionId String?                  @map("referral_attribution_id")
+  reversedAt            DateTime?                @map("reversed_at") @db.Timestamptz(6)
+  reversalReason        String?                  @map("reversal_reason")
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([promoCodeId])
+  @@index([giftVoucherId])
+  @@index([referralCodeId])
+  @@map("booking_discount_redemptions")
 }

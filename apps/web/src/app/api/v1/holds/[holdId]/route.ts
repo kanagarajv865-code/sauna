@@ -56,6 +56,7 @@ export async function GET(
         suiteId: hold.suiteId,
         suiteName: hold.suite.name,
         locationId: hold.suite.locationId,
+        partnerOrgId: hold.suite.location.partnerOrgId,
         locationSlug: hold.suite.location.slug,
         locationName: hold.suite.location.name,
         locationCity: hold.suite.location.city,

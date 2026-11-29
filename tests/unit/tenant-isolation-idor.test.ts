@@ -784,7 +784,16 @@ describe("Tenant & customer isolation — Static API route invariants", () => {
       path.join(REPO_ROOT, "apps/web/src/app/api/v1/promos/validate/route.ts"),
       "utf8",
     );
-    expect(promoValidateRoute).toMatch(/if\s*\(\s*promo\.partnerOrgId\s*&&\s*promo\.partnerOrgId\s*!==\s*parsed\.data\.partnerOrgId\s*\)/);
+    expect(promoValidateRoute).toMatch(/validateDiscountCode\(/);
+    expect(promoValidateRoute).toMatch(/partnerOrgId:\s*parsed\.data\.partnerOrgId\s*\?\?\s*null/);
+
+    const discountsEngine = fs.readFileSync(
+      path.join(REPO_ROOT, "packages/booking-engine/src/discounts.ts"),
+      "utf8",
+    );
+    expect(discountsEngine).toMatch(
+      /if\s*\(\s*promo\.partnerOrgId\s*&&\s*promo\.partnerOrgId\s*!==\s*input\.partnerOrgId\s*\)/,
+    );
 
     const referralsRoute = fs.readFileSync(
       path.join(REPO_ROOT, "apps/web/src/app/api/v1/referrals/route.ts"),
