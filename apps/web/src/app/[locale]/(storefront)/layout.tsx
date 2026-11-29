@@ -1,0 +1,76 @@
+import { getTranslations } from "next-intl/server";
+import { Button } from "@privesauna/ui";
+import { Link } from "@/i18n/navigation";
+import { LocaleSwitcher } from "@/components/locale-switcher";
+import { getServerAuthPrincipal } from "@/lib/rbac";
+
+export default async function StorefrontLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [brand, nav, home, principal] = await Promise.all([
+    getTranslations("brand"),
+    getTranslations("nav"),
+    getTranslations("home"),
+    getServerAuthPrincipal(),
+  ]);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-canvas">
+      <header className="sticky top-0 z-30 border-b border-border bg-canvas/95 backdrop-blur">
+        <div className="mx-auto flex h-20 max-w-6xl items-center justify-between px-6">
+          <Link href="/" className="flex items-center gap-3">
+            <span className="inline-block h-3 w-3 rounded-full bg-bronze" aria-hidden="true" />
+            <span className="font-serif text-2xl tracking-tight text-charcoal">
+              {brand("name")}
+            </span>
+          </Link>
+
+          <nav className="hidden items-center gap-7 text-sm text-charcoal-soft md:flex">
+            <Link href="/" className="hover:text-charcoal transition-colors">
+              {nav("storefront")}
+            </Link>
+            <Link href="/partner" className="hover:text-charcoal transition-colors">
+              {nav("partnerPortal")}
+            </Link>
+            <Link href="/admin" className="hover:text-charcoal transition-colors">
+              {nav("adminConsole")}
+            </Link>
+          </nav>
+
+          <div className="flex items-center gap-3">
+            <LocaleSwitcher />
+            <Button asChild variant={principal ? "outline" : "charcoal"} size="sm">
+              <Link href="/inloggen">
+                {principal ? principal.name.split(" ")[0] : nav("signIn")}
+              </Link>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1">{children}</main>
+
+      <footer className="border-t border-border bg-surface/70">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-6 py-10 text-sm text-ink-muted md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="font-serif text-lg text-charcoal">{brand("name")}</p>
+            <p className="mt-1 text-xs">{home("footerNote")}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-6 text-xs">
+            <Link href="/inloggen" className="hover:text-charcoal">
+              {nav("signIn")}
+            </Link>
+            <Link href="/partner" className="hover:text-charcoal">
+              {nav("partnerPortal")}
+            </Link>
+            <Link href="/admin" className="hover:text-charcoal">
+              {nav("adminConsole")}
+            </Link>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
