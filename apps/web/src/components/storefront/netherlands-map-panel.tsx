@@ -6,7 +6,10 @@ import { Link } from "@/i18n/navigation";
 import { VenueVisual } from "./venue-visual";
 import {
   formatDurationLabel,
-  projectNetherlandsPercent,
+  layoutMapPins,
+  NL_MAP_OUTLINE_PATH,
+  NL_MAP_VIEWBOX,
+  projectToNlMap,
   type PublicLocationCard,
 } from "@/lib/storefront-shared";
 
@@ -37,9 +40,17 @@ export function NetherlandsMapPanel({
   onSelect: (slug: string) => void;
   onHover: (slug: string | null) => void;
 }) {
-  const activeSlug = hoveredSlug ?? selectedSlug ?? locations[0]?.slug ?? null;
+  const mapPins = React.useMemo(
+    () => layoutMapPins(locations, formatEuroCents),
+    [locations],
+  );
+
+  const activeSlug = hoveredSlug ?? selectedSlug ?? mapPins[0]?.location.slug ?? locations[0]?.slug ?? null;
   const previewLocation =
-    locations.find((loc) => loc.slug === selectedSlug) ?? locations[0] ?? null;
+    locations.find((loc) => loc.slug === selectedSlug) ??
+    mapPins[0]?.location ??
+    locations[0] ??
+    null;
   const previewHref = previewLocation
     ? buildDetailHref
       ? buildDetailHref(previewLocation.slug)
@@ -61,7 +72,7 @@ export function NetherlandsMapPanel({
       {/* Interactive map canvas */}
       <div className="relative h-[460px] w-full select-none sm:h-[540px]">
         <svg
-          viewBox="0 0 400 460"
+          viewBox={`0 0 ${NL_MAP_VIEWBOX.width} ${NL_MAP_VIEWBOX.height}`}
           preserveAspectRatio="none"
           className="h-full w-full"
           role="img"
@@ -79,34 +90,24 @@ export function NetherlandsMapPanel({
             <line x1="0" y1="368" x2="400" y2="368" />
           </g>
 
-          {/* Netherlands landmass silhouette */}
+          {/* Geographically projected Netherlands silhouette */}
           <path
-            d="M174,46 L216,38 L272,46 L326,64 L344,106 L332,148 L344,196 L324,244 L298,278 L272,332 L262,388 L234,422 L214,398 L216,356 L168,342 L114,330 L76,306 L88,266 L104,228 L122,182 L134,132 L146,84 Z"
+            d={NL_MAP_OUTLINE_PATH}
             fill="#faf8f4"
             stroke="#c9baa4"
             strokeWidth="1.5"
-          />
-
-          {/* IJsselmeer water tint */}
-          <path
-            d="M176,124 L218,116 L236,154 L222,192 L188,188 L174,158 Z"
-            fill="#e5e9e4"
-            stroke="#d0cabd"
-            strokeWidth="1"
+            strokeLinejoin="round"
           />
 
           {/* Subtle reference city labels for orientation */}
           {REFERENCE_CITIES.map((city) => {
-            const pos = projectNetherlandsPercent(city.lat, city.lng);
+            const pos = projectToNlMap(city.lat, city.lng);
             const hasVenuePin = locations.some(
               (l) => l.city.toLowerCase() === city.name.toLowerCase(),
             );
             if (hasVenuePin) return null;
             return (
-              <g
-                key={city.name}
-                transform={`translate(${(pos.leftPct / 100) * 400}, ${(pos.topPct / 100) * 460})`}
-              >
+              <g key={city.name} transform={`translate(${pos.x}, ${pos.y})`}>
                 <circle r="2" fill="#b4a796" />
                 <text
                   x="5"
@@ -120,12 +121,38 @@ export function NetherlandsMapPanel({
               </g>
             );
           })}
+
+          {/* Offset connector lines for decluttered pins */}
+          {mapPins.map((pin) => {
+            if (!pin.wasOffset) return null;
+            const isActive = pin.location.slug === activeSlug;
+            return (
+              <g key={`connector-${pin.location.id}`}>
+                <line
+                  x1={pin.anchorX}
+                  y1={pin.anchorY}
+                  x2={pin.x}
+                  y2={pin.y}
+                  stroke={isActive ? "var(--ps-charcoal)" : "#9f9485"}
+                  strokeWidth="1"
+                  strokeDasharray="2 2"
+                />
+                <circle
+                  cx={pin.anchorX}
+                  cy={pin.anchorY}
+                  r="2.5"
+                  fill={isActive ? "var(--ps-charcoal)" : "var(--ps-bronze)"}
+                />
+              </g>
+            );
+          })}
         </svg>
 
-        {/* Accessible HTML button price pins */}
-        {locations.map((loc) => {
-          if (loc.latitude === null || loc.longitude === null) return null;
-          const { leftPct, topPct } = projectNetherlandsPercent(loc.latitude, loc.longitude);
+        {/* Accessible decluttered HTML button price pins with visible keyboard focus ring */}
+        {mapPins.map((pin) => {
+          const loc = pin.location;
+          const leftPct = (pin.x / NL_MAP_VIEWBOX.width) * 100;
+          const topPct = (pin.y / NL_MAP_VIEWBOX.height) * 100;
           const isActive = loc.slug === activeSlug;
           const isSelected = loc.slug === selectedSlug;
 
@@ -134,7 +161,7 @@ export function NetherlandsMapPanel({
               key={loc.id}
               type="button"
               aria-pressed={isSelected}
-              aria-label={`${loc.name} in ${loc.city}, vanaf ${formatEuroCents(loc.minPriceCents)}`}
+              aria-label={`${loc.name} in ${loc.city}, vanaf ${pin.priceLabel}`}
               onClick={() => onSelect(loc.slug)}
               onMouseEnter={() => onHover(loc.slug)}
               onMouseLeave={() => onHover(null)}
@@ -144,13 +171,13 @@ export function NetherlandsMapPanel({
                 left: `${leftPct}%`,
                 top: `${topPct}%`,
               }}
-              className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums shadow-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
+              className={`absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold tabular-nums shadow-sm transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-canvas ${
                 isActive
                   ? "z-20 scale-110 border-charcoal bg-charcoal text-surface-elevated shadow-md"
                   : "z-10 border-border-strong bg-surface-elevated text-charcoal hover:border-charcoal"
               }`}
             >
-              {formatEuroCents(loc.minPriceCents)}
+              {pin.priceLabel}
             </button>
           );
         })}
