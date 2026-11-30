@@ -7,7 +7,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@privesauna/ui";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import { VenueVisual } from "@/components/storefront/venue-visual";
 import type { PublicLocationCard } from "@/lib/storefront-shared";
@@ -28,9 +28,11 @@ export interface RegionVenueCardLabels {
 export function RegionVenueCard({
   location,
   labels,
+  priority = false,
 }: {
   location: PublicLocationCard;
   labels: RegionVenueCardLabels;
+  priority?: boolean;
 }) {
   const visibleFacilities = location.facilities.slice(0, 4);
   const extraFacilityCount = Math.max(0, location.facilities.length - visibleFacilities.length);
@@ -48,6 +50,8 @@ export function RegionVenueCard({
           slug={location.slug}
           label={location.name}
           imageUrl={location.coverImageUrl}
+          priority={priority}
+          sizes="(min-width: 1024px) 360px, (min-width: 768px) 50vw, 100vw"
           className="ps-media-drift h-52 w-full"
         />
 

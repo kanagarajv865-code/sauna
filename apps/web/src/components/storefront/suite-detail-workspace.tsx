@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { Badge, Button, Card, CardContent } from "@privesauna/ui";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
 import {
@@ -20,7 +20,11 @@ import {
   getSuiteMinPriceCents,
 } from "@/lib/suite-detail";
 import { CancellationTimeline } from "./booking-funnel-chrome";
-import { SuiteBookingWidget } from "./suite-booking-widget";
+import {
+  SuiteBookingWidget,
+  type InitialSuiteAvailability,
+  type InitialSuiteQuote,
+} from "./suite-booking-widget";
 import { VenueVisual } from "./venue-visual";
 import {
   CheckIcon,
@@ -52,6 +56,8 @@ export function SuiteDetailWorkspace({
   initialSuiteId,
   defaultGuests,
   defaultDurationMins,
+  initialAvailability = null,
+  initialQuote = null,
 }: {
   location: PublicLocationDetail;
   defaultDate: string;
@@ -60,6 +66,8 @@ export function SuiteDetailWorkspace({
   initialSuiteId?: string | undefined;
   defaultGuests?: number | undefined;
   defaultDurationMins?: number | undefined;
+  initialAvailability?: InitialSuiteAvailability | null;
+  initialQuote?: InitialSuiteQuote | null;
 }) {
   const initialSuite =
     (initialSuiteId
@@ -204,6 +212,7 @@ export function SuiteDetailWorkspace({
                             label={suite.name}
                             imageUrl={suite.coverImageUrl}
                             variant={variant}
+                            sizes="(min-width: 640px) 200px, 100vw"
                             className="h-full w-full"
                           />
                           {isSelected ? (
@@ -392,7 +401,7 @@ export function SuiteDetailWorkspace({
 
           {/* Quiet-Luxury FAQ Accordion */}
           {location.faqs.length > 0 ? (
-            <section id="faq" className="scroll-mt-24 space-y-4">
+            <section id="faq" className="cv-auto scroll-mt-24 space-y-4">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
                   Goed om te weten
@@ -435,7 +444,7 @@ export function SuiteDetailWorkspace({
           ) : null}
 
           {/* Verified Reviews + Category Breakdown */}
-          <section id="beoordelingen" className="scroll-mt-24 space-y-5">
+          <section id="beoordelingen" className="cv-auto scroll-mt-24 space-y-5">
             <div className="flex flex-wrap items-end justify-between gap-2">
               <div>
                 <p className="text-[11px] font-medium uppercase tracking-[0.18em] text-bronze-ink">
@@ -595,6 +604,8 @@ export function SuiteDetailWorkspace({
             onSelectSuite={setSelectedSuiteId}
             defaultGuests={defaultGuests}
             defaultDurationMins={defaultDurationMins}
+            initialAvailability={initialAvailability}
+            initialQuote={initialQuote}
           />
         </div>
       </div>

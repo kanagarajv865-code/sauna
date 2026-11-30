@@ -11,11 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@privesauna/ui";
-import {
-  formatAmsterdamDateTime,
-  formatAmsterdamTime,
-  formatEuroCents,
-} from "@privesauna/shared";
+import { formatAmsterdamDateTime, formatAmsterdamTime } from "@privesauna/shared/format";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import {
   CheckoutErrorRecovery,

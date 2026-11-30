@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import {
   Badge,
   Button,

@@ -11,11 +11,16 @@ import {
   serializeJsonLd,
   utcToLocalDateString,
 } from "@privesauna/shared";
+import { calculateSuiteQuote, getSuiteAvailability } from "@privesauna/booking-engine";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
 import { buildLocaleAlternates, buildLocalizedUrl } from "@/i18n/urls";
 import { SuiteGalleryShowcase } from "@/components/storefront/suite-gallery-showcase";
 import { SuiteDetailWorkspace } from "@/components/storefront/suite-detail-workspace";
+import type {
+  InitialSuiteAvailability,
+  InitialSuiteQuote,
+} from "@/components/storefront/suite-booking-widget";
 import { MapPinIcon, StarFilledIcon } from "@/components/storefront/wellness-icons";
 import {
   CANCELLATION_POLICY_SUMMARY,
@@ -27,12 +32,17 @@ import {
   buildLocalBusinessJsonLd,
   findSeoRegion,
 } from "@/lib/seo";
-import { buildGallerySlides } from "@/lib/suite-detail-helpers";
 import {
+  buildGallerySlides,
+  resolveInitialSuiteSelection,
+} from "@/lib/suite-detail-helpers";
+import {
+  clampGuestCount,
   collectLocationAmenities,
   formatDepositPercentage,
   getLocationMinPriceSummary,
   parseRequestedBookingDate,
+  resolveInitialDurationMins,
 } from "@/lib/suite-detail";
 
 export const dynamic = "force-dynamic";
@@ -200,6 +210,77 @@ export default async function LocationDetailPage({
     },
   });
 
+  // Pre-compute initial availability and quote on the server for the initial
+  // suite (respecting forwarded search params) so the booking concierge paints
+  // ready-to-book without a client fetch waterfall or layout shift.
+  let initialAvailability: InitialSuiteAvailability | null = null;
+  let initialQuote: InitialSuiteQuote | null = null;
+  const defaultSuite =
+    initialSuite ??
+    resolveInitialSuiteSelection(location.suites, {
+      ...(requestedGuests !== undefined ? { defaultGuests: requestedGuests } : {}),
+      ...(requestedDurationMins !== undefined
+        ? { defaultDurationMins: requestedDurationMins }
+        : {}),
+    });
+  if (defaultSuite) {
+    const defaultDurationMins = resolveInitialDurationMins(defaultSuite, requestedDurationMins);
+    const defaultGuestCount = clampGuestCount(requestedGuests, defaultSuite);
+    try {
+      const [avail, quote] = await Promise.all([
+        getSuiteAvailability({
+          suiteId: defaultSuite.id,
+          localDate: requestedDate,
+          durationMins: defaultDurationMins,
+        }),
+        Promise.resolve(
+          calculateSuiteQuote({
+            suite: defaultSuite,
+            durationOptions: defaultSuite.durationOptions.map((opt) => ({
+              ...opt,
+              isActive: true,
+            })),
+            durationMins: defaultDurationMins,
+            guestCount: defaultGuestCount,
+          }),
+        ),
+      ]);
+      initialAvailability = {
+        suiteId: defaultSuite.id,
+        date: requestedDate,
+        durationMins: defaultDurationMins,
+        bookable: avail.bookable,
+        ...(avail.unavailableReason !== undefined
+          ? { unavailableReason: avail.unavailableReason }
+          : {}),
+        slots: avail.slots.map((s) => ({
+          startUtc: s.startUtc,
+          endUtc: s.endUtc,
+          startLocalTime: s.startLocalTime,
+          endLocalTime: s.endLocalTime,
+          durationMins: s.durationMins,
+        })),
+      };
+      initialQuote = {
+        suiteId: defaultSuite.id,
+        durationMins: defaultDurationMins,
+        guestCount: defaultGuestCount,
+        quote: {
+          baseDurationPriceCents: quote.baseDurationPriceCents,
+          extraGuestCount: quote.extraGuestCount,
+          extraGuestsCents: quote.extraGuestsCents,
+          extrasCents: quote.extrasCents,
+          discountCents: quote.discountCents,
+          subtotalCents: quote.subtotalCents,
+          vatCents: quote.vatCents,
+          totalCents: quote.totalCents,
+        },
+      };
+    } catch {
+      // Fall back to client fetch if availability/quote precomputation fails.
+    }
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:py-10">
       <script
@@ -351,6 +432,8 @@ export default async function LocationDetailPage({
         initialSuiteId={initialSuite?.id}
         defaultGuests={requestedGuests}
         defaultDurationMins={requestedDurationMins}
+        initialAvailability={initialAvailability}
+        initialQuote={initialQuote}
       />
     </div>
   );

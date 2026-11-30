@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { Link } from "@/i18n/navigation";
 import { VenueVisual } from "./venue-visual";
 import {
@@ -196,6 +196,7 @@ export function NetherlandsMapPanel({
                   slug={previewLocation.slug}
                   label={previewLocation.name}
                   imageUrl={previewLocation.coverImageUrl}
+                  sizes="80px"
                   className="h-full w-full"
                 />
               </Link>

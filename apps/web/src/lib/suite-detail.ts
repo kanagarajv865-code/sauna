@@ -1,4 +1,4 @@
-import { calculateBpsCents, roundHalfUp } from "@privesauna/shared";
+import { calculateBpsCents, roundHalfUp } from "@privesauna/shared/money";
 import {
   getFacilityLabel,
   normalizeFacilitySlug,

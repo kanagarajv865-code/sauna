@@ -13,7 +13,8 @@ import {
   Input,
   Label,
 } from "@privesauna/ui";
-import { formatAmsterdamDateTime, formatEuroCents } from "@privesauna/shared";
+import { formatAmsterdamDateTime } from "@privesauna/shared/format";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { authClient } from "@/lib/auth-client";
 import { getNextRovingIndex } from "@/lib/a11y";
 import { Link, useRouter } from "@/i18n/navigation";

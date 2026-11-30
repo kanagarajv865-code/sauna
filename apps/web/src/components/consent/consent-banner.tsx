@@ -33,11 +33,15 @@ function syncConsentToDataLayer(state: ConsentModeV2State, mode: "default" | "up
 
 export function ConsentBanner({
   analyticsProvider,
+  initialOpen = false,
+  syncOnMount = true,
 }: {
   analyticsProvider: "stub" | "ga4" | "gtm";
+  initialOpen?: boolean;
+  syncOnMount?: boolean;
 }) {
-  const [visible, setVisible] = useState(false);
-  const [showCustomize, setShowCustomize] = useState(false);
+  const [visible, setVisible] = useState(initialOpen);
+  const [showCustomize, setShowCustomize] = useState(initialOpen);
   const [hasSavedConsent, setHasSavedConsent] = useState(false);
   const [analyticsEnabled, setAnalyticsEnabled] = useState(false);
   const [marketingEnabled, setMarketingEnabled] = useState(false);
@@ -53,11 +57,17 @@ export function ConsentBanner({
       setHasSavedConsent(true);
       setAnalyticsEnabled(stored.analytics_storage === "granted");
       setMarketingEnabled(stored.ad_storage === "granted");
-      syncConsentToDataLayer(stored, "update");
-      setVisible(false);
+      if (syncOnMount) {
+        syncConsentToDataLayer(stored, "update");
+      }
+      if (!initialOpen) {
+        setVisible(false);
+      }
     } else {
-      const defaults = createDefaultConsentState();
-      syncConsentToDataLayer(defaults, "default");
+      if (syncOnMount) {
+        const defaults = createDefaultConsentState();
+        syncConsentToDataLayer(defaults, "default");
+      }
       setVisible(true);
     }
 
@@ -68,7 +78,7 @@ export function ConsentBanner({
     };
     window.addEventListener(CONSENT_OPEN_EVENT, onOpen);
     return () => window.removeEventListener(CONSENT_OPEN_EVENT, onOpen);
-  }, []);
+  }, [initialOpen, syncOnMount]);
 
   const handleDismissModal = useCallback(() => {
     if (hasSavedConsent) {
@@ -281,19 +291,4 @@ export function ConsentBanner({
   );
 }
 
-export function CookiePreferencesTrigger({ label }: { label: string }) {
-  return (
-    <button
-      type="button"
-      aria-haspopup="dialog"
-      onClick={() => {
-        if (typeof window !== "undefined") {
-          window.dispatchEvent(new CustomEvent(CONSENT_OPEN_EVENT));
-        }
-      }}
-      className="rounded-sm text-xs text-ink-muted underline-offset-4 transition-colors hover:text-charcoal hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-    >
-      {label}
-    </button>
-  );
-}
+export { CookiePreferencesTrigger } from "./cookie-preferences-trigger";

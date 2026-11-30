@@ -1,7 +1,7 @@
 import { Link } from "@/i18n/navigation";
 import { BrandMark } from "@/components/brand-mark";
 import { LocaleSwitcher } from "@/components/locale-switcher";
-import { CookiePreferencesTrigger } from "@/components/consent/consent-banner";
+import { CookiePreferencesTrigger } from "@/components/consent/cookie-preferences-trigger";
 import { FOOTER_REGIONS } from "@/lib/nav-utils";
 
 export interface SiteFooterLabels {
@@ -29,7 +29,7 @@ export interface SiteFooterLabels {
 
 export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
   return (
-    <footer className="ps-band-atmosphere border-t border-border text-charcoal-soft">
+    <footer className="cv-auto ps-band-atmosphere border-t border-border text-charcoal-soft">
       {/* Quiet-luxury trust strip */}
       <div className="border-b border-border/80 bg-surface-elevated/60">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 text-xs text-ink-muted sm:px-6">

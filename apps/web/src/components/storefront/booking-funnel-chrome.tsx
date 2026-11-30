@@ -1,5 +1,5 @@
 import * as React from "react";
-import { formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { getCancellationTiers } from "@/lib/booking-funnel-helpers";
 
 interface IconProps {

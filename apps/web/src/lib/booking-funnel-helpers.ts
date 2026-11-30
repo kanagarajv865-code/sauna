@@ -1,4 +1,4 @@
-import { EUROPE_AMSTERDAM_TZ } from "@privesauna/shared";
+import { EUROPE_AMSTERDAM_TZ } from "@privesauna/shared/format";
 import {
   formatShortDutchDate,
   groupSlotsByDaypart,

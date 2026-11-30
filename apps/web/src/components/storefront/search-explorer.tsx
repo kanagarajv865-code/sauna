@@ -1,12 +1,12 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import * as React from "react";
 import { useTranslations } from "next-intl";
 import { Button, Input, Label } from "@privesauna/ui";
 import { useRouter } from "@/i18n/navigation";
 import { getNextRovingIndex, useFocusTrap } from "@/lib/a11y";
 import { LocationEditorialRow } from "./location-editorial-row";
-import { NetherlandsMapPanel } from "./netherlands-map-panel";
 import {
   ApiErrorState,
   SearchNoResultsState,
@@ -68,6 +68,26 @@ function pickDefaultMapSlug(
   return firstMapped?.slug ?? list[0]?.slug ?? null;
 }
 
+function MapPanelSkeleton() {
+  return (
+    <div
+      className="overflow-hidden rounded-2xl border border-border bg-surface/60"
+      aria-busy="true"
+      aria-label="Kaart wordt geladen"
+    >
+      <div className="h-10 border-b border-border/70 bg-canvas/80" />
+      <div className="h-[460px] w-full animate-pulse bg-surface/70 sm:h-[540px]" />
+    </div>
+  );
+}
+
+const NetherlandsMapPanel = dynamic(
+  () => import("./netherlands-map-panel").then((mod) => mod.NetherlandsMapPanel),
+  {
+    ssr: false,
+    loading: () => <MapPanelSkeleton />,
+  },
+);
 export function SearchExplorer({
   initialLocations,
   initialEffectiveDate,
@@ -191,7 +211,9 @@ export function SearchExplorer({
       const targetUrl = urlQs ? `/zoeken?${urlQs}` : "/zoeken";
 
       lastPushedUrlRef.current = targetUrl;
-      router.replace(targetUrl, { scroll: false });
+      React.startTransition(() => {
+        router.replace(targetUrl, { scroll: false });
+      });
 
       try {
         const res = await fetch(`/api/v1/locations${apiQs ? `?${apiQs}` : ""}`, {
@@ -203,7 +225,7 @@ export function SearchExplorer({
           effectiveDate?: string | null;
           error?: { message?: string };
         };
-        if (reqId !== requestIdRef.current) return;
+        if (controller.signal.aborted || reqId !== requestIdRef.current) return;
         if (!res.ok) {
           const kind = classifyApiError({
             status: res.status,
@@ -214,9 +236,11 @@ export function SearchExplorer({
           return;
         }
         const nextList = json.locations ?? [];
-        setLocations(nextList);
-        setEffectiveDate(json.effectiveDate ?? null);
-        setSelectedMapSlug((prev) => pickDefaultMapSlug(nextList, prev));
+        React.startTransition(() => {
+          setLocations(nextList);
+          setEffectiveDate(json.effectiveDate ?? null);
+          setSelectedMapSlug((prev) => pickDefaultMapSlug(nextList, prev));
+        });
       } catch (err) {
         if (controller.signal.aborted || reqId !== requestIdRef.current) return;
         const kind = classifyApiError({
@@ -226,7 +250,7 @@ export function SearchExplorer({
         setErrorKind(kind);
         setError(err instanceof Error ? err.message : "Zoeken mislukt.");
       } finally {
-        if (reqId === requestIdRef.current) {
+        if (!controller.signal.aborted && reqId === requestIdRef.current) {
           setLoading(false);
         }
       }
@@ -805,13 +829,14 @@ export function SearchExplorer({
             }`}
           >
             <div className="divide-y divide-border">
-              {locations.map((loc) => (
+              {locations.map((loc, idx) => (
                 <LocationEditorialRow
                   key={loc.id}
                   location={loc}
                   effectiveDate={effectiveDate}
                   buildDetailHref={buildLocationHref}
                   compact
+                  priority={idx < 2}
                   highlighted={hoveredSlug === loc.slug || selectedMapSlug === loc.slug}
                   onHighlight={setHoveredSlug}
                   onSelectMap={(slug) => setSelectedMapSlug(slug)}
@@ -839,12 +864,13 @@ export function SearchExplorer({
               loading ? "opacity-60 transition-opacity" : ""
             }`}
           >
-            {locations.map((loc) => (
+            {locations.map((loc, idx) => (
               <LocationEditorialRow
                 key={loc.id}
                 location={loc}
                 effectiveDate={effectiveDate}
                 buildDetailHref={buildLocationHref}
+                priority={idx < 2}
               />
             ))}
           </div>

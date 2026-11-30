@@ -1,4 +1,4 @@
-import { isSafeMediaImageUrl } from "@privesauna/shared";
+import { isSafeMediaImageUrl } from "@privesauna/shared/media-url";
 import type { PublicLocationDetail } from "./storefront-shared";
 
 export type VenueVisualVariant = "sanctuary" | "timber" | "thermal" | "courtyard";

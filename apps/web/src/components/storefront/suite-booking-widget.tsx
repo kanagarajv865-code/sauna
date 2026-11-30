@@ -12,7 +12,7 @@ import {
   Input,
   Label,
 } from "@privesauna/ui";
-import { addDaysToLocalDate, formatEuroCents } from "@privesauna/shared";
+import { formatEuroCents } from "@privesauna/shared/money";
 import { useRouter } from "@/i18n/navigation";
 import { getNextRovingIndex } from "@/lib/a11y";
 import { getFacilityLabel, type PublicLocationDetail } from "@/lib/storefront-shared";
@@ -107,21 +107,40 @@ interface AvailabilityResponse {
   error?: { message?: string };
 }
 
+export interface SuiteQuoteSnapshot {
+  durationMins?: number;
+  guestCount?: number;
+  includedGuests?: number;
+  baseDurationPriceCents: number;
+  extraGuestCount: number;
+  extraGuestsCents: number;
+  extrasCents: number;
+  discountCents: number;
+  subtotalCents: number;
+  vatRateBps?: number;
+  vatCents: number;
+  totalCents: number;
+}
+
 interface QuoteResponse {
-  quote?: {
-    durationMins?: number;
-    guestCount?: number;
-    includedGuests?: number;
-    baseDurationPriceCents: number;
-    extraGuestCount: number;
-    extraGuestsCents: number;
-    extrasCents: number;
-    discountCents: number;
-    subtotalCents: number;
-    vatRateBps?: number;
-    vatCents: number;
-    totalCents: number;
-  };
+  quote?: SuiteQuoteSnapshot;
+  error?: { message?: string };
+}
+
+export interface InitialSuiteAvailability {
+  suiteId: string;
+  date: string;
+  durationMins: number;
+  bookable: boolean;
+  unavailableReason?: string;
+  slots: SlotItem[];
+}
+
+export interface InitialSuiteQuote {
+  suiteId: string;
+  durationMins: number;
+  guestCount: number;
+  quote: SuiteQuoteSnapshot;
 }
 
 export function SuiteBookingWidget({
@@ -133,6 +152,8 @@ export function SuiteBookingWidget({
   defaultDurationMins,
   selectedSuiteId: controlledSuiteId,
   onSelectSuite,
+  initialAvailability = null,
+  initialQuote = null,
 }: {
   location: PublicLocationDetail;
   defaultDate: string;
@@ -142,6 +163,8 @@ export function SuiteBookingWidget({
   defaultDurationMins?: number | undefined;
   selectedSuiteId?: string | undefined;
   onSelectSuite?: ((suiteId: string) => void) | undefined;
+  initialAvailability?: InitialSuiteAvailability | null;
+  initialQuote?: InitialSuiteQuote | null;
 }) {
   const router = useRouter();
   const tLoading = useTranslations("states.loading");
@@ -159,29 +182,75 @@ export function SuiteBookingWidget({
   const selectedSuite =
     location.suites.find((s) => s.id === activeSuiteId) ?? location.suites[0] ?? null;
 
+  const initialDuration = initialSuite
+    ? resolveInitialDurationMins(initialSuite, defaultDurationMins)
+    : 120;
+  const initialGuests = initialSuite ? clampGuestCount(defaultGuests, initialSuite) : 2;
+
   const [date, setDate] = React.useState<string>(defaultDate);
-  const [durationMins, setDurationMins] = React.useState<number>(() =>
-    initialSuite ? resolveInitialDurationMins(initialSuite, defaultDurationMins) : 120,
-  );
-  const [guestCount, setGuestCount] = React.useState<number>(() =>
-    initialSuite ? clampGuestCount(defaultGuests, initialSuite) : 2,
-  );
+  const [durationMins, setDurationMins] = React.useState<number>(initialDuration);
+  const [guestCount, setGuestCount] = React.useState<number>(initialGuests);
   const [selectedAddonIds, setSelectedAddonIds] = React.useState<string[]>([]);
-  const [slots, setSlots] = React.useState<SlotItem[]>([]);
-  const [bookable, setBookable] = React.useState<boolean>(true);
-  const [blockedReason, setBlockedReason] = React.useState<string | null>(null);
-  const [loadingSlots, setLoadingSlots] = React.useState<boolean>(false);
+
+  const hasHydratedAvailability =
+    initialAvailability !== null &&
+    selectedSuite !== null &&
+    initialAvailability.suiteId === selectedSuite.id &&
+    initialAvailability.date === defaultDate &&
+    initialAvailability.durationMins === initialDuration;
+
+  const hasHydratedQuote =
+    initialQuote !== null &&
+    selectedSuite !== null &&
+    initialQuote.suiteId === selectedSuite.id &&
+    initialQuote.durationMins === initialDuration &&
+    initialQuote.guestCount === initialGuests;
+
+  const [slots, setSlots] = React.useState<SlotItem[]>(
+    hasHydratedAvailability ? initialAvailability.slots : [],
+  );
+  const [bookable, setBookable] = React.useState<boolean>(
+    hasHydratedAvailability ? initialAvailability.bookable : true,
+  );
+  const [blockedReason, setBlockedReason] = React.useState<string | null>(
+    hasHydratedAvailability ? initialAvailability.unavailableReason ?? null : null,
+  );
+  const [loadingSlots, setLoadingSlots] = React.useState<boolean>(!hasHydratedAvailability);
   const [slotsErrorKind, setSlotsErrorKind] = React.useState<StorefrontErrorKind | null>(null);
   const [slotsReloadTick, setSlotsReloadTick] = React.useState<number>(0);
   const [selectedSlotStart, setSelectedSlotStart] = React.useState<string | null>(null);
   const [serverQuoteState, setServerQuoteState] = React.useState<{
     key: string;
     quote: ClientQuoteBreakdown;
-  } | null>(null);
+  } | null>(() => {
+    if (!hasHydratedQuote || !selectedSuite || !initialQuote) return null;
+    const initialPricing = resolveDurationPricing(selectedSuite, initialDuration);
+    const q = initialQuote.quote;
+    return {
+      key: `${selectedSuite.id}:${initialDuration}:${initialGuests}:0`,
+      quote: {
+        durationMins: q.durationMins ?? initialDuration,
+        guestCount: q.guestCount ?? initialGuests,
+        includedGuests: q.includedGuests ?? initialPricing.includedGuests,
+        extraGuestCount: q.extraGuestCount,
+        extraGuestPriceCents: initialPricing.extraGuestPriceCents,
+        baseDurationPriceCents: q.baseDurationPriceCents,
+        extraGuestsCents: q.extraGuestsCents,
+        extrasCents: q.extrasCents,
+        discountCents: q.discountCents,
+        subtotalCents: q.subtotalCents,
+        vatRateBps: q.vatRateBps ?? 2100,
+        vatCents: q.vatCents,
+        totalCents: q.totalCents,
+      },
+    };
+  });
   const [quoteSyncing, setQuoteSyncing] = React.useState<boolean>(false);
   const [submitting, setSubmitting] = React.useState<boolean>(false);
   const [error, setError] = React.useState<string | null>(null);
   const [errorKind, setErrorKind] = React.useState<StorefrontErrorKind | null>(null);
+  const hydratedAvailConsumedRef = React.useRef<boolean>(false);
+  const hydratedQuoteConsumedRef = React.useRef<boolean>(false);
   const suiteRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const durationRadioRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
   const slotRadioRefs = React.useRef<Map<string, HTMLButtonElement>>(new Map());
@@ -219,22 +288,18 @@ export function SuiteBookingWidget({
     [location.addonExtras, selectedSuite?.id],
   );
 
-  const effectiveSelectedAddonIds = React.useMemo(
+  const effectiveAddonIds = React.useMemo(
     () => selectedAddonIds.filter((id) => suiteAddons.some((addon) => addon.id === id)),
     [selectedAddonIds, suiteAddons],
   );
 
   const maxDate = React.useMemo(() => {
     if (!selectedSuite) return undefined;
-    try {
-      return addDaysToLocalDate(minDate, selectedSuite.maxAdvanceDays, location.timezone);
-    } catch {
-      return undefined;
-    }
-  }, [minDate, selectedSuite, location.timezone]);
+    return addDaysIso(minDate, selectedSuite.maxAdvanceDays);
+  }, [minDate, selectedSuite]);
   const selectedExtrasCents = React.useMemo(() => {
     return suiteAddons
-      .filter((a) => effectiveSelectedAddonIds.includes(a.id))
+      .filter((a) => effectiveAddonIds.includes(a.id))
       .reduce(
         (sum, addon) =>
           sum +
@@ -243,7 +308,7 @@ export function SuiteBookingWidget({
             : addon.priceCents),
         0,
       );
-  }, [suiteAddons, effectiveSelectedAddonIds, effectiveGuestCount]);
+  }, [suiteAddons, effectiveAddonIds, effectiveGuestCount]);
 
   const activeDurationPricing = React.useMemo(
     () => (selectedSuite ? resolveDurationPricing(selectedSuite, effectiveDurationMins) : null),
@@ -311,8 +376,21 @@ export function SuiteBookingWidget({
       return;
     }
 
+    if (
+      !hydratedAvailConsumedRef.current &&
+      slotsReloadTick === 0 &&
+      initialAvailability &&
+      initialAvailability.suiteId === selectedSuite.id &&
+      initialAvailability.date === date &&
+      initialAvailability.durationMins === effectiveDurationMins
+    ) {
+      hydratedAvailConsumedRef.current = true;
+      setLoadingSlots(false);
+      return;
+    }
+    hydratedAvailConsumedRef.current = true;
+
     const controller = new AbortController();
-    let active = true;
     setLoadingSlots(true);
     setSlots([]);
     setSelectedSlotStart(null);
@@ -328,34 +406,38 @@ export function SuiteBookingWidget({
     )
       .then(async (res) => {
         const json = (await res.json().catch(() => ({}))) as AvailabilityResponse;
-        if (!active) return;
-        if (!res.ok) {
-          const kind = classifyApiError({
-            status: res.status,
-            isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
-          });
-          setSlots([]);
-          setBookable(false);
-          if (isOfflineOrServerError(kind)) {
-            setSlotsErrorKind(kind);
-            setBlockedReason(null);
-          } else {
-            setBlockedReason(json.error?.message ?? "Beschikbaarheid kon niet worden geladen.");
+        if (controller.signal.aborted) return;
+        React.startTransition(() => {
+          if (!res.ok) {
+            const kind = classifyApiError({
+              status: res.status,
+              isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
+            });
+            setSlots([]);
+            setBookable(false);
+            if (isOfflineOrServerError(kind)) {
+              setSlotsErrorKind(kind);
+              setBlockedReason(null);
+            } else {
+              setBlockedReason(json.error?.message ?? "Beschikbaarheid kon niet worden geladen.");
+            }
+            return;
           }
-          return;
-        }
-        if (!json.availability) {
-          setSlots([]);
-          setBookable(false);
-          setBlockedReason(json.error?.message ?? "Geen beschikbaarheid gevonden.");
-          return;
-        }
-        setBookable(json.availability.bookable);
-        setBlockedReason(json.availability.unavailableReason ?? null);
-        setSlots(json.availability.slots);
+          if (!json.availability) {
+            setSlots([]);
+            setBookable(false);
+            setBlockedReason(json.error?.message ?? "Geen beschikbaarheid gevonden.");
+            return;
+          }
+          setBookable(json.availability.bookable);
+          setBlockedReason(json.availability.unavailableReason ?? null);
+          setSlots(json.availability.slots);
+        });
       })
       .catch((err) => {
-        if (!active || (err instanceof DOMException && err.name === "AbortError")) return;
+        if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         setSlots([]);
         setBookable(false);
         setBlockedReason(null);
@@ -367,19 +449,32 @@ export function SuiteBookingWidget({
         );
       })
       .finally(() => {
-        if (active) setLoadingSlots(false);
+        if (!controller.signal.aborted) setLoadingSlots(false);
       });
 
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [selectedSuite, date, effectiveDurationMins, slotsReloadTick]);
+  }, [selectedSuite, date, effectiveDurationMins, initialAvailability, slotsReloadTick]);
 
   React.useEffect(() => {
     if (!selectedSuite || !activeDurationPricing || !quoteKey) return;
+
+    if (
+      !hydratedQuoteConsumedRef.current &&
+      initialQuote &&
+      initialQuote.suiteId === selectedSuite.id &&
+      initialQuote.durationMins === effectiveDurationMins &&
+      initialQuote.guestCount === effectiveGuestCount &&
+      selectedExtrasCents === 0
+    ) {
+      hydratedQuoteConsumedRef.current = true;
+      setQuoteSyncing(false);
+      return;
+    }
+    hydratedQuoteConsumedRef.current = true;
+
     const controller = new AbortController();
-    let active = true;
     setQuoteSyncing(true);
 
     fetch(`/api/v1/suites/${selectedSuite.id}/quote`, {
@@ -397,36 +492,37 @@ export function SuiteBookingWidget({
         return (await res.json()) as QuoteResponse;
       })
       .then((json) => {
-        if (!active || !json?.quote) return;
+        if (controller.signal.aborted || !json?.quote) return;
         const q = json.quote;
-        setServerQuoteState({
-          key: quoteKey,
-          quote: {
-            durationMins: q.durationMins ?? effectiveDurationMins,
-            guestCount: q.guestCount ?? effectiveGuestCount,
-            includedGuests: q.includedGuests ?? activeDurationPricing.includedGuests,
-            extraGuestCount: q.extraGuestCount,
-            extraGuestPriceCents: activeDurationPricing.extraGuestPriceCents,
-            baseDurationPriceCents: q.baseDurationPriceCents,
-            extraGuestsCents: q.extraGuestsCents,
-            extrasCents: q.extrasCents,
-            discountCents: q.discountCents,
-            subtotalCents: q.subtotalCents,
-            vatRateBps: q.vatRateBps ?? 2100,
-            vatCents: q.vatCents,
-            totalCents: q.totalCents,
-          },
+        React.startTransition(() => {
+          setServerQuoteState({
+            key: quoteKey,
+            quote: {
+              durationMins: q.durationMins ?? effectiveDurationMins,
+              guestCount: q.guestCount ?? effectiveGuestCount,
+              includedGuests: q.includedGuests ?? activeDurationPricing.includedGuests,
+              extraGuestCount: q.extraGuestCount,
+              extraGuestPriceCents: activeDurationPricing.extraGuestPriceCents,
+              baseDurationPriceCents: q.baseDurationPriceCents,
+              extraGuestsCents: q.extraGuestsCents,
+              extrasCents: q.extrasCents,
+              discountCents: q.discountCents,
+              subtotalCents: q.subtotalCents,
+              vatRateBps: q.vatRateBps ?? 2100,
+              vatCents: q.vatCents,
+              totalCents: q.totalCents,
+            },
+          });
         });
       })
       .catch(() => {
         // Fall back to deterministic localQuote preview silently.
       })
       .finally(() => {
-        if (active) setQuoteSyncing(false);
+        if (!controller.signal.aborted) setQuoteSyncing(false);
       });
 
     return () => {
-      active = false;
       controller.abort();
     };
   }, [
@@ -436,6 +532,7 @@ export function SuiteBookingWidget({
     effectiveDurationMins,
     effectiveGuestCount,
     selectedExtrasCents,
+    initialQuote,
   ]);
 
   const selectedSlot = slots.find((s) => s.startUtc === selectedSlotStart) ?? null;
@@ -464,7 +561,7 @@ export function SuiteBookingWidget({
           guestStartUtc: selectedSlot.startUtc,
           guestEndUtc: selectedSlot.endUtc,
           guestCount: effectiveGuestCount,
-          addonIds: effectiveSelectedAddonIds,
+          addonIds: effectiveAddonIds,
           sessionToken,
         }),
       });
@@ -842,7 +939,7 @@ export function SuiteBookingWidget({
                 <span aria-hidden="true">−</span>
               </button>
               <div className="text-center" role="status" aria-live="polite" aria-atomic="true">
-                <div className="text-sm font-semibold text-charcoal">
+                <div className="text-sm font-semibold text-charcoal tabular-nums">
                   {effectiveGuestCount} {effectiveGuestCount === 1 ? "gast" : "gasten"}
                 </div>
                 <div className="text-[10px] text-ink-muted">
@@ -870,9 +967,9 @@ export function SuiteBookingWidget({
           </div>
         </div>
 
-        {/* Step 5: Live Time Slots Grouped by Daypart */}
+        {/* Step 5: Live Time Slots Grouped by Daypart (reserved min-height for 0 CLS) */}
         <fieldset
-          className="space-y-3 border-t border-border/70 pt-5"
+          className="min-h-[120px] space-y-3 border-t border-border/70 pt-5"
           aria-busy={loadingSlots}
         >
           <legend
@@ -890,7 +987,7 @@ export function SuiteBookingWidget({
                   Nog maar {slots.length} {slots.length === 1 ? "plek" : "plekken"} vrij
                 </Badge>
               ) : (
-                <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft">
+                <span className="rounded-full bg-surface px-2.5 py-0.5 text-[11px] font-medium text-charcoal-soft tabular-nums">
                   {slots.length} {slots.length === 1 ? "tijd vrij" : "tijden vrij"}
                 </span>
               )}
@@ -901,7 +998,7 @@ export function SuiteBookingWidget({
             <div className="rounded-xl border border-ochre-border bg-ochre-soft/75 p-4 text-xs leading-relaxed text-charcoal-soft">
               Kies een geldige datum om beschikbare tijdslots te bekijken.
             </div>
-          ) : loadingSlots ? (
+          ) : loadingSlots && slots.length === 0 ? (
             <SlotGridSkeleton label={tLoading("slots")} />
           ) : slotsErrorKind ? (
             <ApiErrorState
@@ -934,7 +1031,9 @@ export function SuiteBookingWidget({
             <div
               role="radiogroup"
               aria-labelledby="booking-slots-legend"
-              className="space-y-3.5"
+              className={`space-y-3.5 transition-opacity ${
+                loadingSlots ? "pointer-events-none opacity-60" : "opacity-100"
+              }`}
             >
               {groupedSlots.map((group) => (
                 <div key={group.key} className="space-y-1.5">
@@ -996,7 +1095,7 @@ export function SuiteBookingWidget({
             </legend>
             <div className="space-y-2">
               {suiteAddons.map((addon) => {
-                const checked = effectiveSelectedAddonIds.includes(addon.id);
+                const checked = effectiveAddonIds.includes(addon.id);
                 const addonTotal =
                   addon.pricingUnit === "PER_GUEST"
                     ? addon.priceCents * effectiveGuestCount
@@ -1057,10 +1156,10 @@ export function SuiteBookingWidget({
           </fieldset>
         ) : null}
 
-        {/* Transparent Receipt Breakdown */}
+        {/* Transparent Receipt Breakdown (reserved min-height for 0 CLS) */}
         {activeQuote ? (
           <div
-            className="rounded-2xl border border-border bg-surface/55 p-4"
+            className="min-h-[124px] rounded-2xl border border-border bg-surface/55 p-4"
             aria-live="polite"
           >
             <PriceBreakdownList
@@ -1068,7 +1167,7 @@ export function SuiteBookingWidget({
               baseDurationPriceCents={activeQuote.baseDurationPriceCents}
               extraGuestCount={activeQuote.extraGuestCount}
               extraGuestsCents={activeQuote.extraGuestsCents}
-              extrasLabel={`Gekozen extra's (${effectiveSelectedAddonIds.length})`}
+              extrasLabel={`Gekozen extra's (${effectiveAddonIds.length})`}
               extrasCents={activeQuote.extrasCents}
               discountCents={activeQuote.discountCents}
               vatCents={activeQuote.vatCents}

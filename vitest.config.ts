@@ -18,28 +18,52 @@ if (fs.existsSync(rootEnvPath)) {
 
 export default defineConfig({
   resolve: {
-    alias: {
-      "@": path.resolve(process.cwd(), "apps/web/src"),
-      "@privesauna/shared": path.resolve(process.cwd(), "packages/shared/src/index.ts"),
-      "@privesauna/db": path.resolve(process.cwd(), "packages/db/src/index.ts"),
-      "@privesauna/ui": path.resolve(process.cwd(), "packages/ui/src/index.ts"),
-      "@privesauna/booking-engine": path.resolve(
-        process.cwd(),
-        "packages/booking-engine/src/index.ts",
-      ),
-      "@privesauna/calendar-sync": path.resolve(
-        process.cwd(),
-        "packages/calendar-sync/src/index.ts",
-      ),
-      "@privesauna/payments": path.resolve(
-        process.cwd(),
-        "packages/payments/src/index.ts",
-      ),
-      "@privesauna/notifications": path.resolve(
-        process.cwd(),
-        "packages/notifications/src/index.ts",
-      ),
-    },
+    alias: [
+      {
+        find: "@privesauna/shared/money",
+        replacement: path.resolve(process.cwd(), "packages/shared/src/money.ts"),
+      },
+      {
+        find: "@privesauna/shared/format",
+        replacement: path.resolve(process.cwd(), "packages/shared/src/format.ts"),
+      },
+      {
+        find: "@privesauna/shared/media-url",
+        replacement: path.resolve(process.cwd(), "packages/shared/src/media-url.ts"),
+      },
+      {
+        find: "@privesauna/shared",
+        replacement: path.resolve(process.cwd(), "packages/shared/src/index.ts"),
+      },
+      {
+        find: "@privesauna/db",
+        replacement: path.resolve(process.cwd(), "packages/db/src/index.ts"),
+      },
+      {
+        find: "@privesauna/ui",
+        replacement: path.resolve(process.cwd(), "packages/ui/src/index.ts"),
+      },
+      {
+        find: "@privesauna/booking-engine",
+        replacement: path.resolve(process.cwd(), "packages/booking-engine/src/index.ts"),
+      },
+      {
+        find: "@privesauna/calendar-sync",
+        replacement: path.resolve(process.cwd(), "packages/calendar-sync/src/index.ts"),
+      },
+      {
+        find: "@privesauna/payments",
+        replacement: path.resolve(process.cwd(), "packages/payments/src/index.ts"),
+      },
+      {
+        find: "@privesauna/notifications",
+        replacement: path.resolve(process.cwd(), "packages/notifications/src/index.ts"),
+      },
+      {
+        find: "@",
+        replacement: path.resolve(process.cwd(), "apps/web/src"),
+      },
+    ],
   },
   test: {
     environment: "node",

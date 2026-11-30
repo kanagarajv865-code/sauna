@@ -28,6 +28,27 @@ const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: {
+    formats: ["image/avif", "image/webp"],
+    deviceSizes: [640, 750, 828, 1080, 1200, 1440],
+    imageSizes: [160, 256, 384, 480, 640],
+    minimumCacheTTL: 60 * 60 * 24 * 30,
+  },
+  experimental: {
+    optimizePackageImports: ["@privesauna/ui", "next-intl"],
+  },
+  webpack(config) {
+    config.module.rules.push({
+      test: /\.woff2$/i,
+      issuer: /\.[jt]sx?$/,
+      type: "asset/resource",
+      generator: {
+        filename: "static/media/[name].[hash:8][ext]",
+        publicPath: "/_next/",
+      },
+    });
+    return config;
+  },
   transpilePackages: [
     "@privesauna/ui",
     "@privesauna/shared",

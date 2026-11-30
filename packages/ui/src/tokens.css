@@ -113,9 +113,9 @@
   --ps-duration-steam: 9500ms;
 
   /* Expressive Typography — Self-hosted Fraunces Variable, Plus Jakarta Sans Variable & IBM Plex Mono */
-  --ps-font-serif: "Fraunces Variable", "Fraunces", Georgia, serif;
-  --ps-font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif;
-  --ps-font-mono: "IBM Plex Mono", monospace;
+  --ps-font-serif: "Fraunces Variable", "Fraunces", "Fraunces Fallback", Georgia, serif;
+  --ps-font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Plus Jakarta Sans Fallback", sans-serif;
+  --ps-font-mono: "IBM Plex Mono", "IBM Plex Mono Fallback", monospace;
 
   /* Expressive Editorial Type Rhythm & Optical Axes */
   --ps-font-serif-variation-display: "opsz" 72, "SOFT" 55, "WONK" 1;
@@ -136,4 +136,32 @@
     --ps-duration-slow: 1ms;
     --ps-duration-media: 1ms;
   }
+}
+
+/* Metric-adjusted local fallback faces to eliminate font-swap layout shift (CLS) */
+@font-face {
+  font-family: "Fraunces Fallback";
+  src: local("Georgia");
+  size-adjust: 103%;
+  ascent-override: 95%;
+  descent-override: 25%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Plus Jakarta Sans Fallback";
+  src: local("Verdana"), local("Geneva");
+  size-adjust: 94%;
+  ascent-override: 104%;
+  descent-override: 26%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "IBM Plex Mono Fallback";
+  src: local("Courier New");
+  size-adjust: 100%;
+  ascent-override: 98%;
+  descent-override: 26%;
+  line-gap-override: 0%;
 }

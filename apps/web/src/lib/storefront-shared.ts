@@ -1,4 +1,4 @@
-import { roundHalfUp } from "@privesauna/shared";
+import { roundHalfUp } from "@privesauna/shared/money";
 
 export interface FacilityOption {
   slug: string;
