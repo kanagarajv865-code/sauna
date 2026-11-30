@@ -292,7 +292,7 @@ export default async function LocationDetailPage({
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-8 px-4 py-8 sm:px-6 lg:py-10">
+    <div className="mx-auto max-w-6xl space-y-7 px-4 pb-28 pt-6 sm:space-y-8 sm:px-6 sm:pt-8 lg:pb-12 lg:pt-10">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(localBusinessJsonLd) }}
@@ -311,11 +311,11 @@ export default async function LocationDetailPage({
       {/* Editorial Breadcrumb & Title Header */}
       <header className="space-y-4">
         <nav aria-label="Kruimelpad" className="text-xs text-ink-muted">
-          <ol className="flex flex-wrap items-center gap-2">
+          <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <li>
               <Link
                 href="/"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                className="inline-flex min-h-[36px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0"
               >
                 {venueT("breadcrumbHome")}
               </Link>
@@ -324,7 +324,7 @@ export default async function LocationDetailPage({
             <li>
               <Link
                 href="/zoeken"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                className="inline-flex min-h-[36px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0"
               >
                 {venueT("breadcrumbSearch")}
               </Link>
@@ -333,26 +333,26 @@ export default async function LocationDetailPage({
             <li>
               <Link
                 href={cityBreadcrumbHref}
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                className="inline-flex min-h-[36px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0"
               >
                 {location.city}
               </Link>
             </li>
             <li aria-hidden="true">/</li>
-            <li aria-current="page" className="font-medium text-charcoal">
+            <li aria-current="page" className="truncate font-medium text-charcoal">
               {location.name}
             </li>
           </ol>
         </nav>
 
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="bronze">{location.city}</Badge>
               {location.reviewCount > 0 ? (
                 <Badge
                   tone="sage"
-                  className="gap-1"
+                  className="type-numeric gap-1"
                   aria-label={`${location.ratingAvg.toFixed(1)} / 5 · ${venueT("verifiedReviews", { count: location.reviewCount })}`}
                 >
                   <StarFilledIcon className="h-3 w-3" aria-hidden="true" />
@@ -368,13 +368,13 @@ export default async function LocationDetailPage({
                 </Badge>
               ) : null}
             </div>
-            <h1 className="type-display text-3xl font-normal leading-[1.12] tracking-tight text-charcoal sm:text-4xl lg:text-[2.75rem]">
+            <h1 className="type-display text-[1.75rem] font-normal leading-[1.12] tracking-tight text-charcoal min-[390px]:text-3xl sm:text-4xl lg:text-[2.75rem]">
               {location.name}
             </h1>
 
             <p className="type-numeric flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
               <span className="inline-flex items-center gap-1.5">
-                <MapPinIcon className="h-4 w-4 text-bronze" aria-hidden="true" />
+                <MapPinIcon className="h-4 w-4 shrink-0 text-bronze" aria-hidden="true" />
                 {location.addressLine1}, {location.postcode} {location.city}
                 {location.province ? ` (${location.province})` : ""}
               </span>
@@ -391,31 +391,31 @@ export default async function LocationDetailPage({
 
           <nav
             aria-label={venueT("sectionsNavAria")}
-            className="flex flex-wrap items-center gap-2 text-xs text-charcoal-soft"
+            className="no-scrollbar flex items-center gap-2 overflow-x-auto pb-1 text-xs text-charcoal-soft sm:flex-wrap sm:overflow-visible sm:pb-0"
           >
             <a
               href="#suites"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-border bg-surface/60 px-3.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0 sm:py-1.5"
             >
               {venueT("suitesNav", { count: location.suites.length })}
             </a>
             {hasAmenities ? (
               <a
                 href="#faciliteiten"
-                className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-border bg-surface/60 px-3.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0 sm:py-1.5"
               >
                 {venueT("facilitiesNav")}
               </a>
             ) : null}
             <a
               href="#voorwaarden"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-border bg-surface/60 px-3.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0 sm:py-1.5"
             >
               {venueT("policiesNav")}
             </a>
             <a
               href="#beoordelingen"
-              className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-border bg-surface/60 px-3.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-0 sm:py-1.5"
             >
               {venueT("reviewsNav", { count: location.reviewCount })}
             </a>
@@ -423,7 +423,7 @@ export default async function LocationDetailPage({
         </div>
       </header>
 
-      {/* Full-width Architectural Gallery Mosaic + Lightbox */}
+      {/* Full-width Architectural Gallery Mosaic + Mobile Swipe Carousel + Lightbox */}
       <SuiteGalleryShowcase
         slides={gallerySlides}
         locationName={location.name}

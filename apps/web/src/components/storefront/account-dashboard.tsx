@@ -279,6 +279,7 @@ export function AccountDashboard({
                   tabIndex={selected ? 0 : -1}
                   type="button"
                   size="sm"
+                  className="min-h-[44px]"
                   variant={selected ? "charcoal" : "outline"}
                   onClick={() => setTab(item.id)}
                   onKeyDown={(e) => {
@@ -298,6 +299,7 @@ export function AccountDashboard({
           <Button
             type="button"
             size="sm"
+            className="min-h-[44px]"
             variant="outline"
             disabled={signingOut}
             onClick={handleSignOut}
@@ -392,7 +394,7 @@ export function AccountDashboard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
-                      <Button asChild size="sm" variant="outline">
+                      <Button asChild size="sm" variant="outline" className="min-h-[44px]">
                         <Link href={`/boekingen/${b.id}`}>{t("detailsCta")}</Link>
                       </Button>
                       {b.canCancel ? (
@@ -400,6 +402,7 @@ export function AccountDashboard({
                           type="button"
                           size="sm"
                           variant="outline"
+                          className="min-h-[44px]"
                           disabled={busyId === b.id}
                           onClick={() => handleCancelBooking(b.id)}
                         >
@@ -410,6 +413,7 @@ export function AccountDashboard({
                         <Button
                           type="button"
                           size="sm"
+                          className="min-h-[44px]"
                           onClick={() =>
                             setReviewBookingId((prev) => (prev === b.id ? null : b.id))
                           }
@@ -460,7 +464,7 @@ export function AccountDashboard({
                                 id={`review-${key}-${b.id}`}
                                 value={val}
                                 onChange={(e) => setter(Number(e.target.value))}
-                                className="h-9 w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-2 text-xs text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                                className="h-11 w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-2.5 text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:text-xs"
                               >
                                 {[5, 4, 3, 2, 1].map((n) => (
                                   <option key={n} value={n}>
@@ -481,17 +485,23 @@ export function AccountDashboard({
                             value={reviewComment}
                             onChange={(e) => setReviewComment(e.target.value)}
                             placeholder={t("reviewCommentPlaceholder")}
-                            className="w-full rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                            className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-base text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:text-sm"
                           />
                         </div>
                         <div className="flex flex-wrap gap-2">
-                          <Button type="submit" size="sm" disabled={busyId === b.id}>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            className="min-h-[44px]"
+                            disabled={busyId === b.id}
+                          >
                             {busyId === b.id ? t("saving") : t("publishReview")}
                           </Button>
                           <Button
                             type="button"
                             size="sm"
                             variant="outline"
+                            className="min-h-[44px]"
                             onClick={() => setReviewBookingId(null)}
                           >
                             {t("cancelAction")}

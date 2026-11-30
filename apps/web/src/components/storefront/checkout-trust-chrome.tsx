@@ -168,25 +168,25 @@ export function HoldCountdownBanner({
 
   const containerStyle =
     state.phase === "expired"
-      ? "border-[var(--ps-terracotta)]/45 bg-[var(--ps-terracotta-soft)]"
+      ? "border-terracotta/45 bg-terracotta-soft/95"
       : state.phase === "urgent"
-        ? "border-[var(--ps-terracotta)]/45 bg-[var(--ps-terracotta-soft)]/80"
+        ? "border-terracotta/45 bg-terracotta-soft/90"
         : state.phase === "soon"
-          ? "border-[var(--ps-ochre)]/50 bg-[var(--ps-ochre-soft)]"
-          : "border-bronze/35 bg-bronze-soft/55";
+          ? "border-ochre/50 bg-ochre-soft/95"
+          : "border-bronze/35 bg-bronze-soft/85";
 
   const barStyle =
     state.phase === "expired" || state.phase === "urgent"
-      ? "bg-[var(--ps-terracotta)]"
+      ? "bg-terracotta"
       : state.phase === "soon"
-        ? "bg-[var(--ps-ochre)]"
+        ? "bg-ochre"
         : "bg-bronze";
 
   const timerPillStyle =
     state.phase === "expired" || state.phase === "urgent"
-      ? "border-[var(--ps-terracotta)]/35 bg-surface-elevated text-[var(--ps-terracotta)]"
+      ? "border-terracotta/35 bg-surface-elevated text-terracotta"
       : state.phase === "soon"
-        ? "border-[var(--ps-ochre)]/40 bg-surface-elevated text-[var(--ps-ochre)]"
+        ? "border-ochre/40 bg-surface-elevated text-ochre"
         : "border-bronze/30 bg-surface-elevated text-charcoal";
 
   const title =

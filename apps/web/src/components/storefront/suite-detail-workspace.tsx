@@ -290,6 +290,7 @@ export function SuiteDetailWorkspace({
                               type="button"
                               size="sm"
                               variant={isSelected ? "charcoal" : "outline"}
+                              className="min-h-[44px]"
                               onClick={() => handleSelectSuiteAndFocus(suite.id, true)}
                             >
                               {isSelected ? "Tijdslot kiezen" : "Selecteer suite"}
@@ -419,7 +420,7 @@ export function SuiteDetailWorkspace({
                         type="button"
                         aria-expanded={isOpen}
                         onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
-                        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-surface/40"
+                        className="flex min-h-[52px] w-full items-center justify-between gap-4 px-5 py-4 text-left hover:bg-surface/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bronze"
                       >
                         <span className="font-medium text-charcoal">{faq.question}</span>
                         <span
@@ -593,7 +594,7 @@ export function SuiteDetailWorkspace({
           </section>
         </div>
 
-        {/* Sticky Right-Hand Booking Concierge */}
+        {/* Sticky Right-Hand Booking Concierge (includes smart mobile/tablet sticky CTA bar) */}
         <div className="min-w-0 lg:sticky lg:top-24">
           <SuiteBookingWidget
             location={location}
@@ -609,29 +610,6 @@ export function SuiteDetailWorkspace({
           />
         </div>
       </div>
-
-      {/* Mobile Sticky Bottom Quick-Book Bar */}
-      {selectedSuite ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-canvas/95 px-4 py-3 backdrop-blur-md lg:hidden">
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="truncate text-xs text-ink-muted">{selectedSuite.name}</p>
-              <p className="font-serif text-lg leading-tight text-charcoal">
-                Vanaf {formatEuroCents(getSuiteMinPriceCents(selectedSuite))}{" "}
-                <span className="font-sans text-[11px] text-ink-muted">all-in</span>
-              </p>
-            </div>
-            <Button
-              type="button"
-              variant="charcoal"
-              size="sm"
-              onClick={() => handleSelectSuiteAndFocus(selectedSuite.id, true)}
-            >
-              Bekijk tijdslots
-            </Button>
-          </div>
-        </div>
-      ) : null}
     </>
   );
 }

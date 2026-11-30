@@ -182,11 +182,11 @@ export default async function RegionLandingPage({
             aria-label={t("breadcrumbAria")}
             className="text-xs text-[#d6cab9]/80"
           >
-            <ol className="flex flex-wrap items-center gap-2">
+            <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <li>
                 <Link
                   href="/"
-                  className="rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                  className="inline-flex min-h-[36px] items-center rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613] sm:min-h-0"
                 >
                   {t("breadcrumbHome")}
                 </Link>
@@ -195,7 +195,7 @@ export default async function RegionLandingPage({
               <li>
                 <Link
                   href="/zoeken"
-                  className="rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                  className="inline-flex min-h-[36px] items-center rounded-sm transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613] sm:min-h-0"
                 >
                   {t("breadcrumbSearch")}
                 </Link>
@@ -535,8 +535,8 @@ export default async function RegionLandingPage({
                     aria-current={isCurrent ? "page" : undefined}
                     className={
                       isCurrent
-                        ? "rounded-full border border-charcoal bg-charcoal px-4 py-1.5 text-xs font-medium text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
-                        : "rounded-full border border-border bg-surface-elevated px-4 py-1.5 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
+                        ? "inline-flex min-h-[44px] items-center rounded-full border border-charcoal bg-charcoal px-4 text-xs font-medium text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-[36px]"
+                        : "inline-flex min-h-[44px] items-center rounded-full border border-border bg-surface-elevated px-4 text-xs font-medium text-charcoal transition-colors hover:border-border-bronze hover:bg-bronze-soft/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 sm:min-h-[36px]"
                     }
                   >
                     {t("regionLinkPrefix")} {r.name}

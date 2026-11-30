@@ -566,7 +566,7 @@ export function CheckoutFunnel({
       });
 
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      <div className="safe-bottom mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={2} />
         <CheckoutErrorRecovery
           error={fallbackError}
@@ -587,7 +587,7 @@ export function CheckoutFunnel({
       hold.booking.status.startsWith("CANCELLED") ||
       hold.booking.status === "REFUNDED";
     return (
-      <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      <div className="safe-bottom mx-auto max-w-2xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={3} />
         <Card>
           <CardHeader>
@@ -602,11 +602,11 @@ export function CheckoutFunnel({
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-3">
-            <Button asChild>
+            <Button asChild className="min-h-[44px]">
               <Link href={`/boekingen/${hold.booking.id}`}>{t("form.goToBooking")}</Link>
             </Button>
             {isTerminalUnavailable ? (
-              <Button asChild variant="outline">
+              <Button asChild variant="outline" className="min-h-[44px]">
                 <Link href={`/sauna/${hold.locationSlug}`}>Kies een nieuw tijdslot</Link>
               </Button>
             ) : null}
@@ -637,7 +637,7 @@ export function CheckoutFunnel({
 
   if (isExpired) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-12 sm:px-6">
+      <div className="safe-bottom mx-auto max-w-4xl px-4 py-12 sm:px-6">
         <CheckoutStepHeader currentStep={2} />
         <ExpiredHoldState
           hold={{
@@ -658,8 +658,55 @@ export function CheckoutFunnel({
   const startTimeNl = formatAmsterdamTime(startDate);
   const endTimeNl = formatAmsterdamTime(endDate);
 
+  const orderSummaryContent = (
+    <div className="space-y-5 text-sm">
+      <dl className="space-y-2.5 border-b border-border pb-4 text-xs">
+        <div className="flex justify-between gap-3">
+          <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+            <CalendarIcon className="h-3.5 w-3.5 text-bronze" />
+            <span>{t("summary.arrival")}</span>
+          </dt>
+          <dd className="text-right font-medium text-charcoal">
+            {formatAmsterdamDateTime(startDate)}
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+            <ClockIcon className="h-3.5 w-3.5 text-bronze" />
+            <span>{t("summary.timeSlot")}</span>
+          </dt>
+          <dd className="type-numeric text-right font-semibold tabular-nums text-charcoal">
+            {startTimeNl} – {endTimeNl} ({formatDurationNl(hold.durationMins)})
+          </dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
+            <UsersIcon className="h-3.5 w-3.5 text-bronze" />
+            <span>{t("summary.guests")}</span>
+          </dt>
+          <dd className="text-right font-medium text-charcoal">
+            {hold.guestCount === 1
+              ? t("summary.guestSingular")
+              : t("summary.guestPlural", { count: hold.guestCount })}
+          </dd>
+        </div>
+      </dl>
+
+      <AllInPricingSummary
+        pricing={effectivePricing}
+        totalCents={effectiveTotalCents}
+        depositBps={effectiveTotalCents > 0 ? hold.depositBps : 0}
+      />
+
+      <CancellationTimelineCard
+        policyType={hold.cancellationPolicyType}
+        guestStartUtc={hold.guestStartUtc}
+      />
+    </div>
+  );
+
   return (
-    <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6">
+    <div className="safe-bottom mx-auto max-w-5xl px-4 pb-12 pt-5 sm:px-6 sm:pt-8">
       <CheckoutStepHeader currentStep={2} />
 
       <LiveHoldCountdownBanner
@@ -670,7 +717,30 @@ export function CheckoutFunnel({
         onExpire={handleHoldExpired}
       />
 
-      <div className="grid gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:items-start">
+      <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr] lg:items-start lg:gap-8">
+        {/* Compact collapsible order summary above form on mobile & tablet */}
+        <details className="rounded-xl border border-border bg-surface/75 lg:hidden">
+          <summary className="flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-bronze-ink">
+                {t("summary.badge")}
+              </p>
+              <p className="truncate text-sm font-medium text-charcoal">
+                {hold.locationName} · {hold.suiteName}
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <span className="type-price text-xl font-normal text-charcoal">
+                {formatEuroCents(effectiveTotalCents)}
+              </span>
+              <span className="text-xs text-ink-muted" aria-hidden="true">
+                ▾
+              </span>
+            </div>
+          </summary>
+          <div className="border-t border-border/80 px-4 py-4">{orderSummaryContent}</div>
+        </details>
+
         <div className="min-w-0 space-y-5">
           <Card className="min-w-0 overflow-hidden">
             <CardHeader className="border-b border-border/70 bg-surface/40">
@@ -783,7 +853,7 @@ export function CheckoutFunnel({
                   <Label htmlFor="checkout-discount">
                     Kortingscode, cadeaubon of vriendencode (optioneel)
                   </Label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row">
                     <Input
                       id="checkout-discount"
                       value={discountInput}
@@ -794,12 +864,13 @@ export function CheckoutFunnel({
                       }}
                       disabled={validatingDiscount || submitting}
                       placeholder="Bijv. WELKOM10 of ES-CADEAU-XXXX-XXXX"
-                      className="uppercase"
+                      className="min-w-0 flex-1 uppercase"
                     />
                     {appliedDiscount ? (
                       <Button
                         type="button"
                         variant="outline"
+                        className="min-h-[44px] w-full shrink-0 sm:w-auto"
                         onClick={handleRemoveDiscount}
                         disabled={submitting}
                       >
@@ -809,6 +880,7 @@ export function CheckoutFunnel({
                       <Button
                         type="button"
                         variant="outline"
+                        className="min-h-[44px] w-full shrink-0 sm:w-auto"
                         onClick={handleApplyDiscount}
                         disabled={validatingDiscount || submitting || !discountInput.trim()}
                       >
@@ -845,16 +917,16 @@ export function CheckoutFunnel({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder={t("form.notesPlaceholder")}
-                    className="w-full rounded-md border border-border-strong bg-surface-elevated px-3.5 py-2 text-sm text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                    className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3.5 py-2.5 text-base text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:text-sm"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <label
                     htmlFor="checkout-terms"
-                    className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors focus-within:ring-2 focus-within:ring-bronze ${
+                    className={`flex min-h-[52px] cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-xs text-charcoal-soft transition-colors focus-within:ring-2 focus-within:ring-bronze ${
                       fieldErrors.terms
-                        ? "border-terracotta/50 bg-terracotta-soft/70"
+                        ? "border-terracotta/50 bg-terracotta-soft/75"
                         : "border-border bg-surface/50 hover:border-border-strong"
                     }`}
                   >
@@ -872,9 +944,9 @@ export function CheckoutFunnel({
                           setValidationBanner(false);
                         }
                       }}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--ps-bronze)] focus-visible:outline-none"
+                      className="mt-0.5 h-5 w-5 shrink-0 accent-[var(--ps-bronze)] focus-visible:outline-none"
                     />
-                    <span>
+                    <span className="leading-relaxed">
                       {t("form.termsPrefix")}{" "}
                       <strong className="text-charcoal">{hold.locationName}</strong>.
                     </span>
@@ -923,7 +995,7 @@ export function CheckoutFunnel({
                     type="submit"
                     size="lg"
                     variant="charcoal"
-                    className="h-auto min-h-12 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:flex-1"
+                    className="h-auto min-h-[48px] w-full whitespace-normal px-4 py-3 text-center leading-snug sm:flex-1"
                     disabled={submitting}
                   >
                     <LockIcon className="h-4 w-4 shrink-0" />
@@ -944,7 +1016,7 @@ export function CheckoutFunnel({
                     type="button"
                     variant="outline"
                     size="lg"
-                    className="h-auto min-h-12 w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto sm:shrink-0"
+                    className="h-auto min-h-[48px] w-full whitespace-normal px-4 py-2.5 text-center leading-snug sm:w-auto sm:shrink-0"
                     disabled={releasing || submitting}
                     onClick={handleReleaseHold}
                   >
@@ -958,7 +1030,8 @@ export function CheckoutFunnel({
           <PaymentTrustReassurance />
         </div>
 
-        <Card className="min-w-0 overflow-hidden border-border-strong/80 bg-surface/60 lg:sticky lg:top-24">
+        {/* Desktop sticky order summary */}
+        <Card className="hidden min-w-0 overflow-hidden border-border-strong/80 bg-surface/60 lg:sticky lg:top-24 lg:block">
           <CardHeader className="border-b border-border/70 bg-surface-elevated/85">
             <Badge tone="bronze" className="w-fit">
               {t("summary.badge")}
@@ -971,50 +1044,7 @@ export function CheckoutFunnel({
               </span>
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5 pt-5 text-sm">
-            <dl className="space-y-2.5 border-b border-border pb-4 text-xs">
-              <div className="flex justify-between gap-3">
-                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
-                  <CalendarIcon className="h-3.5 w-3.5 text-bronze" />
-                  <span>{t("summary.arrival")}</span>
-                </dt>
-                <dd className="text-right font-medium text-charcoal">
-                  {formatAmsterdamDateTime(startDate)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
-                  <ClockIcon className="h-3.5 w-3.5 text-bronze" />
-                  <span>{t("summary.timeSlot")}</span>
-                </dt>
-                <dd className="type-numeric text-right font-semibold tabular-nums text-charcoal">
-                  {startTimeNl} – {endTimeNl} ({formatDurationNl(hold.durationMins)})
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="flex shrink-0 items-center gap-1.5 text-ink-muted">
-                  <UsersIcon className="h-3.5 w-3.5 text-bronze" />
-                  <span>{t("summary.guests")}</span>
-                </dt>
-                <dd className="text-right font-medium text-charcoal">
-                  {hold.guestCount === 1
-                    ? t("summary.guestSingular")
-                    : t("summary.guestPlural", { count: hold.guestCount })}
-                </dd>
-              </div>
-            </dl>
-
-            <AllInPricingSummary
-              pricing={effectivePricing}
-              totalCents={effectiveTotalCents}
-              depositBps={effectiveTotalCents > 0 ? hold.depositBps : 0}
-            />
-
-            <CancellationTimelineCard
-              policyType={hold.cancellationPolicyType}
-              guestStartUtc={hold.guestStartUtc}
-            />
-          </CardContent>
+          <CardContent className="pt-5">{orderSummaryContent}</CardContent>
         </Card>
       </div>
     </div>

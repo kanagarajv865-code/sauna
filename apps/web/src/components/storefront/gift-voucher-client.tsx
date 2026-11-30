@@ -423,7 +423,7 @@ export function GiftVoucherClient() {
                                 amountRefs.current[nextIdx]?.focus();
                               }
                             }}
-                            className={`rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 ${
+                            className={`min-h-[44px] rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 ${
                               active
                                 ? "border-charcoal bg-charcoal text-canvas"
                                 : "border-border-strong bg-surface-elevated text-charcoal hover:border-charcoal"
@@ -488,7 +488,7 @@ export function GiftVoucherClient() {
                       value={personalMessage}
                       onChange={(e) => setPersonalMessage(e.target.value)}
                       placeholder={t("personalMessagePlaceholder")}
-                      className="w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                      className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-base text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:text-sm"
                     />
                   </div>
 
@@ -508,7 +508,7 @@ export function GiftVoucherClient() {
                   <Button
                     type="submit"
                     disabled={submitting}
-                    className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug"
+                    className="h-auto min-h-[48px] w-full whitespace-normal px-4 py-2.5 text-center leading-snug"
                   >
                     {submitting
                       ? t("creating")
@@ -549,7 +549,7 @@ export function GiftVoucherClient() {
                   variant="outline"
                   size="sm"
                   disabled={lookupLoading}
-                  className="w-full shrink-0 sm:w-auto"
+                  className="min-h-[44px] w-full shrink-0 sm:w-auto"
                 >
                   {lookupLoading ? "…" : t("checkButton")}
                 </Button>
@@ -699,9 +699,8 @@ export function GiftVoucherClient() {
                     <Button
                       type="submit"
                       variant="outline"
-                      size="sm"
+                      className="min-h-[44px] w-full shrink-0 sm:w-auto"
                       disabled={referralLoading}
-                      className="w-full shrink-0 sm:w-auto"
                     >
                       {referralLoading ? "…" : t("referralCreate")}
                     </Button>
@@ -752,9 +751,8 @@ export function GiftVoucherClient() {
                     />
                     <Button
                       type="submit"
-                      size="sm"
                       disabled={newsletterLoading}
-                      className="w-full shrink-0 sm:w-auto"
+                      className="min-h-[44px] w-full shrink-0 sm:w-auto"
                     >
                       {newsletterLoading ? "…" : t("newsletterCta")}
                     </Button>

@@ -66,15 +66,15 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
           </div>
         </div>
 
-        <nav aria-labelledby="footer-explore-heading" className="space-y-3 lg:col-span-3">
+        <nav aria-labelledby="footer-explore-heading" className="space-y-2 lg:col-span-3">
           <h2 id="footer-explore-heading" className="type-kicker text-charcoal">
             {labels.exploreHeading}
           </h2>
-          <ul className="space-y-2.5 text-sm text-ink-muted">
+          <ul className="space-y-0.5 text-sm text-ink-muted sm:space-y-2">
             <li>
               <Link
                 href="/zoeken"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.search}
               </Link>
@@ -82,7 +82,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/cadeaubon"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.giftVoucher}
               </Link>
@@ -90,7 +90,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/hoe-werkt-het"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.howItWorks}
               </Link>
@@ -98,7 +98,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/account"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.account}
               </Link>
@@ -106,16 +106,16 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
           </ul>
         </nav>
 
-        <nav aria-labelledby="footer-regions-heading" className="space-y-3 lg:col-span-3">
+        <nav aria-labelledby="footer-regions-heading" className="space-y-2 lg:col-span-3">
           <h2 id="footer-regions-heading" className="type-kicker text-charcoal">
             {labels.regionsHeading}
           </h2>
-          <ul className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-sm text-ink-muted">
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-sm text-ink-muted sm:gap-y-2">
             {FOOTER_REGIONS.map((region) => (
               <li key={region.slug}>
                 <Link
                   href={`/regio/${region.slug}`}
-                  className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                  className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
                 >
                   {region.label}
                 </Link>
@@ -124,15 +124,15 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
           </ul>
         </nav>
 
-        <nav aria-labelledby="footer-partners-heading" className="space-y-3 lg:col-span-2">
+        <nav aria-labelledby="footer-partners-heading" className="space-y-2 lg:col-span-2">
           <h2 id="footer-partners-heading" className="type-kicker text-charcoal">
             {labels.partnersHeading}
           </h2>
-          <ul className="space-y-2.5 text-sm text-ink-muted">
+          <ul className="space-y-0.5 text-sm text-ink-muted sm:space-y-2">
             <li>
               <Link
                 href="/partner-worden"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.becomePartner}
               </Link>
@@ -140,7 +140,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/partner"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.partnerPortal}
               </Link>
@@ -148,7 +148,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/partner/onboarding"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.partnerOnboarding}
               </Link>
@@ -156,7 +156,7 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
             <li>
               <Link
                 href="/admin"
-                className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex min-h-[44px] items-center rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:min-h-0"
               >
                 {labels.adminConsole}
               </Link>
@@ -166,10 +166,10 @@ export function SiteFooter({ labels }: { labels: SiteFooterLabels }) {
       </div>
 
       {/* Bottom legal & preferences strip */}
-      <div className="border-t border-border/80">
+      <div className="safe-bottom border-t border-border/80">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-xs text-ink-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <p>{labels.copyright}</p>
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <span>{labels.vatNotice}</span>
             <span aria-hidden="true" className="text-border-strong">
               ·

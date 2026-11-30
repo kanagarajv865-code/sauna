@@ -26,8 +26,8 @@ export function SuiteGalleryShowcase({
   const [lightboxIndex, setLightboxIndex] = React.useState<number | null>(null);
   const [activeMobileIndex, setActiveMobileIndex] = React.useState<number>(0);
   const mobileTabRefs = React.useRef<Array<HTMLButtonElement | null>>([]);
+  const mobileTrackRef = React.useRef<HTMLDivElement | null>(null);
   const galleryId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
-
   const dialogRef = React.useRef<HTMLDivElement | null>(null);
   const closeButtonRef = React.useRef<HTMLButtonElement | null>(null);
   const openerRef = React.useRef<HTMLElement | null>(null);
@@ -40,7 +40,8 @@ export function SuiteGalleryShowcase({
   const isPlaceholderOnly = uploadedPhotoCount === 0;
 
   const openLightbox = React.useCallback((index: number) => {
-    openerRef.current = document.activeElement as HTMLElement | null;
+    openerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setLightboxIndex(index);
   }, []);
 
@@ -88,9 +89,23 @@ export function SuiteGalleryShowcase({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [lightboxIndex, slides.length, closeLightbox]);
 
+  const handleMobileScroll = React.useCallback(() => {
+    const el = mobileTrackRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    const clamped = Math.max(0, Math.min(slides.length - 1, idx));
+    setActiveMobileIndex(clamped);
+  }, [slides.length]);
+
+  const scrollMobileTo = React.useCallback((index: number) => {
+    const el = mobileTrackRef.current;
+    setActiveMobileIndex(index);
+    if (!el) return;
+    el.scrollTo({ left: index * el.clientWidth, behavior: "smooth" });
+  }, []);
+
   if (!heroSlide) return null;
 
-  const currentMobileSlide = slides[activeMobileIndex] ?? heroSlide;
   const activeLightboxSlide =
     lightboxIndex !== null ? (slides[lightboxIndex] ?? null) : null;
   const suiteLabel = suiteCount === 1 ? t("suiteSingular") : t("suitePlural");
@@ -113,7 +128,7 @@ export function SuiteGalleryShowcase({
     }
     if (nextIdx !== null) {
       event.preventDefault();
-      setActiveMobileIndex(nextIdx);
+      scrollMobileTo(nextIdx);
       mobileTabRefs.current[nextIdx]?.focus();
     }
   }
@@ -218,61 +233,71 @@ export function SuiteGalleryShowcase({
         })}
       </div>
 
-      {/* Mobile editorial hero + complete WAI-ARIA tablist thumbnail strip (0 CLS) */}
+      {/* Mobile swipeable snap carousel + complete WAI-ARIA tablist thumbnail strip (0 CLS) */}
       <div className="space-y-2.5 md:hidden">
         <div
           id={mobilePanelId}
           role="tabpanel"
           aria-labelledby={`${galleryId}-tab-${activeMobileIndex}`}
+          className="relative overflow-hidden rounded-2xl border border-border bg-surface/50 shadow-[var(--ps-shadow-soft)]"
         >
-          <button
-            type="button"
-            onClick={() => openLightbox(activeMobileIndex)}
-            aria-label={t("openPhotoAria", {
-              index: activeMobileIndex + 1,
-              total: slides.length,
-              alt: currentMobileSlide.alt,
-            })}
-            className="group relative block w-full overflow-hidden rounded-2xl border border-border text-left shadow-[var(--ps-shadow-soft)] focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+          <div
+            ref={mobileTrackRef}
+            onScroll={handleMobileScroll}
+            className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto scroll-smooth"
+            aria-label={t("sectionAria", { location: locationName })}
           >
-            <VenueVisual
-              slug={currentMobileSlide.slugSeed}
-              label={currentMobileSlide.alt}
-              imageUrl={currentMobileSlide.imageUrl}
-              variant={currentMobileSlide.variant}
-              priority
-              sizes="100vw"
-              width={800}
-              height={500}
-              className="aspect-[16/10] w-full"
-            />
-            {isPlaceholderOnly ? (
-              <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-border-strong/60 bg-surface-elevated/90 px-2.5 py-1 text-[11px] font-medium text-charcoal shadow-xs backdrop-blur-sm">
-                {t("placeholderNote")}
-              </span>
-            ) : null}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-charcoal/70 via-charcoal/25 to-transparent px-4 pb-4 pt-12 text-canvas">
-              <div className="flex items-end justify-between gap-3">
-                <div>
+            {slides.map((slide, idx) => (
+              <button
+                key={slide.id}
+                type="button"
+                onClick={() => openLightbox(idx)}
+                className="relative w-full shrink-0 snap-center text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-bronze"
+                aria-label={t("openPhotoAria", {
+                  index: idx + 1,
+                  total: slides.length,
+                  alt: slide.alt,
+                })}
+              >
+                <VenueVisual
+                  slug={slide.slugSeed}
+                  label={slide.alt}
+                  imageUrl={slide.imageUrl}
+                  variant={slide.variant}
+                  priority={idx === 0}
+                  sizes="100vw"
+                  width={800}
+                  height={500}
+                  className="aspect-[4/3] w-full sm:aspect-[16/10]"
+                />
+                {isPlaceholderOnly ? (
+                  <span className="pointer-events-none absolute left-3 top-3 rounded-full border border-border-strong/60 bg-surface-elevated/90 px-2.5 py-1 text-[11px] font-medium text-charcoal shadow-xs backdrop-blur-sm">
+                    {t("placeholderNote")}
+                  </span>
+                ) : null}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-charcoal/70 via-charcoal/25 to-transparent px-4 pb-4 pt-12 text-canvas">
                   <p className="text-[10px] uppercase tracking-[0.16em] text-canvas/80">
-                    {currentMobileSlide.eyebrow}
+                    {slide.eyebrow}
                   </p>
-                  <p className="mt-0.5 font-serif text-lg leading-snug text-canvas">
-                    {currentMobileSlide.caption}
+                  <p className="mt-0.5 line-clamp-2 font-serif text-lg leading-snug text-canvas">
+                    {slide.caption}
                   </p>
                 </div>
-                <span className="type-numeric shrink-0 rounded-full bg-charcoal-deep/75 px-2.5 py-1 text-[11px] text-canvas backdrop-blur-sm">
-                  {activeMobileIndex + 1} / {slides.length}
-                </span>
-              </div>
-            </div>
-          </button>
+              </button>
+            ))}
+          </div>
+
+          {slides.length > 1 ? (
+            <span className="type-numeric pointer-events-none absolute right-3 top-3 rounded-full bg-charcoal-deep/75 px-2.5 py-1 text-[11px] font-medium text-canvas backdrop-blur-sm">
+              {activeMobileIndex + 1} / {slides.length}
+            </span>
+          ) : null}
         </div>
 
         <div
           role="tablist"
           aria-label={t("sectionAria", { location: locationName })}
-          className="flex gap-2 overflow-x-auto pb-1"
+          className="no-scrollbar flex gap-2 overflow-x-auto pb-1"
         >
           {slides.map((slide, idx) => {
             const active = idx === activeMobileIndex;
@@ -288,7 +313,7 @@ export function SuiteGalleryShowcase({
                 aria-selected={active}
                 aria-controls={mobilePanelId}
                 tabIndex={active ? 0 : -1}
-                onClick={() => setActiveMobileIndex(idx)}
+                onClick={() => scrollMobileTo(idx)}
                 onKeyDown={(e) => handleMobileTabKeyDown(e, idx)}
                 aria-label={t("showSlideAria", { index: idx + 1, alt: slide.alt })}
                 className={`relative h-14 w-20 shrink-0 overflow-hidden rounded-lg border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
@@ -313,22 +338,22 @@ export function SuiteGalleryShowcase({
         </div>
       </div>
 
-      {/* Quiet-luxury keyboard-accessible lightbox with working backdrop dismissal */}
+      {/* Quiet-luxury keyboard-accessible lightbox with focus trap & backdrop dismissal */}
       {activeLightboxSlide && lightboxIndex !== null ? (
         <div
           ref={dialogRef}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={t("dialogAria", { location: locationName })}
-          tabIndex={-1}
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-charcoal-deep/95 p-4 text-canvas backdrop-blur-md focus:outline-none sm:p-8"
+          className="safe-top safe-bottom fixed inset-0 z-50 flex flex-col justify-between bg-charcoal-deep/95 p-4 text-canvas outline-none backdrop-blur-md focus:outline-none sm:p-8"
           onClick={handleBackdropClick}
         >
           <div
-            className="mx-auto flex w-full max-w-5xl items-center justify-between"
+            className="mx-auto flex w-full max-w-5xl items-center justify-between gap-3"
             onClick={handleBackdropClick}
           >
-            <div>
+            <div className="min-w-0">
               <p
                 aria-live="polite"
                 className="type-numeric text-[11px] uppercase tracking-[0.18em] text-canvas/75"
@@ -336,20 +361,20 @@ export function SuiteGalleryShowcase({
                 {activeLightboxSlide.eyebrow} ·{" "}
                 {t("counter", { index: lightboxIndex + 1, total: slides.length })}
               </p>
-              <p className="font-serif text-lg text-canvas">{locationName}</p>
+              <p className="truncate font-serif text-lg text-canvas">{locationName}</p>
             </div>
             <button
               ref={closeButtonRef}
               type="button"
               onClick={closeLightbox}
-              className="rounded-full border border-canvas/35 bg-charcoal/50 px-4 py-1.5 text-xs font-medium text-canvas transition-colors hover:bg-canvas/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-charcoal"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-canvas/35 bg-charcoal/50 px-4 text-xs font-medium text-canvas transition-colors hover:bg-canvas/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-charcoal sm:min-h-[36px]"
             >
               {t("close")} ({t("closeHint")})
             </button>
           </div>
 
           <div
-            className="mx-auto my-4 flex min-h-0 w-full max-w-5xl flex-1 items-center justify-center gap-3"
+            className="mx-auto my-4 flex min-h-0 w-full max-w-5xl flex-1 items-center justify-center gap-2 sm:gap-3"
             onClick={handleBackdropClick}
           >
             {slides.length > 1 ? (
@@ -402,7 +427,7 @@ export function SuiteGalleryShowcase({
             onClick={handleBackdropClick}
           >
             <p className="text-sm text-canvas/85">{activeLightboxSlide.caption}</p>
-            <div className="flex flex-wrap justify-center gap-1.5">
+            <div className="flex flex-wrap justify-center gap-1">
               {slides.map((slide, idx) => (
                 <button
                   key={slide.id}
@@ -410,12 +435,16 @@ export function SuiteGalleryShowcase({
                   aria-label={t("goToSlideAria", { index: idx + 1, alt: slide.alt })}
                   aria-current={idx === lightboxIndex ? "true" : undefined}
                   onClick={() => setLightboxIndex(idx)}
-                  className={`h-1.5 rounded-full transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze ${
-                    idx === lightboxIndex
-                      ? "w-7 bg-bronze"
-                      : "w-2 bg-canvas/35 hover:bg-canvas/65"
-                  }`}
-                />
+                  className="flex h-8 items-center justify-center px-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                >
+                  <span
+                    className={`block h-1.5 rounded-full transition-all ${
+                      idx === lightboxIndex
+                        ? "w-7 bg-bronze"
+                        : "w-2 bg-canvas/35 hover:bg-canvas/65"
+                    }`}
+                  />
+                </button>
               ))}
             </div>
           </div>

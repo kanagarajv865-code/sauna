@@ -145,7 +145,7 @@ export function ConsentBanner({
         aria-labelledby="consent-dialog-title"
         aria-describedby="consent-dialog-description"
         tabIndex={-1}
-        className="ps-search-dock fixed inset-x-3 bottom-3 z-50 mx-auto max-h-[calc(100dvh-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-border-strong p-4 shadow-float backdrop-blur-md focus:outline-none sm:inset-x-4 sm:bottom-4 sm:p-5"
+        className="ps-search-dock fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom,0.75rem))] z-50 mx-auto max-h-[calc(100dvh-1.5rem)] max-w-3xl overflow-y-auto rounded-2xl border border-border-strong p-4 shadow-float backdrop-blur-md focus:outline-none sm:inset-x-4 sm:bottom-4 sm:p-5"
       >
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -157,7 +157,7 @@ export function ConsentBanner({
                 type="button"
                 onClick={handleDismissModal}
                 aria-label="Cookievoorkeuren sluiten"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-canvas text-charcoal transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border-strong bg-canvas text-charcoal transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface sm:h-8 sm:w-8"
               >
                 <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
                   <path
@@ -236,7 +236,7 @@ export function ConsentBanner({
               type="button"
               variant="outline"
               size="sm"
-              className="w-full sm:w-auto"
+              className="min-h-[44px] w-full sm:w-auto"
               onClick={() => savePreferences(false, false)}
             >
               {t("onlyEssential")}
@@ -246,7 +246,7 @@ export function ConsentBanner({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="w-full sm:w-auto"
+                className="min-h-[44px] w-full sm:w-auto"
                 onClick={() => savePreferences(analyticsEnabled, marketingEnabled)}
               >
                 {t("save")}
@@ -257,7 +257,7 @@ export function ConsentBanner({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="w-full sm:w-auto"
+                className="min-h-[44px] w-full sm:w-auto"
                 onClick={() => setShowCustomize(true)}
               >
                 {t("customize")}
@@ -267,7 +267,7 @@ export function ConsentBanner({
               type="button"
               variant="charcoal"
               size="sm"
-              className="w-full sm:w-auto"
+              className="min-h-[44px] w-full sm:w-auto"
               onClick={() => savePreferences(true, true)}
             >
               {t("acceptAll")}

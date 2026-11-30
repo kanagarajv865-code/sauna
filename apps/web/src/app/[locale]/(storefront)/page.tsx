@@ -200,17 +200,17 @@ export default async function StorefrontHomePage({
        * FIRST VIEWPORT: Full-bleed architectural EigenSauna sanctuary hero
        * One cohesive visual composition, zero card spam, brand-first Dutch CTA
        * ===================================================================== */}
-      <section className="relative isolate flex min-h-[600px] w-full flex-col justify-between overflow-hidden bg-[#161310] text-[#faf8f4] sm:min-h-[650px] lg:min-h-[min(calc(100svh-5rem),780px)]">
+      <section className="relative isolate flex min-h-[560px] w-full flex-col justify-between overflow-hidden bg-[#161310] text-[#faf8f4] sm:min-h-[650px] lg:min-h-[min(calc(100svh-5rem),780px)]">
         <HeroBackdrop />
 
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-12 pt-14 sm:px-6 sm:pt-16 md:pb-14 md:pt-20">
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center px-4 pb-10 pt-10 sm:px-6 sm:pb-12 sm:pt-16 md:pb-14 md:pt-20">
           <div className="max-w-3xl">
-            <div className="es-hero-enter es-hero-enter-1 type-kicker inline-flex items-center gap-3 text-[11px] font-medium text-[#e5d5be]">
-              <span className="h-px w-8 bg-bronze" aria-hidden="true" />
+            <div className="es-hero-enter es-hero-enter-1 type-kicker inline-flex items-center gap-2.5 text-[11px] font-medium text-[#e5d5be] sm:gap-3">
+              <span className="h-px w-6 shrink-0 bg-bronze sm:w-8" aria-hidden="true" />
               <span>{home("eyebrow")}</span>
             </div>
 
-            <h1 className="es-hero-enter es-hero-enter-2 type-display mt-5 text-4xl font-normal leading-[1.07] tracking-[-0.024em] text-[#faf8f4] sm:text-5xl lg:text-[3.85rem]">
+            <h1 className="es-hero-enter es-hero-enter-2 type-display mt-4 text-[2rem] font-normal leading-[1.07] tracking-[-0.024em] text-[#faf8f4] min-[390px]:text-4xl sm:mt-5 sm:text-5xl lg:text-[3.85rem]">
               {heroLeadPhrase}
               {heroAccentPhrase ? (
                 <>
@@ -222,12 +222,12 @@ export default async function StorefrontHomePage({
               ) : null}
             </h1>
 
-            <p className="es-hero-enter es-hero-enter-3 type-lead mt-5 max-w-2xl text-base leading-relaxed text-[#f0e8dc] sm:text-lg">
+            <p className="es-hero-enter es-hero-enter-3 type-lead mt-4 max-w-2xl text-[15px] leading-relaxed text-[#f0e8dc] sm:mt-5 sm:text-lg">
               {home("heroSubtitle")}
             </p>
           </div>
 
-          <div className="es-hero-enter es-hero-enter-4 mt-9 max-w-5xl sm:mt-11">
+          <div className="es-hero-enter es-hero-enter-4 mt-7 max-w-5xl sm:mt-11">
             <HeroSearchForm
               placeLabel={home("searchPlaceLabel")}
               placePlaceholder={home("searchPlacePlaceholder")}
@@ -240,11 +240,11 @@ export default async function StorefrontHomePage({
               defaultDate={todayAmsterdam}
             />
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="mt-4 flex flex-col gap-3 sm:mt-5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div className="no-scrollbar -mx-4 flex flex-nowrap items-center gap-2 overflow-x-auto px-4 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
                 <Link
                   href="/zoeken?available_today=true"
-                  className="inline-flex items-center gap-2 rounded-full border border-[#d4b48c]/65 bg-[#7c5b34]/45 px-3.5 py-1.5 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#7c5b34]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border border-[#d4b48c]/65 bg-[#7c5b34]/45 px-4 text-xs font-medium text-[#faf8f4] backdrop-blur-sm transition-colors hover:bg-[#7c5b34]/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613] sm:min-h-[36px] sm:px-3.5"
                 >
                   <span className="ps-live-dot text-[#7db592]" aria-hidden="true" />
                   {home("availableTodayCta")}
@@ -254,7 +254,7 @@ export default async function StorefrontHomePage({
                   <Link
                     key={slug}
                     href={`/zoeken?facilities=${slug}`}
-                    className="rounded-full border border-[#faf8f4]/22 bg-[#faf8f4]/[0.09] px-3.5 py-1.5 text-xs text-[#f4ede2] backdrop-blur-sm transition-colors hover:border-[#d4b48c]/60 hover:bg-[#faf8f4]/18 hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                    className="inline-flex min-h-[44px] shrink-0 items-center rounded-full border border-[#faf8f4]/22 bg-[#faf8f4]/[0.09] px-4 text-xs text-[#f4ede2] backdrop-blur-sm transition-colors hover:border-[#d4b48c]/60 hover:bg-[#faf8f4]/18 hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613] sm:min-h-[36px] sm:px-3.5"
                   >
                     {home(`quickFacilities.${slug}`)}
                   </Link>
@@ -263,7 +263,7 @@ export default async function StorefrontHomePage({
 
               <Link
                 href="/zoeken"
-                className="group inline-flex items-center gap-1.5 rounded-sm text-xs font-medium tracking-wide text-[#e5d5be] transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613]"
+                className="group inline-flex min-h-[44px] w-fit items-center gap-1.5 rounded-sm text-xs font-medium tracking-wide text-[#e5d5be] transition-colors hover:text-[#faf8f4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e5d5be] focus-visible:ring-offset-2 focus-visible:ring-offset-[#191613] sm:min-h-0"
               >
                 <span>{home("browseAllLink")}</span>
                 <span aria-hidden="true" className="ps-arrow-glide">
@@ -581,8 +581,8 @@ export default async function StorefrontHomePage({
                           ))}
                         </div>
                       </CardHeader>
-                      <CardContent className="flex items-center justify-between border-t border-border/70 pt-4">
-                        <div>
+                      <CardContent className="flex items-center justify-between gap-3 border-t border-border/70 pt-4">
+                        <div className="min-w-0">
                           <p className="type-kicker text-[0.65rem] text-ink-muted">
                             {home("featuredFromLabel")}
                           </p>
@@ -590,7 +590,7 @@ export default async function StorefrontHomePage({
                             {formatEuroCents(loc.minPriceCents)}
                           </p>
                         </div>
-                        <Button asChild size="sm" variant="charcoal">
+                        <Button asChild size="md" variant="charcoal" className="min-h-[44px] shrink-0">
                           <Link href={`/sauna/${loc.slug}`}>
                             {home("featuredViewTimes")}
                           </Link>

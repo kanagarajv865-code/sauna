@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { preload } from "react-dom";
@@ -26,6 +26,13 @@ const OG_LOCALE_MAP: Record<string, string> = {
   nl: "nl_NL",
   en: "en_GB",
   de: "de_DE",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#faf8f4",
 };
 
 export async function generateMetadata({
