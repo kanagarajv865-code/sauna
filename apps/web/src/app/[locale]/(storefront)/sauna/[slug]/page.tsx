@@ -79,15 +79,16 @@ export async function generateMetadata({
   const desc =
     location.description?.slice(0, 155) ??
     `Boek ${location.name} in ${location.city} met live beschikbaarheid en transparante all-in prijzen op EigenSauna.`;
+  const title = `${location.name} (${location.city}) — EigenSauna`;
   return {
-    title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
+    title,
     description: desc,
     alternates: {
       canonical,
       languages: buildLocaleAlternates(baseUrl, `/sauna/${location.slug}`),
     },
     openGraph: {
-      title: `${location.name} (${location.city}) — Privé sauna | EigenSauna`,
+      title,
       description: desc,
       url: canonical,
       siteName: "EigenSauna",
@@ -109,7 +110,11 @@ export default async function LocationDetailPage({
   const [{ locale, slug }, sp] = await Promise.all([params, searchParams]);
   const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
   setRequestLocale(activeLocale);
-  const location = await getPublicLocationBySlug(slug);
+  const [location, venueT, policiesT] = await Promise.all([
+    getPublicLocationBySlug(slug),
+    getTranslations({ locale: activeLocale, namespace: "venue" }),
+    getTranslations({ locale: activeLocale, namespace: "policies" }),
+  ]);
   if (!location) {
     notFound();
   }
@@ -118,10 +123,15 @@ export default async function LocationDetailPage({
   const minPriceSummary = getLocationMinPriceSummary(location);
   const depositPercentLabel = formatDepositPercentage(location.depositBps);
   const hasAmenities = collectLocationAmenities(location).length > 0;
-  const policy =
+  const fallbackPolicy =
     CANCELLATION_POLICY_SUMMARY[location.cancellationPolicyType] ??
     CANCELLATION_POLICY_SUMMARY.MODERATE!;
-
+  const policyTitleKey = `${location.cancellationPolicyType}_title`;
+  const policySummaryKey = `${location.cancellationPolicyType}_summary`;
+  const policy = {
+    title: policiesT.has(policyTitleKey) ? policiesT(policyTitleKey) : fallbackPolicy.title,
+    summary: policiesT.has(policySummaryKey) ? policiesT(policySummaryKey) : fallbackPolicy.summary,
+  };
   const localBusinessJsonLd = buildLocalBusinessJsonLd({
     baseUrl,
     locale: activeLocale,
@@ -148,8 +158,8 @@ export default async function LocationDetailPage({
     : `${buildLocalizedUrl(baseUrl, activeLocale, "/zoeken")}?city=${encodeURIComponent(location.city)}`;
 
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
-    { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
-    { name: "Zoeken", url: buildLocalizedUrl(baseUrl, activeLocale, "/zoeken") },
+    { name: venueT("breadcrumbHome"), url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
+    { name: venueT("breadcrumbSearch"), url: buildLocalizedUrl(baseUrl, activeLocale, "/zoeken") },
     {
       name: location.city,
       url: cityBreadcrumbUrl,
@@ -307,7 +317,7 @@ export default async function LocationDetailPage({
                 href="/"
                 className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
               >
-                EigenSauna
+                {venueT("breadcrumbHome")}
               </Link>
             </li>
             <li aria-hidden="true">/</li>
@@ -316,7 +326,7 @@ export default async function LocationDetailPage({
                 href="/zoeken"
                 className="rounded-sm transition-colors hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
               >
-                Zoeken
+                {venueT("breadcrumbSearch")}
               </Link>
             </li>
             <li aria-hidden="true">/</li>
@@ -343,17 +353,19 @@ export default async function LocationDetailPage({
                 <Badge
                   tone="sage"
                   className="gap-1"
-                  aria-label={`Beoordeling ${location.ratingAvg.toFixed(1)} van 5 uit ${location.reviewCount} geverifieerde ${location.reviewCount === 1 ? "review" : "reviews"}`}
+                  aria-label={`${location.ratingAvg.toFixed(1)} / 5 · ${venueT("verifiedReviews", { count: location.reviewCount })}`}
                 >
                   <StarFilledIcon className="h-3 w-3" aria-hidden="true" />
-                  {location.ratingAvg.toFixed(1)} · {location.reviewCount}{" "}
-                  {location.reviewCount === 1 ? "geverifieerde review" : "geverifieerde reviews"}
+                  {location.ratingAvg.toFixed(1)} ·{" "}
+                  {venueT("verifiedReviews", { count: location.reviewCount })}
                 </Badge>
               ) : (
-                <Badge tone="sand">Nieuw op EigenSauna</Badge>
+                <Badge tone="sand">{venueT("newOnPlatform")}</Badge>
               )}
               {depositPercentLabel ? (
-                <Badge tone="sand">{depositPercentLabel} aanbetaling mogelijk</Badge>
+                <Badge tone="sand">
+                  {venueT("depositPossible", { percent: depositPercentLabel.replace(/%$/, "") })}
+                </Badge>
               ) : null}
             </div>
             <h1 className="type-display text-3xl font-normal leading-[1.12] tracking-tight text-charcoal sm:text-4xl lg:text-[2.75rem]">
@@ -370,11 +382,7 @@ export default async function LocationDetailPage({
                 <>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Vanaf{" "}
-                    <strong className="font-semibold text-charcoal">
-                      {formatEuroCents(minPriceSummary.priceCents)}
-                    </strong>{" "}
-                    all-in incl. BTW
+                    {venueT("fromAllIn", { price: formatEuroCents(minPriceSummary.priceCents) })}
                   </span>
                 </>
               ) : null}
@@ -382,34 +390,34 @@ export default async function LocationDetailPage({
           </div>
 
           <nav
-            aria-label="Secties op deze pagina"
+            aria-label={venueT("sectionsNavAria")}
             className="flex flex-wrap items-center gap-2 text-xs text-charcoal-soft"
           >
             <a
               href="#suites"
               className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
-              Suites ({location.suites.length})
+              {venueT("suitesNav", { count: location.suites.length })}
             </a>
             {hasAmenities ? (
               <a
                 href="#faciliteiten"
                 className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
               >
-                Faciliteiten
+                {venueT("facilitiesNav")}
               </a>
             ) : null}
             <a
               href="#voorwaarden"
               className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
-              Voorwaarden
+              {venueT("policiesNav")}
             </a>
             <a
               href="#beoordelingen"
               className="rounded-full border border-border bg-surface/60 px-3.5 py-1.5 transition-colors hover:border-border-strong hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2"
             >
-              Reviews ({location.reviewCount})
+              {venueT("reviewsNav", { count: location.reviewCount })}
             </a>
           </nav>
         </div>

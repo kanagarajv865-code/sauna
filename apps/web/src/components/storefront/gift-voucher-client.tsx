@@ -11,6 +11,8 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Input,
+  Label,
 } from "@privesauna/ui";
 import { Link } from "@/i18n/navigation";
 import { getNextRovingIndex } from "@/lib/a11y";
@@ -24,14 +26,11 @@ import { ApiErrorState, VoucherNotFoundState } from "./states";
 
 const PRESET_AMOUNTS = [5000, 10000, 15000, 20000];
 
-const VOUCHER_STATUS_META: Record<
-  string,
-  { label: string; tone: "sage" | "sand" | "terracotta" }
-> = {
-  ACTIVE: { label: "Actief", tone: "sage" },
-  REDEEMED: { label: "Verzilverd", tone: "sand" },
-  EXPIRED: { label: "Verlopen", tone: "terracotta" },
-  CANCELLED: { label: "Geannuleerd", tone: "terracotta" },
+const VOUCHER_STATUS_TONE: Record<string, "sage" | "sand" | "terracotta"> = {
+  ACTIVE: "sage",
+  REDEEMED: "sand",
+  EXPIRED: "terracotta",
+  CANCELLED: "terracotta",
 };
 
 interface IssuedVoucher {
@@ -58,10 +57,12 @@ interface ReferralResult {
   referralCount: number;
 }
 export function GiftVoucherClient() {
-  const locale = useLocale();
+  const t = useTranslations("voucher");
   const tLoading = useTranslations("states.loading");
+  const locale = useLocale();
   const purchaseSectionRef = useRef<HTMLDivElement | null>(null);
   const lookupInputRef = useRef<HTMLInputElement | null>(null);
+
   const [amountCents, setAmountCents] = useState(10000);
   const amountRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [purchaserName, setPurchaserName] = useState("");
@@ -106,6 +107,21 @@ export function GiftVoucherClient() {
     }
   }
 
+  function voucherStatusLabel(status: string): string {
+    switch (status) {
+      case "ACTIVE":
+        return t("statusActive");
+      case "REDEEMED":
+        return t("statusRedeemed");
+      case "EXPIRED":
+        return t("statusExpired");
+      case "CANCELLED":
+        return t("statusCancelled");
+      default:
+        return status;
+    }
+  }
+
   async function handlePurchase(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -126,9 +142,7 @@ export function GiftVoucherClient() {
       });
       const json = (await res.json().catch(() => ({}))) as {
         voucher?: IssuedVoucher;
-        data?: {
-          voucher?: IssuedVoucher;
-        };
+        data?: { voucher?: IssuedVoucher };
         error?: { message?: string };
       };
       if (!res.ok) {
@@ -137,13 +151,13 @@ export function GiftVoucherClient() {
           isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
         });
         setPurchaseErrorKind(kind);
-        setError(json.error?.message ?? "Cadeaubon aanmaken mislukt.");
+        setError(json.error?.message ?? t("createError"));
         return;
       }
       const createdVoucher = json.voucher ?? json.data?.voucher ?? null;
       if (!createdVoucher) {
         setPurchaseErrorKind("server");
-        setError("Onverwacht antwoord bij het aanmaken van de cadeaubon.");
+        setError(t("createError"));
         return;
       }
       setIssued(createdVoucher);
@@ -154,7 +168,7 @@ export function GiftVoucherClient() {
           isOnline: typeof navigator !== "undefined" ? navigator.onLine : true,
         }),
       );
-      setError(err instanceof Error ? err.message : "Onbekende fout");
+      setError(err instanceof Error ? err.message : t("createError"));
     } finally {
       setSubmitting(false);
     }
@@ -177,9 +191,7 @@ export function GiftVoucherClient() {
       });
       const json = (await res.json().catch(() => ({}))) as {
         voucher?: LookupVoucher;
-        data?: {
-          voucher?: LookupVoucher;
-        };
+        data?: { voucher?: LookupVoucher };
         error?: { code?: string; message?: string };
       };
       if (!res.ok) {
@@ -195,7 +207,7 @@ export function GiftVoucherClient() {
           setLookupApiErrorKind(kind);
           return;
         }
-        setLookupError(json.error?.message ?? "Cadeaubon niet gevonden.");
+        setLookupError(json.error?.message ?? t("lookupError"));
         return;
       }
       const voucher = json.voucher ?? json.data?.voucher ?? null;
@@ -253,14 +265,12 @@ export function GiftVoucherClient() {
         error?: { message?: string };
       } | null;
       if (!res.ok) {
-        throw new Error(json?.error?.message ?? "Aanmelden voor de nieuwsbrief is mislukt.");
+        throw new Error(json?.error?.message ?? t("newsletterError"));
       }
       setNewsletterDone(true);
       setNewsletterEmail("");
     } catch (err) {
-      setNewsletterError(
-        err instanceof Error ? err.message : "Aanmelden voor de nieuwsbrief is mislukt.",
-      );
+      setNewsletterError(err instanceof Error ? err.message : t("newsletterError"));
     } finally {
       setNewsletterLoading(false);
     }
@@ -280,17 +290,19 @@ export function GiftVoucherClient() {
           ownerEmail: referralEmail.trim(),
         }),
       });
-      const json = (await res.json()) as {
+      const json = (await res.json().catch(() => null)) as {
         code?: string;
-        accepted?: boolean;
-        message?: string;
         rewardCents?: number;
         friendRewardCents?: number;
         referralCount?: number;
+        accepted?: boolean;
+        message?: string;
         error?: { message?: string };
-      };
-      if (!res.ok) throw new Error(json?.error?.message ?? "Vriendencode aanmaken mislukt.");
-      if (json.code) {
+      } | null;
+      if (!res.ok) {
+        throw new Error(json?.error?.message ?? t("referralError"));
+      }
+      if (json?.code) {
         setReferralCodeResult({
           code: json.code,
           rewardCents: json.rewardCents ?? 1500,
@@ -299,279 +311,247 @@ export function GiftVoucherClient() {
         });
         return;
       }
-      if (json.accepted && typeof json.message === "string") {
+      if (json?.accepted && typeof json.message === "string") {
         setReferralNotice(json.message);
         return;
       }
-      throw new Error("Vriendencode kon niet worden opgehaald.");
+      throw new Error(t("referralError"));
     } catch (err) {
-      setReferralError(err instanceof Error ? err.message : "Onbekende fout");
+      setReferralError(err instanceof Error ? err.message : t("referralError"));
     } finally {
       setReferralLoading(false);
     }
   }
 
-  const inputClassName =
-    "mt-1 w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze";
-
-  const lookupStatusMeta = lookupResult
-    ? (VOUCHER_STATUS_META[lookupResult.status] ?? {
-        label: lookupResult.status,
-        tone: "sand" as const,
-      })
+  const lookupStatusTone = lookupResult
+    ? (VOUCHER_STATUS_TONE[lookupResult.status] ?? ("sand" as const))
     : null;
 
   return (
     <div className="space-y-8 sm:space-y-10">
       <div className="max-w-2xl space-y-3">
-        <Badge tone="bronze">EigenSauna Cadeaubon</Badge>
-        <h1 className="font-serif text-3xl text-charcoal sm:text-4xl">
-          Geef totale ontspanning cadeau
-        </h1>
-        <p className="text-base text-ink-muted">
-          De digitale EigenSauna cadeaubon is 2 jaar geldig bij alle aangesloten privé sauna locaties in Nederland. Direct verzilverd op live beschikbaarheid.
-        </p>
+        <Badge tone="bronze">{t("eyebrow")}</Badge>
+        <h1 className="font-serif text-3xl text-charcoal sm:text-4xl">{t("title")}</h1>
+        <p className="text-base text-ink-muted">{t("subtitle")}</p>
       </div>
 
       <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr]">
         <div ref={purchaseSectionRef} className="min-w-0">
           <Card className="min-w-0">
-          <CardHeader>
-            <CardTitle>Stel jouw cadeaubon samen</CardTitle>
-            <CardDescription>
-              Sandbox/lokale demo: cadeaubon wordt direct zonder echte betaling aangemaakt.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {issued ? (
-              <div
-                role="status"
-                aria-live="polite"
-                className="space-y-4 rounded-xl border border-sage/40 bg-sage-soft p-5 sm:p-6"
-              >
-                <Badge tone="sage">Cadeaubon aangemaakt</Badge>
-                <p className="break-all font-mono text-xl font-semibold tracking-tight text-charcoal sm:text-2xl">
-                  {issued.code}
-                </p>
-                <p className="text-sm text-charcoal">
-                  Waarde: <strong>{formatEuroCents(issued.amountCents)}</strong> · Voor{" "}
-                  <strong>{issued.recipientName}</strong> · Geldig t/m {issued.expiresAt.slice(0, 10)}
-                </p>
-                <div className="flex flex-wrap gap-2.5 pt-1">
-                  <Button
-                    type="button"
-                    variant="charcoal"
-                    size="sm"
-                    onClick={() => void copyToClipboard(issued.code)}
-                  >
-                    {copiedCode === issued.code ? "Code gekopieerd" : "Kopieer code"}
-                  </Button>
-                  <Button asChild variant="outline" size="sm">
-                    <Link href="/zoeken">Bekijk privé sauna&apos;s</Link>
-                  </Button>
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setIssued(null)}>
-                    Nog een cadeaubon maken
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <form
-                aria-label="Cadeaubon samenstellen"
-                onSubmit={handlePurchase}
-                className="space-y-4"
-              >
-                <fieldset>
-                  <legend
-                    id="voucher-amount-legend"
-                    className="block text-xs font-medium uppercase tracking-wider text-ink-muted"
-                  >
-                    Kies waarde
-                  </legend>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="voucher-amount-legend"
-                    className="mt-2 flex flex-wrap gap-2"
-                  >
-                    {PRESET_AMOUNTS.map((amt, index) => {
-                      const active = amountCents === amt;
-                      return (
-                        <button
-                          key={amt}
-                          ref={(el) => {
-                            amountRefs.current[index] = el;
-                          }}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          tabIndex={active ? 0 : -1}
-                          onClick={() => setAmountCents(amt)}
-                          onKeyDown={(e) => {
-                            const nextIdx = getNextRovingIndex(
-                              e.key,
-                              index,
-                              PRESET_AMOUNTS.length,
-                              "horizontal",
-                            );
-                            if (nextIdx === null) return;
-                            e.preventDefault();
-                            const nextAmt = PRESET_AMOUNTS[nextIdx];
-                            if (nextAmt !== undefined) {
-                              setAmountCents(nextAmt);
-                              amountRefs.current[nextIdx]?.focus();
-                            }
-                          }}
-                          className={`rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 ${
-                            active
-                              ? "border-charcoal bg-charcoal text-canvas"
-                              : "border-border-strong bg-surface-elevated text-charcoal hover:border-charcoal"
-                          }`}
-                        >
-                          {formatEuroCents(amt)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </fieldset>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="voucher-purchaser-name"
-                      className="block text-xs font-medium text-ink-muted"
-                    >
-                      Jouw naam *
-                    </label>
-                    <input
-                      id="voucher-purchaser-name"
-                      required
-                      minLength={2}
-                      autoComplete="name"
-                      value={purchaserName}
-                      onChange={(e) => setPurchaserName(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="voucher-purchaser-email"
-                      className="block text-xs font-medium text-ink-muted"
-                    >
-                      Jouw e-mail *
-                    </label>
-                    <input
-                      id="voucher-purchaser-email"
-                      required
-                      type="email"
-                      autoComplete="email"
-                      value={purchaserEmail}
-                      onChange={(e) => setPurchaserEmail(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="voucher-recipient-name"
-                      className="block text-xs font-medium text-ink-muted"
-                    >
-                      Naam ontvanger *
-                    </label>
-                    <input
-                      id="voucher-recipient-name"
-                      required
-                      minLength={2}
-                      value={recipientName}
-                      onChange={(e) => setRecipientName(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <label
-                      htmlFor="voucher-recipient-email"
-                      className="block text-xs font-medium text-ink-muted"
-                    >
-                      E-mail ontvanger (optioneel)
-                    </label>
-                    <input
-                      id="voucher-recipient-email"
-                      type="email"
-                      value={recipientEmail}
-                      onChange={(e) => setRecipientEmail(e.target.value)}
-                      className={inputClassName}
-                    />
-                  </div>
-                </div>
-
-                <div className="min-w-0">
-                  <label
-                    htmlFor="voucher-personal-message"
-                    className="block text-xs font-medium text-ink-muted"
-                  >
-                    Persoonlijk bericht
-                  </label>
-                  <textarea
-                    id="voucher-personal-message"
-                    rows={2}
-                    value={personalMessage}
-                    onChange={(e) => setPersonalMessage(e.target.value)}
-                    placeholder="Geniet van een heerlijk ontspannen middag!"
-                    className={inputClassName}
-                  />
-                </div>
-
-                {error ? (
-                  isOfflineOrServerError(purchaseErrorKind) ? (
-                    <ApiErrorState kind={purchaseErrorKind ?? "server"} variant="inline" />
-                  ) : (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta"
-                    >
-                      {error}
-                    </div>
-                  )
-                ) : null}
-
-                <Button
-                  type="submit"
-                  disabled={submitting}
-                  className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug"
+            <CardHeader>
+              <CardTitle>{t("composeTitle")}</CardTitle>
+              <CardDescription>{t("composeSubtitle")}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {issued ? (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="space-y-4 rounded-xl border border-sage/40 bg-sage-soft p-5 sm:p-6"
                 >
-                  {submitting
-                    ? "Aanmaken..."
-                    : `Cadeaubon aanmaken (${formatEuroCents(amountCents)})`}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
+                  <Badge tone="sage">{t("issuedBadge")}</Badge>
+                  <p className="break-all font-mono text-xl font-semibold tracking-tight text-charcoal sm:text-2xl">
+                    {issued.code}
+                  </p>
+                  <p className="text-sm text-charcoal">
+                    {t("issuedSummary", {
+                      amount: formatEuroCents(issued.amountCents),
+                      recipient: issued.recipientName,
+                      expires: issued.expiresAt.slice(0, 10),
+                    })}
+                  </p>
+                  <div className="flex flex-wrap gap-2.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="charcoal"
+                      size="sm"
+                      onClick={() => void copyToClipboard(issued.code)}
+                    >
+                      {copiedCode === issued.code ? "Code gekopieerd" : "Kopieer code"}
+                    </Button>
+                    <Button asChild variant="outline" size="sm">
+                      <Link href="/zoeken">Bekijk privé sauna&apos;s</Link>
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setIssued(null)}>
+                      {t("createAnother")}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  aria-label={t("composeTitle")}
+                  onSubmit={handlePurchase}
+                  className="space-y-4"
+                >
+                  <fieldset>
+                    <legend
+                      id="voucher-amount-legend"
+                      className="block text-xs font-medium uppercase tracking-wider text-ink-muted"
+                    >
+                      {t("chooseAmount")}
+                    </legend>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="voucher-amount-legend"
+                      className="mt-2 flex flex-wrap gap-2"
+                    >
+                      {PRESET_AMOUNTS.map((amt, index) => {
+                        const active = amountCents === amt;
+                        return (
+                          <button
+                            key={amt}
+                            ref={(el) => {
+                              amountRefs.current[index] = el;
+                            }}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            tabIndex={active ? 0 : -1}
+                            onClick={() => setAmountCents(amt)}
+                            onKeyDown={(e) => {
+                              const nextIdx = getNextRovingIndex(
+                                e.key,
+                                index,
+                                PRESET_AMOUNTS.length,
+                                "horizontal",
+                              );
+                              if (nextIdx === null) return;
+                              e.preventDefault();
+                              const nextAmt = PRESET_AMOUNTS[nextIdx];
+                              if (nextAmt !== undefined) {
+                                setAmountCents(nextAmt);
+                                amountRefs.current[nextIdx]?.focus();
+                              }
+                            }}
+                            className={`rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 ${
+                              active
+                                ? "border-charcoal bg-charcoal text-canvas"
+                                : "border-border-strong bg-surface-elevated text-charcoal hover:border-charcoal"
+                            }`}
+                          >
+                            {formatEuroCents(amt)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="voucher-purchaser-name">{t("yourName")}</Label>
+                      <Input
+                        id="voucher-purchaser-name"
+                        required
+                        minLength={2}
+                        autoComplete="name"
+                        value={purchaserName}
+                        onChange={(e) => setPurchaserName(e.target.value)}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="voucher-purchaser-email">{t("yourEmail")}</Label>
+                      <Input
+                        id="voucher-purchaser-email"
+                        required
+                        type="email"
+                        autoComplete="email"
+                        value={purchaserEmail}
+                        onChange={(e) => setPurchaserEmail(e.target.value)}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="voucher-recipient-name">{t("recipientName")}</Label>
+                      <Input
+                        id="voucher-recipient-name"
+                        required
+                        minLength={2}
+                        value={recipientName}
+                        onChange={(e) => setRecipientName(e.target.value)}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <Label htmlFor="voucher-recipient-email">{t("recipientEmail")}</Label>
+                      <Input
+                        id="voucher-recipient-email"
+                        type="email"
+                        value={recipientEmail}
+                        onChange={(e) => setRecipientEmail(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label htmlFor="voucher-personal-message">{t("personalMessage")}</Label>
+                    <textarea
+                      id="voucher-personal-message"
+                      rows={2}
+                      value={personalMessage}
+                      onChange={(e) => setPersonalMessage(e.target.value)}
+                      placeholder={t("personalMessagePlaceholder")}
+                      className="w-full min-w-0 rounded-md border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                    />
+                  </div>
+
+                  {error ? (
+                    isOfflineOrServerError(purchaseErrorKind) ? (
+                      <ApiErrorState kind={purchaseErrorKind ?? "server"} variant="inline" />
+                    ) : (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-terracotta/40 bg-terracotta-soft px-3.5 py-2.5 text-sm text-terracotta"
+                      >
+                        {error}
+                      </div>
+                    )
+                  ) : null}
+
+                  <Button
+                    type="submit"
+                    disabled={submitting}
+                    className="h-auto min-h-11 w-full whitespace-normal px-4 py-2.5 text-center leading-snug"
+                  >
+                    {submitting
+                      ? t("creating")
+                      : t("createButton", { amount: formatEuroCents(amountCents) })}
+                  </Button>
+                </form>
+              )}
+            </CardContent>
+          </Card>
         </div>
 
-        <div className="space-y-6">
-          <Card>
+        <div className="min-w-0 space-y-6">
+          <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>Saldo controleren</CardTitle>
-              <CardDescription>Heb je al een EigenSauna cadeaubon ontvangen?</CardDescription>
+              <CardTitle>{t("balanceTitle")}</CardTitle>
+              <CardDescription>{t("balanceSubtitle")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               <form
-                aria-label="Cadeaubonsaldo controleren"
+                aria-label={t("balanceTitle")}
                 onSubmit={handleLookup}
                 className="flex flex-col gap-2 sm:flex-row"
               >
-                <label htmlFor="voucher-lookup-code" className="sr-only">
-                  Cadeauboncode
-                </label>
-                <input
+                <Label htmlFor="voucher-lookup-code" className="sr-only">
+                  {t("codeLabel")}
+                </Label>
+                <Input
                   ref={lookupInputRef}
                   id="voucher-lookup-code"
                   required
-                  placeholder="ES-CADEAU-XXXX-XXXX"
+                  placeholder={t("codePlaceholder")}
                   value={lookupCode}
                   onChange={(e) => setLookupCode(e.target.value)}
-                  className="type-numeric min-w-0 flex-1 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 font-mono text-sm uppercase text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
+                  className="type-numeric w-full min-w-0 font-mono uppercase sm:flex-1"
                 />
-                <Button type="submit" variant="outline" size="sm" disabled={lookupLoading}>
-                  {lookupLoading ? "Checken..." : "Check"}
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={lookupLoading}
+                  className="w-full shrink-0 sm:w-auto"
+                >
+                  {lookupLoading ? "…" : t("checkButton")}
                 </Button>
               </form>
               {lookupLoading ? (
@@ -605,7 +585,7 @@ export function GiftVoucherClient() {
                   {lookupError}
                 </p>
               ) : null}
-              {lookupResult && lookupStatusMeta && (
+              {lookupResult && lookupStatusTone && (
                 <div
                   role="status"
                   aria-live="polite"
@@ -615,10 +595,12 @@ export function GiftVoucherClient() {
                     <span className="font-mono font-semibold text-charcoal">
                       {lookupResult.code}
                     </span>
-                    <Badge tone={lookupStatusMeta.tone}>{lookupStatusMeta.label}</Badge>
+                    <Badge tone={lookupStatusTone}>
+                      {voucherStatusLabel(lookupResult.status)}
+                    </Badge>
                   </div>
                   <p className="mt-1 text-charcoal">
-                    Openstaand saldo:{" "}
+                    {t("remainingBalance")}{" "}
                     <strong>{formatEuroCents(lookupResult.remainingAmountCents)}</strong>
                     {lookupResult.initialAmountCents !== undefined &&
                     lookupResult.initialAmountCents !== lookupResult.remainingAmountCents ? (
@@ -629,8 +611,9 @@ export function GiftVoucherClient() {
                     ) : null}
                   </p>
                   <p className="text-ink-muted">
-                    {lookupResult.status === "EXPIRED" ? "Verlopen op" : "Geldig t/m"}{" "}
-                    {lookupResult.expiresAt.slice(0, 10)}
+                    {lookupResult.status === "EXPIRED"
+                      ? `Verlopen op ${lookupResult.expiresAt.slice(0, 10)}`
+                      : t("validUntil", { date: lookupResult.expiresAt.slice(0, 10) })}
                   </p>
                 </div>
               )}
@@ -639,11 +622,8 @@ export function GiftVoucherClient() {
 
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>Vrienden uitnodigen (€15 / €15)</CardTitle>
-              <CardDescription>
-                Deel jouw persoonlijke vriendencode: je vriend krijgt €15 korting op de eerste
-                boeking en jij ontvangt €15 tegoed na afloop van het bezoek.
-              </CardDescription>
+              <CardTitle>{t("referralTitle")}</CardTitle>
+              <CardDescription>{t("referralSubtitle")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {referralCodeResult ? (
@@ -656,12 +636,14 @@ export function GiftVoucherClient() {
                     <span className="break-all font-mono text-sm font-semibold text-charcoal">
                       {referralCodeResult.code}
                     </span>
-                    <Badge tone="sage">{referralCodeResult.referralCount} uitgenodigd</Badge>
+                    <Badge tone="sage">
+                      {t("referralInvited", { count: referralCodeResult.referralCount })}
+                    </Badge>
                   </div>
                   <p className="text-charcoal-soft">
-                    Deel deze code met vrienden voor{" "}
-                    <strong>{formatEuroCents(referralCodeResult.friendRewardCents)}</strong> korting
-                    bij het afrekenen van hun eerste boeking bij EigenSauna.
+                    {t("referralShareHint", {
+                      amount: formatEuroCents(referralCodeResult.friendRewardCents),
+                    })}
                   </p>
                   <Button
                     type="button"
@@ -682,36 +664,37 @@ export function GiftVoucherClient() {
                 </div>
               ) : (
                 <form
-                  aria-label="Vriendencode aanmaken"
+                  aria-label={t("referralTitle")}
                   onSubmit={handleCreateReferral}
                   className="space-y-2"
                 >
-                  <label htmlFor="referral-owner-name" className="sr-only">
-                    Jouw naam voor vriendencode
-                  </label>
-                  <input
-                    id="referral-owner-name"
-                    required
-                    minLength={2}
-                    autoComplete="name"
-                    placeholder="Jouw naam"
-                    value={referralName}
-                    onChange={(e) => setReferralName(e.target.value)}
-                    className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze"
-                  />
+                  <div>
+                    <Label htmlFor="referral-owner-name" className="sr-only">
+                      {t("referralNameLabel")}
+                    </Label>
+                    <Input
+                      id="referral-owner-name"
+                      required
+                      minLength={2}
+                      autoComplete="name"
+                      placeholder={t("referralNamePlaceholder")}
+                      value={referralName}
+                      onChange={(e) => setReferralName(e.target.value)}
+                    />
+                  </div>
                   <div className="flex flex-col gap-2 sm:flex-row">
-                    <label htmlFor="referral-owner-email" className="sr-only">
-                      Jouw e-mailadres voor vriendencode
-                    </label>
-                    <input
+                    <Label htmlFor="referral-owner-email" className="sr-only">
+                      {t("referralEmailLabel")}
+                    </Label>
+                    <Input
                       id="referral-owner-email"
                       required
                       type="email"
                       autoComplete="email"
-                      placeholder="naam@voorbeeld.nl"
+                      placeholder={t("referralEmailPlaceholder")}
                       value={referralEmail}
                       onChange={(e) => setReferralEmail(e.target.value)}
-                      className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:flex-1"
+                      className="w-full min-w-0 sm:flex-1"
                     />
                     <Button
                       type="submit"
@@ -720,7 +703,7 @@ export function GiftVoucherClient() {
                       disabled={referralLoading}
                       className="w-full shrink-0 sm:w-auto"
                     >
-                      {referralLoading ? "..." : "Maak code"}
+                      {referralLoading ? "…" : t("referralCreate")}
                     </Button>
                   </div>
                   {referralError ? (
@@ -735,10 +718,8 @@ export function GiftVoucherClient() {
 
           <Card className="min-w-0">
             <CardHeader>
-              <CardTitle>Nieuwe locaties &amp; aanbiedingen</CardTitle>
-              <CardDescription>
-                Ontvang maximaal 1x per maand de nieuwste privé sauna suites in Nederland.
-              </CardDescription>
+              <CardTitle>{t("newsletterTitle")}</CardTitle>
+              <CardDescription>{t("newsletterSubtitle")}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {newsletterDone ? (
@@ -747,27 +728,27 @@ export function GiftVoucherClient() {
                   aria-live="polite"
                   className="rounded-lg border border-sage/40 bg-sage-soft px-3.5 py-2.5 text-sm text-sage"
                 >
-                  Je bent aangemeld voor de EigenSauna nieuwsbrief!
+                  {t("newsletterSuccess")}
                 </div>
               ) : (
                 <form
-                  aria-label="Aanmelden voor de nieuwsbrief"
+                  aria-label={t("newsletterTitle")}
                   onSubmit={handleNewsletter}
                   className="space-y-2"
                 >
                   <div className="flex flex-col gap-2 sm:flex-row">
-                    <label htmlFor="voucher-newsletter-email" className="sr-only">
-                      E-mailadres voor de nieuwsbrief
-                    </label>
-                    <input
+                    <Label htmlFor="voucher-newsletter-email" className="sr-only">
+                      {t("newsletterEmailLabel")}
+                    </Label>
+                    <Input
                       id="voucher-newsletter-email"
                       required
                       type="email"
                       autoComplete="email"
-                      placeholder="naam@voorbeeld.nl"
+                      placeholder={t("referralEmailPlaceholder")}
                       value={newsletterEmail}
                       onChange={(e) => setNewsletterEmail(e.target.value)}
-                      className="w-full min-w-0 rounded-lg border border-border-strong bg-surface-elevated px-3 py-2 text-sm text-charcoal placeholder:text-ink-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze sm:flex-1"
+                      className="w-full min-w-0 sm:flex-1"
                     />
                     <Button
                       type="submit"
@@ -775,7 +756,7 @@ export function GiftVoucherClient() {
                       disabled={newsletterLoading}
                       className="w-full shrink-0 sm:w-auto"
                     >
-                      {newsletterLoading ? "Bezig..." : "Aanmelden"}
+                      {newsletterLoading ? "…" : t("newsletterCta")}
                     </Button>
                   </div>
                   {newsletterError ? (

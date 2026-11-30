@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
-import { setRequestLocale } from "next-intl/server";
+import { getTranslations, setRequestLocale } from "next-intl/server";
 import { parseEnv, serializeJsonLd } from "@privesauna/shared";
 import { Link } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
@@ -15,21 +15,23 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { locale } = await params;
   const activeLocale = hasLocale(routing.locales, locale) ? locale : routing.defaultLocale;
+  const t = await getTranslations({ locale: activeLocale, namespace: "voucher" });
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   const canonical = buildLocalizedUrl(baseUrl, activeLocale, "/cadeaubon");
 
+  const title = `${t("eyebrow")} — ${t("title")}`;
+  const description = t("subtitle");
+
   return {
-    title: "EigenSauna Cadeaubon — Geef een privé sauna cadeau",
-    description:
-      "Koop een digitale EigenSauna cadeaubon, 2 jaar geldig bij alle privé sauna suites in Nederland.",
+    title,
+    description,
     alternates: {
       canonical,
       languages: buildLocaleAlternates(baseUrl, "/cadeaubon"),
     },
     openGraph: {
-      title: "EigenSauna Cadeaubon — Geef een privé sauna cadeau",
-      description:
-        "Koop een digitale EigenSauna cadeaubon, 2 jaar geldig bij alle privé sauna suites in Nederland.",
+      title,
+      description,
       url: canonical,
       siteName: "EigenSauna",
       type: "website",
@@ -47,10 +49,11 @@ export default async function GiftVoucherPage({
   if (hasLocale(routing.locales, locale)) {
     setRequestLocale(locale);
   }
+  const nav = await getTranslations({ locale: activeLocale, namespace: "nav" });
   const baseUrl = parseEnv().NEXT_PUBLIC_APP_URL.replace(/\/$/, "");
   const breadcrumbJsonLd = buildBreadcrumbJsonLd([
     { name: "EigenSauna", url: buildLocalizedUrl(baseUrl, activeLocale, "/") },
-    { name: "Cadeaubon", url: buildLocalizedUrl(baseUrl, activeLocale, "/cadeaubon") },
+    { name: nav("giftVoucher"), url: buildLocalizedUrl(baseUrl, activeLocale, "/cadeaubon") },
   ]);
 
   return (
@@ -64,7 +67,7 @@ export default async function GiftVoucherPage({
           EigenSauna
         </Link>
         <span>/</span>
-        <span className="text-charcoal">Cadeaubon</span>
+        <span className="text-charcoal">{nav("giftVoucher")}</span>
       </nav>
       <GiftVoucherClient />
     </div>

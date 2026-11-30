@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@privesauna/ui";
 import { useFocusTrap } from "@/lib/a11y";
 import {
@@ -32,7 +33,7 @@ function syncConsentToDataLayer(state: ConsentModeV2State, mode: "default" | "up
 }
 
 export function ConsentBanner({
-  analyticsProvider,
+  analyticsProvider: _analyticsProvider,
   initialOpen = false,
   syncOnMount = true,
 }: {
@@ -40,6 +41,7 @@ export function ConsentBanner({
   initialOpen?: boolean;
   syncOnMount?: boolean;
 }) {
+  const t = useTranslations("consent");
   const [visible, setVisible] = useState(initialOpen);
   const [showCustomize, setShowCustomize] = useState(initialOpen);
   const [hasSavedConsent, setHasSavedConsent] = useState(false);
@@ -148,49 +150,41 @@ export function ConsentBanner({
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 id="consent-dialog-title" className="font-serif text-base text-charcoal sm:text-lg">
-              Jouw privacy bij EigenSauna
+              {t("title")}
             </h2>
-            <div className="flex items-center gap-2">
-              <span className="rounded-full border border-border bg-canvas px-2.5 py-0.5 text-[11px] uppercase tracking-wider text-ink-muted">
-                Consent Mode v2 · {analyticsProvider === "stub" ? "Lokale stub" : analyticsProvider.toUpperCase()}
-              </span>
-              {isModal ? (
-                <button
-                  type="button"
-                  onClick={handleDismissModal}
-                  aria-label="Cookievoorkeuren sluiten"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-canvas text-charcoal transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
-                >
-                  <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
-                    <path
-                      d="M5 5l10 10M15 5L5 15"
-                      stroke="currentColor"
-                      strokeWidth="1.7"
-                      strokeLinecap="round"
-                    />
-                  </svg>
-                </button>
-              ) : null}
-            </div>
+            {isModal ? (
+              <button
+                type="button"
+                onClick={handleDismissModal}
+                aria-label="Cookievoorkeuren sluiten"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-border-strong bg-canvas text-charcoal transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bronze focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+              >
+                <svg viewBox="0 0 20 20" fill="none" className="h-4 w-4" aria-hidden="true">
+                  <path
+                    d="M5 5l10 10M15 5L5 15"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
           </div>
 
           <p id="consent-dialog-description" className="text-xs leading-relaxed text-ink-muted">
-            We gebruiken noodzakelijke cookies voor je sessie en live reserveringen. Analytische en
-            marketingcookies (Consent Mode v2) staan standaard uit totdat jij expliciet toestemming geeft.
+            {t("body")}
           </p>
 
           {showCustomize ? (
             <fieldset className="grid gap-2.5 rounded-xl border border-border bg-canvas p-3.5 text-xs">
-              <legend className="sr-only">Cookiecategorieën aanpassen</legend>
+              <legend className="sr-only">{t("ariaLabel")}</legend>
               <label
                 htmlFor="consent-necessary"
                 className="flex items-start justify-between gap-3"
               >
                 <span className="min-w-0">
-                  <strong className="block text-charcoal">Noodzakelijk (altijd actief)</strong>
-                  <span className="text-ink-muted">
-                    Nodig voor inloggen, boeking-holds en CSRF-beveiliging.
-                  </span>
+                  <strong className="block text-charcoal">{t("essentialTitle")}</strong>
+                  <span className="text-ink-muted">{t("essentialBody")}</span>
                 </span>
                 <input
                   id="consent-necessary"
@@ -206,10 +200,8 @@ export function ConsentBanner({
                 className="flex cursor-pointer items-start justify-between gap-3 rounded-lg p-1 -m-1 focus-within:ring-2 focus-within:ring-bronze"
               >
                 <span className="min-w-0">
-                  <strong className="block text-charcoal">Statistieken (analytics_storage)</strong>
-                  <span className="text-ink-muted">
-                    Helpt ons zoekfilters en beschikbaarheid te verbeteren zonder persoonsgegevens te verkopen.
-                  </span>
+                  <strong className="block text-charcoal">{t("analyticsTitle")}</strong>
+                  <span className="text-ink-muted">{t("analyticsBody")}</span>
                 </span>
                 <input
                   id="consent-analytics"
@@ -225,12 +217,8 @@ export function ConsentBanner({
                 className="flex cursor-pointer items-start justify-between gap-3 rounded-lg p-1 -m-1 focus-within:ring-2 focus-within:ring-bronze"
               >
                 <span className="min-w-0">
-                  <strong className="block text-charcoal">
-                    Marketing (ad_storage, ad_user_data, ad_personalization)
-                  </strong>
-                  <span className="text-ink-muted">
-                    Alleen gebruikt om de effectiviteit van campagnes en cadeaubonacties te meten.
-                  </span>
+                  <strong className="block text-charcoal">{t("marketingTitle")}</strong>
+                  <span className="text-ink-muted">{t("marketingBody")}</span>
                 </span>
                 <input
                   id="consent-marketing"
@@ -251,7 +239,7 @@ export function ConsentBanner({
               className="w-full sm:w-auto"
               onClick={() => savePreferences(false, false)}
             >
-              Alleen noodzakelijk
+              {t("onlyEssential")}
             </Button>
             {showCustomize ? (
               <Button
@@ -261,7 +249,7 @@ export function ConsentBanner({
                 className="w-full sm:w-auto"
                 onClick={() => savePreferences(analyticsEnabled, marketingEnabled)}
               >
-                Voorkeuren opslaan
+                {t("save")}
               </Button>
             ) : (
               <Button
@@ -272,7 +260,7 @@ export function ConsentBanner({
                 className="w-full sm:w-auto"
                 onClick={() => setShowCustomize(true)}
               >
-                Aanpassen
+                {t("customize")}
               </Button>
             )}
             <Button
@@ -282,7 +270,7 @@ export function ConsentBanner({
               className="w-full sm:w-auto"
               onClick={() => savePreferences(true, true)}
             >
-              Alles accepteren
+              {t("acceptAll")}
             </Button>
           </div>
         </div>

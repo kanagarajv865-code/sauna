@@ -86,14 +86,35 @@ export default async function LocaleLayout({
   await headers();
   setRequestLocale(locale);
   const allMessages = await getMessages({ locale });
-  // Only serialize namespaces actually read by Client Components (AuthPanel, LocaleSwitcher, CheckoutFunnel, CheckoutTrustChrome, SuiteGalleryShowcase, storefront states).
+  const homeMessages =
+    allMessages.home && typeof allMessages.home === "object"
+      ? (allMessages.home as Record<string, unknown>)
+      : null;
+  const searchMessages =
+    allMessages.search && typeof allMessages.search === "object"
+      ? (allMessages.search as Record<string, unknown>)
+      : null;
+  // Only serialize namespaces (and minimal shared keys) actually read by Client Components.
   const clientMessages = {
     ...(allMessages.auth ? { auth: allMessages.auth } : {}),
     ...(allMessages.nav ? { nav: allMessages.nav } : {}),
     ...(allMessages.localeSwitcher ? { localeSwitcher: allMessages.localeSwitcher } : {}),
+    ...(allMessages.consent ? { consent: allMessages.consent } : {}),
+    ...(allMessages.booking ? { booking: allMessages.booking } : {}),
+    ...(allMessages.account ? { account: allMessages.account } : {}),
+    ...(allMessages.voucher ? { voucher: allMessages.voucher } : {}),
     ...(allMessages.checkoutTrust ? { checkoutTrust: allMessages.checkoutTrust } : {}),
     ...(allMessages.gallery ? { gallery: allMessages.gallery } : {}),
     ...(allMessages.states ? { states: allMessages.states } : {}),
+    ...(searchMessages?.hours ? { search: { hours: searchMessages.hours } } : {}),
+    ...(homeMessages?.guestSingular || homeMessages?.guestPlural
+      ? {
+          home: {
+            ...(homeMessages.guestSingular ? { guestSingular: homeMessages.guestSingular } : {}),
+            ...(homeMessages.guestPlural ? { guestPlural: homeMessages.guestPlural } : {}),
+          },
+        }
+      : {}),
   };
   const analyticsProvider = parseEnv().ANALYTICS_PROVIDER;
 
